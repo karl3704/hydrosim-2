@@ -19,6 +19,9 @@ export interface StepSweOptions {
   readonly ledger?: MassBalanceLedger | null;
   readonly forceAllTiles?: boolean;
   readonly fluxOut?: FaceFluxOut;
+  /** Optional Kahan carry buffers eliminating long-run Float32 trickle mass drift. */
+  readonly hCarry?: Float32Array;
+  readonly hPrev?: Float32Array;
 }
 
 export interface StepSweDetails extends SweStepResult {
@@ -125,12 +128,18 @@ function accumulateInteriorFluxes(arena: SimStateArena, fluxOut: FaceFluxOut): v
   }
 }
 
-function applyConservativeUpdateActiveTiles(arena: SimStateArena, dt: number): void {
+function applyConservativeUpdateActiveTiles(
+  arena: SimStateArena,
+  dt: number,
+  hCarry?: Float32Array,
+  hPrev?: Float32Array,
+): void {
   const { nx, ny, dx } = arena.config;
   const tilesX = nx >> 4;
   const tilesY = ny >> 4;
   const dtOverDx = dt / dx;
   const { activeTiles, h, qx, qy, scratchFluxH, scratchFluxQx, scratchFluxQy } = arena;
+  const useCarry = hCarry !== undefined && hPrev !== undefined;
 
   for (let ty = 0; ty < tilesY; ty++) {
     const y0 = ty << 4;
@@ -141,13 +150,18 @@ function applyConservativeUpdateActiveTiles(arena: SimStateArena, dt: number): v
         const row = (y0 + ly) * nx + x0;
         for (let lx = 0; lx < TILE_SIZE; lx++) {
           const idx = row + lx;
-          const hNew = (h[idx] ?? 0) + dtOverDx * (scratchFluxH[idx] ?? 0);
-          if (hNew <= 0) {
+          const hCur = h[idx] ?? 0;
+          const carry = useCarry && hCur === (hPrev[idx] ?? 0) ? (hCarry[idx] ?? 0) : 0;
+          const exactH = hCur + carry + dtOverDx * (scratchFluxH[idx] ?? 0);
+          if (exactH <= 0) {
             h[idx] = 0;
+            if (useCarry) { hPrev[idx] = 0; hCarry[idx] = 0; }
             qx[idx] = 0;
             qy[idx] = 0;
           } else {
-            h[idx] = hNew;
+            const hNext = Math.fround(exactH);
+            h[idx] = hNext;
+            if (useCarry) { hPrev[idx] = hNext; hCarry[idx] = exactH - hNext; }
             qx[idx] = (qx[idx] ?? 0) + dtOverDx * (scratchFluxQx[idx] ?? 0);
             qy[idx] = (qy[idx] ?? 0) + dtOverDx * (scratchFluxQy[idx] ?? 0);
           }
@@ -180,7 +194,7 @@ export function stepSwe(
   clearActiveTileScratch(arena);
   accumulateInteriorFluxes(arena, fluxOut);
   const massFlux = applyBoundaryFluxes(arena, boundaries, simTimeSec, dt, fluxOut, options.ledger);
-  applyConservativeUpdateActiveTiles(arena, dt);
+  applyConservativeUpdateActiveTiles(arena, dt, options.hCarry, options.hPrev);
   const maxVel = applyManningFrictionActiveTiles(arena, dt);
 
   return { dtUsed: dt, maxVel, inflowM3: massFlux.inflowM3, outflowM3: massFlux.outflowM3, activeTileCount };
@@ -194,6 +208,8 @@ export class CpuTsBackend implements ComputeBackend {
   private readonly forceAllTiles?: boolean;
   private readonly fluxOut: FaceFluxOut = createFaceFluxOut();
   private compiledBoundaries: CompiledBoundaries | null = null;
+  private hCarry: Float32Array | null = null;
+  private hPrev: Float32Array | null = null;
   private ledger: MassBalanceLedger | null;
   private simTimeSec = 0;
   private lastStep: StepSweDetails = EMPTY_STEP;
@@ -207,6 +223,13 @@ export class CpuTsBackend implements ComputeBackend {
 
   init(arena: SimStateArena, boundaries: readonly BoundarySpec[]): void {
     this.compiledBoundaries = compileBoundaries(arena.config, boundaries);
+    if (!this.hCarry || this.hCarry.length !== arena.cellCount) {
+      this.hCarry = new Float32Array(arena.cellCount);
+      this.hPrev = new Float32Array(arena.cellCount);
+    } else {
+      this.hCarry.fill(0);
+    }
+    this.hPrev!.set(arena.h);
     this.simTimeSec = 0;
     this.lastStep = EMPTY_STEP;
     rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal', forceAllActive: this.forceAllTiles });
@@ -234,6 +257,8 @@ export class CpuTsBackend implements ComputeBackend {
       ledger: this.ledger,
       forceAllTiles: this.forceAllTiles,
       fluxOut: this.fluxOut,
+      hCarry: this.hCarry ?? undefined,
+      hPrev: this.hPrev ?? undefined,
     });
     this.simTimeSec += details.dtUsed;
     this.lastStep = details;
@@ -242,6 +267,8 @@ export class CpuTsBackend implements ComputeBackend {
 
   dispose(): void {
     this.compiledBoundaries = null;
+    this.hCarry = null;
+    this.hPrev = null;
     this.ledger = null;
     this.simTimeSec = 0;
   }

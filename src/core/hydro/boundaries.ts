@@ -310,7 +310,9 @@ export function applyBoundaryFluxes(
       let zB = NO_BARRIER;
       if (bc === BC_OPEN) {
         if (hIn <= 0) continue;
-        qnG = outward * qnIn > 0 ? qnIn : 0;
+        hG = 0;
+        qnG = 0;
+        qtG = 0;
         zB = boundaryBarrier(arena, side, p);
       } else if (bc === BC_FIXED_STAGE) {
         const spec = compiled.specs[sideData.specIdx[p] ?? -1];
