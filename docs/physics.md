@@ -1,0 +1,94 @@
+# Physics & Hydrology Specification
+
+All internal calculations strictly use **SI units** (`m`, `s`, `m/s`, `m³/s`, `kg`, `°C`).
+Grid indexing: uniform Cartesian cells of size `dx` (configurable per map: `1 m`, `2 m`, `4 m`; fixed during simulation), flattened row-major `idx = iy * nx + ix`.
+
+---
+
+## 1. Active-Tile Optimization (Uniform Grid, No AMR)
+- Grid is partitioned into `16 × 16` cell tiles (`activeTiles: Uint8Array`).
+- A tile is active if any cell in the tile or its 1-cell halo has `h > h_eps`, active rainfall/inflow, or subsurface exfiltration.
+- Skipped tiles have zero surface flux by construction → **bit-for-bit identical** to full-domain sweeps with 3–10× speedup on valley/river floods and zero AMR hanging-node conservation errors.
+
+---
+
+## 2. Surface Flow: Full 2D Shallow Water Equations (FVM / HLL)
+Conservative variables per cell: depth `h [m]`, unit discharges `qx = h·u`, `qy = h·v [m²/s]`. Bed elevation `z [m]`, water surface elevation `η = z + h`. Dry threshold `h_eps = 1e-4 m`.
+
+### 2.1 Well-Balanced Audusse Hydrostatic Reconstruction + Sub-Grid Barriers
+At every interior cell face separating left cell `L` and right cell `R` (normal direction `x` or `y`), with optional thin sub-grid barrier crest height `z_b >= -∞` stored on face arrays (`barrierX`, `barrierY`):
+1. **Effective face bed elevation:** `z_f = max(z_L, z_R, z_b)`
+   *(Handles arbitrary steep slopes AND thin floodwalls/levees thinner than `dx` with zero grid smearing and automatic overtopping when `η > z_b`!)*
+2. **Reconstructed positive depths:** `h*_L = max(0, h_L + z_L - z_f)`, `h*_R = max(0, h_R + z_R - z_f)`.
+3. **Desingularized velocities (Kurganov-Petrova):**
+   `u = (√2 · h · qx) / √(h⁴ + max(h⁴, h_eps⁴))` *(prevents blow-up as `h → 0`)*.
+4. **HLL Riemann Flux `F_f`:** Using wave speeds `s_L = min(u_L - √(g·h*_L), u_R - √(g·h*_R))` and `s_R = max(u_L + √(g·h*_L), u_R + √(g·h*_R))`.
+5. **Well-balanced bed source term:** Adds hydrostatic pressure difference `0.5·g·(h*_L² - h_L²)` to `L` and `0.5·g·(h_R² - h*_R²)` to `R` → guarantees **exact Lake-at-Rest (C-property)** on arbitrary slopes to floating-point precision.
+6. **Conservative Update:** Every face flux subtracted from `L` is added identically to `R` → exact surface mass conservation.
+
+### 2.2 Semi-Implicit Manning Friction & CFL Time Step
+- **Friction (post-advection, per wet cell):**
+  `n = Manning's n(landuse, vegetation)`
+  `denom = 1 + dt · g · n² · |q*| / max(h, h_eps)^(7/3)`
+  `qx_new = qx* / denom`, `qy_new = qy* / denom` *(unconditionally stable, never reverses flow)*.
+- **Adaptive CFL:**
+  `dt_swe = CFL · dx / max_active(max(|u| + √(g·h), |v| + √(g·h), 1e-3))`, with `CFL = 0.45`, clamped to `[dt_min, dt_max]`.
+- **Depression & Bankfull Behavior:** Emerges organically from continuous DEM topography `z` without artificial channel/floodplain thresholds.
+
+---
+
+## 3. Multi-Rate Subsurface Column (5–10 Configurable Layers)
+Runs via **operator splitting** at coarse step `dt_sub` (`1–5 s` accumulated from SWE steps); slow baseflow & ET update at `dt_slow` (`10–60 s`). Every exchange between surface and layer `0` updates `h` and the global mass ledger identically.
+
+### 3.1 Per-Cell, Per-Layer State (`k = 0 .. nLayers - 1`)
+Default 6 layers (configurable `5..10`): e.g. `0: Surface Crust (0.03 m)`, `1: Topsoil (0.12 m)`, `2: Upper Rootzone (0.35 m)`, `3: Lower Rootzone (0.50 m)`, `4: Subsoil (1.0 m)`, `5: Regolith/Aquifer (2.0 m)` down to impermeable bedrock.
+Each `(cell, layer)` stores its own editable `thickness dz [m]`, `materialId [u8]`, `porosity φ [-]`, `Ks [m/s]`, and volumetric moisture `θ [-]` (`0 <= θ <= φ`).
+
+### 3.2 Infiltration, Percolation, Throughflow & Baseflow
+1. **Hortonian Infiltration-Excess (`surface → layer 0`):**
+   - Effective topsoil conductivity: `K_eff = Ks_0 · f_root(rootAge) · f_crust(θ_0)`.
+   - Dry-crust hydrophobicity: when `θ_0 < θ_crust` (baked/compacted soil), `f_crust ∈ [0.15, 1.0]` throttles entry → authentic flash overland runoff on bone-dry ground.
+   - Modified Green-Ampt capacity: `f_cap = K_eff · (1 + (ψ_f + h) · (φ_0 - θ_0) / max(F_cum, F_min))`.
+   - Actual infiltration `I = min(h, f_cap · dt_sub, (φ_0 - θ_0) · dz_0)`.
+2. **Vertical Percolation & Dunne Saturation-Excess (`k → k+1`, upward exfiltration):**
+   - Effective saturation `S_e = clamp((θ_k - θ_r) / (φ_k - θ_r), 0, 1)`.
+   - Brooks-Corey unsaturated conductivity: `K(θ_k) = Ks_k · S_e^(2b + 3)`.
+   - Downward drainage `D_k = min(K(θ_k) · dt_sub, (θ_k - θ_fc) · dz_k, (φ_{k+1} - θ_{k+1}) · dz_{k+1})`.
+   - Upward saturation / exfiltration: if lateral inflow overfills layer `k` above `φ_k`, excess pushes upward to `k-1`; excess above `layer 0` exfiltrates directly into surface water `h` (**Dunne saturation-excess & spring seepage**).
+3. **2D Lateral Throughflow & Baseflow:**
+   - For saturated/perched layers (where `θ_k > θ_fc`), hydraulic head `H_k = z_bottom_k + h_sat_k`.
+   - Face Darcy/Dupuit flux `q_lat = -Ks_h_face · h_sat_face · (H_R - H_L) / dx`, clamped to available drainable water → feeds incised river channels during storm recession (throughflow) and dry intervals (baseflow).
+4. **Initial Water-Table Equilibrium (`waterTableInit`):**
+   - Optional pre-sim initialization sets `z_wt` smoothly below topography, intersecting carved river beds so streams start in realistic baseflow equilibrium instead of vanishing into dry soil.
+
+---
+
+## 4. Vegetation, Interception & Evapotranspiration
+- **Interception Storage:** `S_max = k_int · LAI(vegType, season)`. Rainfall fills `S_int` first; overflow drops to surface as throughfall. Canopy water evaporates at potential rate `ET_0` between storms.
+- **Root Effects:** Mature roots multiply topsoil `Ks_0` via macropores (`f_root` up to `4×`), add hydraulic roughness `n`, and extract transpiration from rootzone layers (`k = 1..3`) scaled by moisture stress `β(θ)`.
+- **Evapotranspiration (Multi-Day Antecedent Moisture):** Hargreaves/Priestley-Taylor `ET_0(T, season)` dries canopy + rootzone during dry intervals (supporting up to `3600×` dry fast-forward between multi-day storms).
+
+---
+
+## 5. Boundary Conditions & Virtual Gauging Stations
+- **Boundary Segments (N/S/E/W or edge masks):**
+  - `OPEN_TRANSMISSIVE`: zero-gradient outflow (`q_ghost = max(0, q_in)`), exact flux integrated into `cumOutflow`.
+  - `CLOSED_WALL`: reflective zero-flux boundary.
+  - `INFLOW_HYDROGRAPH`: prescribed discharge `Q(t)` distributed across wet channel cells at boundary, tracked in `cumInflow`.
+  - `FIXED_STAGE`: prescribed water level `η_bc(t)` (coastal/tidal/lake boundary), net exchange tracked in `cumInflow`/`cumOutflow`.
+- **Virtual Gauging Stations:** User/preset transect of grid faces computing exact instantaneous discharge `Q_gauge(t) = Σ (F_h_face · dx) [m³/s]` for the live **Storm Hydrograph** (Lag Time, Peak Discharge, Rising/Falling Limb).
+
+---
+
+## 6. v2 Extensions (Pre-Hooked in v1 State)
+- **Buildings:** Footprint sets edge barriers (flow obstruction); optional virtual cellar (`cellarCap`, `cellarVol`) fills via orifice seepage when adjacent `h > sillHeight`. Collapse triggers if `max(h·v, c_v·h·v²) > resilienceThreshold` → dynamically lowers edge barriers & releases `cellarVol` conservatively back onto surface `h`.
+- **EU-JRC Depth-Damage Curves:** Maps peak `h` (plus velocity/duration modifiers) by building/landuse class to relative damage `[0..1]`, ALWAYS returning an **uncertainty interval `[low, median, high]`** (`±25–40%` depending on velocity/building class) alongside flood-defence CapEx/OpEx budgets.
+- **Snowpack & Rain-on-Snow:** Elevation lapse `T(z) = T_ref - 0.0065·(z - z_ref)`; precipitation below `T_snow` accumulates in `snowSwe [m]`; melt `M = DDF·max(0, T - T_0) + k_ros·P_rain·max(0, T)` enters surface `h` conservatively.
+
+---
+
+## 7. Global Mass Conservation Law (Hard Invariant)
+Tracked in **`Float64`** (`MassBalanceLedger`):
+$$\text{Storage}(t) = \sum_{\text{cells}} dx^2 \left( h + \sum_k \theta_k dz_k + S_{\text{int}} + h_{\text{snow}} \right) + \sum_{\text{bldg}} V_{\text{cellar}}$$
+$$\text{Error}(t) = \big(\text{Storage}(t) - \text{Storage}(0)\big) - \big(V_{\text{rain}} + V_{\text{inflow}} - V_{\text{outflow}} - V_{\text{ET}}\big)$$
+**Acceptance Gate:** `|Error(t)| / max(Storage(0) + V_rain + V_inflow, 1e-3) < 1e-6` across all benchmark runs.

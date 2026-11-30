@@ -1,0 +1,165 @@
+# Module Contracts & Data Interfaces
+
+Every module boundary enforces explicit TypeScript I/O types. Hot-path arrays are passed as **Zero-Copy TypedArray views** inside the Worker and **Double-Buffered Transferables** across Worker ↔ Main Thread.
+
+---
+
+## 1. Core Grid & Simulation State (`src/core/state/`)
+
+```ts
+export interface GridConfig {
+  readonly nx: number;              // e.g. 256, 512, 1024 (multiple of 16)
+  readonly ny: number;
+  readonly dx: number;              // Cell size [m], e.g. 1, 2, 4 (fixed during run)
+  readonly nLayers: number;         // Configurable 5..10 (default 6)
+  readonly tileSize: 16;            // Active-tile block width/height
+}
+
+/** Zero-Copy SoA memory arena owned by SimEngine inside the Worker */
+export interface SimStateArena {
+  readonly config: GridConfig;
+  readonly cellCount: number;       // nx * ny
+  // Surface SWE (cell-centered, Float32Array[cellCount])
+  readonly z: Float32Array;         // Bed elevation [m]
+  readonly h: Float32Array;         // Water depth [m] (>= 0)
+  readonly qx: Float32Array;        // Unit discharge x [m²/s]
+  readonly qy: Float32Array;        // Unit discharge y [m²/s]
+  readonly manningN: Float32Array;  // Composite hydraulic roughness
+  // Sub-grid thin barriers on cell faces (Float32Array[(nx+1)*ny] / [nx*(ny+1)])
+  readonly barrierX: Float32Array;  // Crest elevation [m] (-Infinity = none)
+  readonly barrierY: Float32Array;
+  // Subsurface multi-layer [layer * cellCount + cellIdx] (layer-major for SIMD/cache)
+  readonly layerDz: Float32Array;       // Layer thickness [m]
+  readonly layerPorosity: Float32Array; // φ [-]
+  readonly layerKs: Float32Array;       // Saturated hydraulic conductivity [m/s]
+  readonly layerTheta: Float32Array;    // Volumetric moisture θ [-]
+  readonly layerMatId: Uint8Array;      // Soil material ID
+  readonly cumInfil: Float32Array;      // Green-Ampt cumulative infiltration F [m]
+  // Vegetation & landuse [cellCount]
+  readonly landuseId: Uint8Array;
+  readonly vegType: Uint8Array;
+  readonly vegAge: Float32Array;        // Years (drives root macropores & height)
+  readonly lai: Float32Array;           // Effective Leaf Area Index
+  readonly canopyStorage: Float32Array; // Interception S_int [m]
+  // Active-tile & v2 pre-hooks
+  readonly activeTiles: Uint8Array;     // [(nx/16)*(ny/16)]
+  readonly buildingId: Int32Array;      // -1 = none (v2 active)
+  readonly snowSwe: Float32Array;       // Snow Water Equivalent [m] (v2 active)
+  // Scratch buffers (reused every step — zero GC)
+  readonly scratchFluxH: Float32Array;
+  readonly scratchFluxQx: Float32Array;
+  readonly scratchFluxQy: Float32Array;
+}
+```
+
+### Kernel Read/Write Ownership Matrix (Prevents Hidden Side Effects)
+| Module Kernel | Reads | Mutates In-Place |
+| :--- | :--- | :--- |
+| `swe/stepSwe` | `z, barrierX/Y, manningN, activeTiles` | `h, qx, qy, scratch*, activeTiles` |
+| `subsurface/*` | `z, layerDz, layerPorosity, layerKs, vegAge` | `h, layerTheta, cumInfil` |
+| `vegetation/*` | `vegType, lai, layerDz, layerPorosity` | `canopyStorage, layerTheta, manningN` |
+| `hydro/boundaries` | `z, h, qx, qy` | `h, qx, qy, MassBalanceLedger` |
+| `hydro/gauges` | `scratchFluxH` *(face fluxes)* | `GaugeReading[]` |
+| `v2/buildings` | `h, qx, qy, buildingId` | `h, barrierX/Y, BuildingRecord[]` |
+
+---
+
+## 2. Compute Backend & Hydrological Specs (`src/core/engine/` & `src/core/hydro/`)
+
+```ts
+export interface ComputeBackend {
+  readonly id: 'cpu-ts' | 'wasm-simd' | 'webgpu-swe';
+  init(arena: SimStateArena, boundaries: BoundarySpec[]): void;
+  stepSwe(arena: SimStateArena, dtMax: number): { dtUsed: number; maxVel: number };
+}
+
+export type BoundaryType = 'open' | 'wall' | 'inflow' | 'fixed_stage';
+
+export interface BoundarySpec {
+  readonly side: 'N' | 'S' | 'E' | 'W';
+  readonly rangeStart: number;          // Cell index along side
+  readonly rangeEnd: number;
+  readonly type: BoundaryType;
+  readonly series?: ReadonlyArray<{ tSec: number; value: number }>; // Q [m³/s] or η [m]
+}
+
+export interface GaugeStationSpec {
+  readonly id: string;
+  readonly labelKey: string;
+  readonly cellsA: readonly [number, number]; // Start grid coord
+  readonly cellsB: readonly [number, number]; // End grid coord (rasterized to faces)
+}
+
+export interface StormHyetograph {
+  readonly segments: ReadonlyArray<{
+    durationSec: number;
+    intensityMmPerHr: number;
+    tempC: number;
+  }>;
+}
+
+export interface MassBalanceLedger {
+  initialStorageM3: number;             // All Float64 numbers
+  currentStorageM3: number;
+  cumRainM3: number;
+  cumInflowM3: number;
+  cumOutflowM3: number;
+  cumEtM3: number;
+  relativeError: number;                // Must stay < 1e-6
+}
+```
+
+---
+
+## 3. Worker ↔ Main Thread Protocol (`src/worker/`)
+
+Double-buffered `Transferable` ping-pong (zero clone, no `SharedArrayBuffer` required):
+
+```ts
+export type WorkerCommand =
+  | { type: 'LOAD_SCENARIO'; scenario: ScenarioFileV1 }
+  | { type: 'SET_RUN_STATE'; running: boolean; speedMultiplier: number }
+  | { type: 'STEP_ONCE' }
+  | { type: 'APPLY_BRUSH'; brush: EditorBrushCommand }
+  | { type: 'SET_HYETOGRAPH'; hyetograph: StormHyetograph }
+  | { type: 'RETURN_FRAME_BUFFER'; buffers: RenderFrameTransfer }; // Ping-pong return!
+
+export interface RenderFrameTransfer {
+  readonly simTimeSec: number;
+  readonly terrainRevision: number;
+  readonly waterDepth: Float32Array;       // Transferred ArrayBuffer [cellCount]
+  readonly velX: Float32Array;             // Transferred [cellCount]
+  readonly velY: Float32Array;             // Transferred [cellCount]
+  readonly surfaceMoisture: Float32Array;  // θ_0 / φ_0 [0..1], Transferred [cellCount]
+  readonly edgeCurtainRgba: Uint8Array;    // 4-border geology & saturation texture
+  readonly elevation?: Float32Array;       // Included ONLY when terrainRevision changed
+}
+
+export interface TelemetrySnapshot {
+  readonly simTimeSec: number;
+  readonly dtSweSec: number;
+  readonly rainMmPerHr: number;
+  readonly totalOutflowM3s: number;
+  readonly gauges: ReadonlyArray<{ id: string; dischargeM3s: number; maxDepthM: number }>;
+  readonly massBalance: MassBalanceLedger;
+  readonly stepMs: number;
+}
+```
+
+---
+
+## 4. Versioned Scenario File (`ScenarioFileV1`, `src/io/scenarioCodec.ts`)
+Used uniformly for **1-click Presets**, **Teacher Save/Load JSON**, and **v3 Open-Data Imports**:
+- `schemaVersion: 1`, `id`, `name: { en, de }`, `description: { en, de }`
+- `grid: GridConfig`, `season: 'spring' | 'summer' | 'autumn' | 'winter'`
+- `soilTemplates: SoilLayerTemplate[]` + compact base64/RLE-encoded raster overrides (elevation, landuse, soil overrides, barriers)
+- `boundaries: BoundarySpec[]`, `gauges: GaugeStationSpec[]`, `hyetograph: StormHyetograph`
+- `waterTableInit: { enabled: boolean; depthBelowSurfaceM: number }`
+- `v2Data?: { buildings: BuildingRecord[]; defences: DefenceRecord[]; snowInitMm?: number }`
+- `provenance?: { source: 'procedural' | 'open-data' | 'local-lidar'; crs?: string; manualEditsApplied: boolean }`
+
+---
+
+## 5. Renderer & Editor Contracts (`src/renderer/` & `src/ui/`)
+- **`RendererBridge`:** `mount(canvas)`, `resize(w, h)`, `applyFrame(frame: RenderFrameTransfer): RenderFrameTransfer | null` (returns previous buffer for ping-pong), `setQualityPreset('pi5' | 'balanced' | 'high')`, `raycastCell(ndcX, ndcY): [number, number] | null`, `dispose()`.
+- **`EditorBrushCommand`:** Discriminated union for `raise_lower`, `smooth`, `carve_river`, `paint_soil`, `paint_landuse`, `place_source`, `place_gauge`, and (v2) `draw_barrier`, `place_building`. All edits apply cleanly inside `src/core/` and increment `terrainRevision`.

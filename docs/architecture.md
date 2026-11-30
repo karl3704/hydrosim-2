@@ -1,0 +1,72 @@
+# Architecture & System Design
+
+## 1. Tech Stack (Cross-Platform ARM64: Win11 + Raspberry Pi 5)
+- **Language & Build:** TypeScript 5.x (`strict: true`, `noUncheckedIndexedAccess`), Vite 6.x, ES Modules.
+- **UI:** React 19 + lightweight CSS custom properties/modules + custom Canvas/SVG Storm Hydrograph (zero heavy charting suites). Bilingual **EN/DE** via `src/i18n/`.
+- **3D Rendering:** Three.js (`WebGLRenderer`, WebGL2 context — rock-solid on Win11 ARM64, Pi 5 Chromium/VideoCore VII, Chromebooks, Safari, Firefox).
+- **Testing & Quality (Node-only):** Vitest (unit + physics benchmarks), ESLint (import boundaries, file-size cap ≤ 350 lines), `tsc --noEmit`.
+- **Deployment:** Static build to **GitHub Pages** via GitHub Actions (< 5 MB total) + optional `npm run build:offline` (`vite-plugin-singlefile`) producing a standalone `.html` for air-gapped/proxy-blocked classrooms.
+
+---
+
+## 2. Strict 3-Layer Decoupling & Module Map
+Dependencies are strictly acyclic (`ui → worker/renderer/io/i18n`, `worker → core`, `renderer → contracts only`, `core → self only`). Target **≤ 250 lines/file** (hard cap **350 lines**).
+
+| Layer / Folder | Modules | Single Responsibility (Input → Output) |
+| :--- | :--- | :--- |
+| **`src/core/`** *(Headless, zero DOM/Three)* | `state/arena.ts`, `state/tileMask.ts`, `state/soilProfiles.ts` | Allocate & manage SoA `TypedArray` buffers (`SimStateArena`) and 16×16 active-tile flags. |
+| | `swe/hllFlux.ts`, `swe/stepSwe.ts`, `swe/friction.ts` | 2D FVM HLL Riemann flux with Audusse hydrostatic reconstruction, sub-grid barriers, semi-implicit Manning friction, CFL `dt`. |
+| | `subsurface/infiltration.ts`, `subsurface/percolation.ts`, `subsurface/lateralFlow.ts`, `subsurface/waterTableInit.ts` | Multi-rate Green-Ampt crust infiltration, vertical Brooks-Corey percolation/exfiltration, 2D Darcy/Dupuit throughflow & baseflow, initial equilibrium. |
+| | `vegetation/interception.ts`, `vegetation/evapotranspiration.ts` | Canopy interception (`LAI`, season), root macropore multiplier, root water uptake, Hargreaves/Priestley-Taylor ET. |
+| | `hydro/boundaries.ts`, `hydro/gauges.ts`, `hydro/hyetograph.ts`, `hydro/massBalance.ts` | Boundary fluxes, virtual gauging station discharge `Q(t)`, rainfall timeline, `Float64` global mass ledger. |
+| | `v2/buildings.ts`, `v2/damage.ts`, `v2/snow.ts` *(v2)* | Building blockage, virtual cellar storage, `h·v` collapse, EU-JRC damage with uncertainty bands, degree-day/RoS snowmelt. |
+| | `engine/simEngine.ts`, `engine/computeBackend.ts` | Orchestrates multi-rate operator splitting via `ComputeBackend` interface (`CpuTsBackend` default; future WASM/WebGPU pluggable). |
+| **`src/worker/`** | `simWorker.ts`, `workerClient.ts`, `framePacker.ts` | Runs `SimEngine` off-main-thread; double-buffered `Transferable` frame swap & typed command RPC. |
+| **`src/renderer/`** *(Replaceable WebGL2)* | `sceneManager.ts`, `cameraRig.ts` | Three.js WebGL2 context, lighting, orbit/pan controls, Pi-5 quality tiers. |
+| | `terrainMesh.ts`, `geologyCurtain.ts` | Smooth height-displaced terrain chunks (Frustum Culling + LOD) + 4-edge live geological stratigraphy cross-section skirt. |
+| | `waterSurface.ts`, `shaders/*.glsl.ts` | Depth/turbidity/flow-foam/Fresnel water shader & wet-soil darkening. |
+| | `proceduralAssets.ts`, `instancedLayers.ts` | Sharp procedural 3D trees, buildings (intact/damaged/collapsed), floodwalls, and gauge markers via `InstancedMesh` (zero large `.glb` packs). |
+| **`src/io/`** | `scenarioCodec.ts`, `geotiffImport.ts`, `openData/*` *(v3)* | Versioned `ScenarioFileV1` JSON encode/decode; v3 CORS fetchers & local GeoTIFF/ASC LiDAR loader. |
+| **`src/presets/`** | `presetRegistry.ts`, `scenarios/*.ts` | Built-in 1-click A-Level & university presets (including lightweight `256²` Pi-5 benchmark valley). |
+| **`src/i18n/`** | `i18n.ts`, `en.ts`, `de.ts` | Strict key-checked EN/DE UI localization (parity verified in unit tests). |
+| **`src/ui/`** | `App.tsx`, `panels/*`, `editor/*`, `charts/Hydrograph.tsx` | Toolbar, terrain/river/soil/landuse brush controls, Hyetograph editor, live Storm Hydrograph & Mass Balance HUD. |
+
+---
+
+## 3. Zero-Copy Hot-Path & Worker Transfer Design
+- **Inside Worker (`src/core/`):** All physics modules share typed-array views from `SimStateArena` with explicit read/write ownership (documented in `docs/contracts.md`). Zero heap allocations inside `step()`.
+- **Worker ↔ Main Thread (GitHub Pages Constraint):** GitHub Pages forbids custom `COOP`/`COEP` HTTP headers, so `SharedArrayBuffer` (and multi-threaded WASM) is unavailable. Installing `coi-serviceworker` is rejected because it breaks cross-origin v3 Open Data requests lacking `CORP` headers.
+- **Solution — Double-Buffered `Transferable` Ping-Pong:**
+  - Two pre-allocated compact `RenderFrameBuffers` bounce between Worker and Main Thread via `postMessage(msg, [buf1, buf2, ...])` (~0.05 ms ownership swap, zero clone, zero GC).
+  - Transferred fields are strictly render-minimal (`waterDepth`, `flowVelX`, `flowVelY`, `surfaceMoisture`, `edgeCrossSection` RGBA slice; `elevation` + `landuse` sent only when terrain/edit revision increments). Full 10-layer subsurface arrays **never** cross the thread boundary.
+
+---
+
+## 4. Memory Budget (Client Browser + Pi 5 Targets)
+Assumes 6 default subsurface layers (and 10-layer max ceiling) storing `thickness, porosity, ks, theta` (`Float32`) + `materialId` (`Uint8`) = `17 B/cell/layer`:
+
+| Grid Preset | Cells | SWE + Terrain + Barriers + Veg (~56 B/cell) | Subsurface 6 Layers | Subsurface 10 Layers | Render Buffers + WebGL2 Textures | Total Est. (6L / 10L) | Target Hardware |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **`256²` (Pi 5 / School)** | 65,536 | 3.7 MB | 6.7 MB | 11.1 MB | ~14 MB | **~25 / 29 MB** | Raspberry Pi 5, Chromebooks |
+| **`512²` (Standard)** | 262,144 | 14.7 MB | 26.7 MB | 44.6 MB | ~38 MB | **~80 / 98 MB** | Standard Laptops / Desktops |
+| **`1024²` (High-Detail)** | 1,048,576 | 58.7 MB | 107.0 MB | 178.3 MB | ~120 MB | **~286 / 357 MB** | High-RAM Desktops *(UI warns if >6 layers)* |
+
+---
+
+## 5. Rendering Decoupling & Visual Quality
+- **Strict Rule:** Frustum culling, chunked terrain LOD, and instanced tree LOD affect **GPU draw calls only** — physics always executes at the map's exact uniform resolution (`1 m`, `2 m`, `4 m`).
+- **Smooth Mesh:** Terrain renders as a continuous vertex-displaced grid with analytical normals, detail micro-noise, slope-dependent rock/soil splatting, and live surface-moisture darkening (no stepped voxel blocks).
+- **Geological Edge Curtain:** Four vertical border skirts sample the exact boundary cells' layer thicknesses, material colors, and volumetric moisture `theta / phi` so students see infiltration fronts and rising water tables live in 3D.
+
+---
+
+## 6. v3 Zero-Backend Open Data & CORS Strategy
+| Source | Data | Browser CORS (GitHub Pages) | Strategy in v3 |
+| :--- | :--- | :--- | :--- |
+| **AWS Terrarium / Copernicus GLO-30 COG** | Global DEM (~30 m) | **Yes (`*`)** | Primary online DEM auto-import + OSM waterway stream-burning. |
+| **Local GeoTIFF / ESRI `.asc`** | 1 m LiDAR (DEFRA, DGM1, USGS) | **100% Offline** | Client-side drag-&-drop parser (`geotiff`) — solves both 30 m coarseness & UK DEFRA CORS gaps. |
+| **OSM Overpass API** | Rivers, buildings, landuse, levees | **Yes** *(rate-limited)* | Small-bbox queries (`≤ 4 km²`), mirror fallback + exponential backoff. |
+| **Open-Meteo API** | Historical/forecast rain & temp | **Yes (`*`)** | Direct JSON import into Storm Hyetograph & temperature profile. |
+| **ISRIC SoilGrids** | Soil texture (250 m) | **Unreliable / 503** | Optional best-effort enrichment only; graceful fallback to editable regional soil profiles. |
+
+Every imported layer (elevation, soil profile, roughness, buildings, rainfall) enters the standard editable `ScenarioFileV1` pipeline and can be manually overwritten via editor brushes.

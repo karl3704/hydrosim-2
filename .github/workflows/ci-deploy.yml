@@ -1,0 +1,97 @@
+name: CI & GitHub Pages Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: Verify & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check architectural boundaries
+        run: npm run check:boundaries
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Run physics benchmarks (when present)
+        run: |
+          if [ -d tests/physics ] && [ -n "$(find tests/physics -name '*.test.ts' -print -quit)" ]; then
+            npm run test:physics
+          else
+            echo "No physics benchmarks in tests/physics yet."
+          fi
+
+      - name: Compute GitHub Pages base path
+        id: basepath
+        run: |
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          if [[ "${REPO_NAME}" == *.github.io ]]; then
+            echo "base=/" >> "${GITHUB_OUTPUT}"
+          else
+            echo "base=/${REPO_NAME}/" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Build production bundle
+        env:
+          VITE_BASE_PATH: ${{ steps.basepath.outputs.base }}
+        run: npm run build
+
+      - name: Verify offline single-file build
+        run: |
+          npm run build:offline
+          test -f dist-offline/index.html
+
+      - name: Setup GitHub Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: ci
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
