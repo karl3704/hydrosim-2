@@ -3,6 +3,8 @@ import { createGridConfig, createSimStateArena } from '../../src/core/state/aren
 import { DEFAULT_SOIL_PROFILES, applySoilProfileToArena } from '../../src/core/state/soilProfiles';
 import { VEG_TYPES } from '../../src/core/state/vegetationSpecs';
 import { createPresetScenario } from '../../src/presets/presetRegistry';
+import { SceneManager } from '../../src/renderer/sceneManager';
+import { SimController } from '../../src/ui/simController';
 import {
   FrameBufferPool,
   collectFrameTransferables,
@@ -42,6 +44,7 @@ function createTransferHarness(): {
         expect(event.frame.edgeCurtainRgba.buffer.byteLength).toBe(0);
         if (event.frame.elevation) expect(event.frame.elevation.buffer.byteLength).toBe(0);
         if (event.frame.landuse) expect(event.frame.landuse.buffer.byteLength).toBe(0);
+        if (event.frame.edgeLayerDepthM) expect(event.frame.edgeLayerDepthM.buffer.byteLength).toBe(0);
       }
       events.push(delivered);
       const msgEv = { data: delivered } as MessageEvent<WorkerEvent>;
@@ -96,21 +99,28 @@ describe('FrameBufferPool & framePacker', () => {
     expect(frame.edgeCurtainRgba[7]!).toBeLessThan(255);
 
     const xfer = collectFrameTransferables(frame);
-    expect(xfer.length).toBe(7); // 5 reusable + elevation + landuse
+    expect(xfer.length).toBe(8); // 5 reusable + elevation + landuse + edgeLayerDepthM
+    expect(frame.edgeLayerDepthM?.length).toBe(dims.cols * 6);
   });
 
-  it('rejects detached/duplicate buffer returns and safely drops stale-grid buffers', () => {
+  it('rejects detached/duplicate buffer returns and safely drops stale-grid or foreign-epoch buffers', () => {
     const cfg16 = createGridConfig({ nx: 16, ny: 16, dx: 2, nLayers: 6 });
     const cfg32 = createGridConfig({ nx: 32, ny: 32, dx: 2, nLayers: 6 });
-    const pool = new FrameBufferPool(cfg16);
+    const pool = new FrameBufferPool(cfg16, 2, 1);
     const arena16 = createSimStateArena(cfg16);
     const slot = pool.acquire()!;
-    const frame = packRenderFrame(arena16, slot, { simTimeSec: 0, terrainRevision: 1, includeTerrain: false });
+    const frame = packRenderFrame(arena16, slot, { loadEpoch: 1, simTimeSec: 0, terrainRevision: 1, includeTerrain: false });
 
     // Stale grid return drops cleanly without error
-    const pool32 = new FrameBufferPool(cfg32);
+    const pool32 = new FrameBufferPool(cfg32, 2, 1);
     expect(pool32.release(frame)).toBe(false);
     expect(pool32.getStats().droppedStaleCount).toBe(1);
+
+    // Foreign loadEpoch return on same grid drops cleanly without expanding slot pool
+    const poolEpoch2 = new FrameBufferPool(cfg16, 2, 2);
+    expect(poolEpoch2.release(frame)).toBe(false);
+    expect(poolEpoch2.getStats().droppedStaleCount).toBe(1);
+    expect(poolEpoch2.getStats().availableCount).toBe(2);
 
     // Valid return succeeds; returning same buffer twice throws duplicate error
     expect(pool.release(frame)).toBe(true);
@@ -118,7 +128,7 @@ describe('FrameBufferPool & framePacker', () => {
 
     // Detached return throws RangeError
     const slot2 = pool.acquire()!;
-    const frame2 = packRenderFrame(arena16, slot2, { simTimeSec: 1, terrainRevision: 1, includeTerrain: false });
+    const frame2 = packRenderFrame(arena16, slot2, { loadEpoch: 1, simTimeSec: 1, terrainRevision: 1, includeTerrain: false });
     structuredClone(frame2, { transfer: collectFrameTransferables(frame2) });
     expect(() => pool.release(frame2)).toThrow(RangeError);
   });
@@ -209,12 +219,26 @@ describe('Zero-Copy Transferable Ping-Pong Worker Cycle', () => {
     expect(landuseFrame.landuse?.[10 * 32 + 10]).toBe(VEG_TYPES.URBAN);
     client.returnFrameBuffer(landuseFrame);
 
-    // Steady-state step after brush omits elevation/landuse again
+    // paint_soil also triggers terrainRevision & re-sends one-shot edgeLayerDepthM
+    client.applyBrush({
+      kind: 'paint_soil',
+      centerX: 0,
+      centerY: 0,
+      radiusCells: 2,
+      layers: DEFAULT_SOIL_PROFILES.clayHillslope!.layers,
+    });
+    const soilFrame = receivedFrames[receivedFrames.length - 1]!;
+    expect(soilFrame.terrainRevision).toBe(4);
+    expect(soilFrame.edgeLayerDepthM?.length).toBe(2 * (32 + 32) * 6);
+    client.returnFrameBuffer(soilFrame);
+
+    // Steady-state step after brush omits elevation/landuse/edgeLayerDepthM again
     client.stepOnce(1.0);
     const steadyFrame = receivedFrames[receivedFrames.length - 1]!;
-    expect(steadyFrame.terrainRevision).toBe(3);
+    expect(steadyFrame.terrainRevision).toBe(4);
     expect(steadyFrame.elevation).toBeUndefined();
     expect(steadyFrame.landuse).toBeUndefined();
+    expect(steadyFrame.edgeLayerDepthM).toBeUndefined();
     client.returnFrameBuffer(steadyFrame);
 
     // 7. Run state, reset & error isolation
@@ -238,5 +262,86 @@ describe('Zero-Copy Transferable Ping-Pong Worker Cycle', () => {
       expect(events[0].commandType).toBe('STEP_ONCE');
     }
     client.dispose();
+  });
+
+  it('discards stale in-flight frames across async Reset without growing the FrameBufferPool beyond 2 slots', () => {
+    const listeners = new Set<(ev: MessageEvent<WorkerEvent>) => void>();
+    const mainToWorkerQueue: WorkerCommand[] = [];
+    const workerToMainQueue: WorkerEvent[] = [];
+
+    const runtime = new SimWorkerRuntime({
+      postEvent: (event, transfer) => {
+        const delivered = structuredClone(event, { transfer });
+        workerToMainQueue.push(delivered);
+      },
+    });
+    const port: WorkerPortLike = {
+      postMessage: (command: WorkerCommand, transfer?: Transferable[]) => {
+        const xfer = transfer ?? [];
+        const delivered = xfer.length > 0 ? structuredClone(command, { transfer: xfer }) : structuredClone(command);
+        mainToWorkerQueue.push(delivered);
+      },
+      addEventListener: (_type, listener) => listeners.add(listener),
+      removeEventListener: (_type, listener) => listeners.delete(listener),
+      terminate: () => runtime.dispose(),
+    };
+
+    const flushWorker = (): void => {
+      while (mainToWorkerQueue.length > 0) runtime.handleCommand(mainToWorkerQueue.shift()!);
+    };
+    const flushMain = (): void => {
+      while (workerToMainQueue.length > 0) {
+        const ev = workerToMainQueue.shift()!;
+        for (const l of listeners) l({ data: ev } as MessageEvent<WorkerEvent>);
+      }
+    };
+    const flushAll = (): void => {
+      while (mainToWorkerQueue.length > 0 || workerToMainQueue.length > 0) {
+        flushWorker();
+        flushMain();
+      }
+    };
+
+    const client = new SimWorkerClient(port);
+    const scene = new SceneManager({ initialQuality: 'pi5', autoStartLoop: false });
+    const controller = new SimController({ workerClient: client, renderer: scene, initialQuality: 'pi5' });
+
+    // Load scenario (epoch 1) and advance
+    controller.loadPreset('pi5-valley-256', { nx: 32, ny: 32, dx: 4 });
+    flushAll();
+    expect(controller.getActiveLoadEpoch()).toBe(1);
+    expect(runtime.getPoolStats()).toMatchObject({ loadEpoch: 1, availableCount: 1, inFlightCount: 1 });
+
+    // Produce an in-flight FRAME from epoch 1 sitting in the Worker -> Main queue
+    controller.stepOnce(2.0);
+    flushWorker(); // Worker emits FRAME(epoch=1), queued in workerToMainQueue (NOT delivered to Main yet!)
+    expect(workerToMainQueue.some((e) => e.type === 'FRAME' && e.loadEpoch === 1)).toBe(true);
+    const frameCountBeforeReset = controller.getState().frameCount;
+
+    // Trigger Reset on Main Thread WHILE the epoch-1 FRAME is still in-flight!
+    controller.resetScenario();
+    // Deliver the stale epoch-1 FRAME BEFORE Worker processes RESET_SCENARIO
+    flushMain();
+    expect(controller.getState().frameCount).toBe(frameCountBeforeReset); // Stale frame was discarded!
+
+    // Now Worker processes RETURN_FRAME_BUFFER(epoch=1) and RESET_SCENARIO (creates epoch=2 pool)
+    flushAll();
+    expect(controller.getActiveLoadEpoch()).toBe(2);
+    expect(controller.getState().telemetry!.simTimeSec).toBe(0);
+    expect(controller.getState().frameCount).toBe(frameCountBeforeReset + 1);
+
+    // Repeat 4 more async resets with in-flight frames -> pool MUST stay strictly 2 slots (1 avail + 1 held)
+    for (let r = 0; r < 4; r++) {
+      controller.stepOnce(1.0);
+      flushWorker();
+      controller.resetScenario();
+      flushAll();
+      const stats = runtime.getPoolStats()!;
+      expect(stats.availableCount + stats.inFlightCount).toBe(2);
+      expect(stats.inFlightCount).toBe(1);
+      expect(stats.availableCount).toBe(1);
+    }
+
+    controller.dispose();
   });
 });

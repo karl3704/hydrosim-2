@@ -101,7 +101,7 @@ export function applyEditorBrush(engine: SimEngine, brush: EditorBrushCommand): 
         arena.cumInfil[idx] = 0;
         markCellActive(arena, x, y, 'cardinal');
       });
-      return { terrainChanged: false, massResetNeeded: true };
+      return { terrainChanged: true, massResetNeeded: true };
     }
     case 'paint_landuse': {
       const season = engine.getSeason();

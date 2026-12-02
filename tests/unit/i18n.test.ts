@@ -7,6 +7,7 @@ import {
   DEFAULT_LOCALE,
   SUPPORTED_LOCALES,
   createTranslator,
+  formatGaugeLabel,
   getDictionary,
   isTranslationKey,
   resolveLocale,
@@ -91,7 +92,13 @@ describe('i18n EN/DE parity and helpers', () => {
     const tDe = createTranslator('de');
     expect(tDe('sim.reset')).toBe('Zurücksetzen');
     expect(translateDynamic('de', 'gauge.polderSpill')).toBe('Polder-Überlauf');
-    expect(translateDynamic('en', 'gauge.customStation', 'Custom Gauge 1')).toBe('Custom Gauge 1');
+    expect(translateDynamic('de', 'Brücke Nord', 'custom-gauge-2')).toBe('Brücke Nord');
+    expect(translateDynamic('en', '', 'custom-gauge-1')).toBe('custom-gauge-1');
     expect(translateDynamic('de', 'gauge.unknownKey')).toBe('gauge.unknownKey');
+    expect(formatGaugeLabel('en', { id: 'custom-gauge-3', labelKey: 'gauge.customDefault' })).toBe('Custom Gauge #3');
+    expect(formatGaugeLabel('de', { id: 'custom-gauge-3', labelKey: 'gauge.customDefault' })).toBe('Eigener Pegel #3');
+    expect(formatGaugeLabel('de', { id: 'custom-gauge-2', labelKey: 'Brücke Nord' })).toBe('Brücke Nord');
+    expect(translate('en', 'hud.curtainScale', { scale: 3 })).toBe('Soil Profile 3×');
+    expect(translate('de', 'hud.curtainScale', { scale: 3 })).toBe('Bodenprofil 3×');
   });
 });

@@ -9,7 +9,12 @@ import { SceneManager } from '../../src/renderer/sceneManager';
 import {
   buildBrushCommandsForCell,
   interpolateStrokeCells,
+  nextCustomGaugeNumber,
 } from '../../src/ui/editor/brushCommands';
+import {
+  applyBrushToScenarioBuffer,
+  createEditableScenarioBuffer,
+} from '../../src/ui/editor/scenarioSync';
 import {
   adaptSoilLayersToCount,
   buildSoilPresetLayers,
@@ -236,6 +241,81 @@ describe('SimController 3D Editor & Storm Hyetograph end-to-end integration', ()
     controller.setHyetograph({ segments: [{ durationSec: -10, intensityMmPerHr: 5, tempC: 15 }] });
     expect(controller.getState().notice?.kind).toBe('error');
     expect(controller.getState().notice?.code).toBe('hyetograph_error');
+
+    controller.dispose();
+  });
+
+  it('prevents gauge ID collisions, rolls back failed Worker gauge placements, preserves barrier axes/crests, and guards >255 soil profiles', () => {
+    // P2-3: Unique gauge IDs (max suffix + 1) and i18n default labelKey
+    expect(nextCustomGaugeNumber(['custom-gauge-2'], 1)).toBe(3);
+    expect(nextCustomGaugeNumber(['gauge_a', 'custom-gauge-7', 'custom-gauge-3'], 3)).toBe(8);
+
+    const grid = createGridConfig({ nx: 32, ny: 32, dx: 4, nLayers: 6 });
+    const defaultLabelGauge = buildBrushCommandsForCell({
+      grid,
+      config: { ...createDefaultEditorConfig(6), activeTool: 'place_gauge', gaugeLabel: '', gaugePendingStart: [6, 6] },
+      cell: [6, 12],
+      existingGaugeCount: 1,
+      existingGaugeIds: ['custom-gauge-2'],
+    });
+    expect(defaultLabelGauge.commands[0]).toEqual({
+      kind: 'place_gauge',
+      gauge: { id: 'custom-gauge-3', labelKey: 'gauge.customDefault', cellsA: [6, 6], cellsB: [6, 12] },
+    });
+
+    // P2-3: Worker compiles before mutating gauges; UI rolls back on ERROR so subsequent edits & export succeed
+    const { client } = createInProcessWorkerPair();
+    const sceneManager = new SceneManager({ initialQuality: 'pi5', autoStartLoop: false });
+    const controller = new SimController({ workerClient: client, renderer: sceneManager, initialQuality: 'pi5' });
+    controller.loadPreset('pi5-valley-256', { nx: 32, ny: 32, dx: 4 });
+    const initialGaugeCount = controller.getState().activeScenario!.gauges.length;
+    const dupId = controller.getState().activeScenario!.gauges[0]!.id;
+
+    controller.applyBrushCommand({
+      kind: 'place_gauge',
+      gauge: { id: dupId, labelKey: 'Dup Gauge', cellsA: [8, 8], cellsB: [8, 12] },
+    });
+    expect(controller.getState().notice?.code).toBe('worker_error');
+    expect(controller.getState().activeScenario!.gauges.length).toBe(initialGaugeCount);
+
+    // Next valid gauge placement succeeds cleanly (Worker list was NOT poisoned!)
+    controller.applyBrushCommand({
+      kind: 'place_gauge',
+      gauge: { id: 'custom-gauge-9', labelKey: 'Brücke Nord', cellsA: [12, 8], cellsB: [12, 16] },
+    });
+    expect(controller.getState().activeScenario!.gauges.length).toBe(initialGaugeCount + 1);
+    expect(controller.exportScenarioJson(false)).not.toBeNull();
+
+    // P2-5: X-face levee and Y-face floodwall on the SAME (x, y) coordinate roundtrip losslessly with exact crestM
+    controller.applyBrushCommand({ kind: 'draw_barrier', axis: 'x', x: 10, y: 10, crestM: 14.5 }, 'levee');
+    controller.applyBrushCommand({ kind: 'draw_barrier', axis: 'y', x: 10, y: 10, crestM: 16.25 }, 'floodwall');
+    const exp = controller.exportScenarioJson(false);
+    expect(exp).not.toBeNull();
+    const defs = exp!.scenario.v2Data?.defences ?? [];
+    const leveeDef = defs.find((d) => d.kind === 'levee');
+    const wallDef = defs.find((d) => d.kind === 'floodwall');
+    expect(leveeDef?.faces).toContainEqual({ axis: 'x', x: 10, y: 10, crestM: 14.5 });
+    expect(wallDef?.faces).toContainEqual({ axis: 'y', x: 10, y: 10, crestM: 16.25 });
+
+    const rebuf = createEditableScenarioBuffer(exp!.scenario);
+    expect(rebuf.barriers.get('x:10:10')).toEqual({ axis: 'x', x: 10, y: 10, crestM: 14.5, kind: 'levee' });
+    expect(rebuf.barriers.get('y:10:10')).toEqual({ axis: 'y', x: 10, y: 10, crestM: 16.25, kind: 'floodwall' });
+
+    // P2-5: Soil profile overflow > 255 throws RangeError instead of silently overwriting profile 255
+    const baseLayers = rebuf.soilTemplates;
+    while (rebuf.soilProfiles.length < 255) {
+      const k = rebuf.soilProfiles.length + 1;
+      rebuf.soilProfiles.push(baseLayers.map((l, idx) => (idx === 0 ? { ...l, thicknessM: 0.1 + k * 0.01 } : { ...l })));
+    }
+    expect(() =>
+      applyBrushToScenarioBuffer(rebuf, {
+        kind: 'paint_soil',
+        centerX: 4,
+        centerY: 4,
+        radiusCells: 1,
+        layers: baseLayers.map((l, idx) => (idx === 0 ? { ...l, thicknessM: 9.99 } : { ...l })),
+      }),
+    ).toThrow(RangeError);
 
     controller.dispose();
   });

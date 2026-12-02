@@ -5,10 +5,12 @@ import { deserializeScenario, serializeScenario } from '../io/scenarioCodec';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
 import { DEFAULT_PRESET_ID, createPresetScenario, type PresetId } from '../presets/presetRegistry';
 import { type PresetGridOverride } from '../presets/proceduralHelpers';
+import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
 import { type BarrierVisualKind } from '../renderer/instancedPlacement';
 import { type QualityPresetId } from '../renderer/rendererContracts';
 import { type EditorBrushCommand, type WorkerEvent } from '../worker/protocol';
 import { type SimWorkerClient } from '../worker/workerClient';
+import { DEFAULT_HYDROGRAPH_MAX_SAMPLES, createHydrographBuffer } from './charts/hydrographSeries';
 import { EditorSessionCoordinator } from './editor/editorController';
 import {
   adaptSoilLayersToCount, getToolPreviewRadius,
@@ -20,7 +22,6 @@ import {
   type EditableScenarioBuffer,
 } from './editor/scenarioSync';
 import { clampUiSpeedMultiplier } from './formatters';
-import { createHydrographBuffer } from './charts/hydrographSeries';
 import { shouldWarnRamBudget } from './scenarioOverlay';
 import {
   buildTelemetryPatch, createInitialUiState,
@@ -38,7 +39,7 @@ export interface SimControllerOptions {
 
 /**
  * Headless UI controller coordinating SimWorkerClient <-> SceneManager:
- * - Zero-copy RendererBridge Transferable ping-pong frame recycling
+ * - Zero-copy RendererBridge Transferable ping-pong frame recycling with loadEpoch fencing
  * - Preset, ScenarioFileV1 JSON, No-Code 3D Editor & Storm Hyetograph synchronization
  */
 export class SimController {
@@ -48,6 +49,8 @@ export class SimController {
   private readonly listeners = new Set<SimUiStateListener>();
   private readonly unsubscribeWorker: () => void;
   private scenarioBuf: EditableScenarioBuffer | null = null;
+  private activeLoadEpoch = 0;
+  private pendingLoadCount = 0;
   private disposed = false;
   private state: SimUiState;
 
@@ -56,7 +59,10 @@ export class SimController {
     this.renderer = options.renderer;
     const initialQuality = options.initialQuality ?? 'pi5';
     this.renderer.setQualityPreset(initialQuality);
-    this.state = createInitialUiState(initialQuality);
+    this.state = {
+      ...createInitialUiState(initialQuality),
+      curtainExaggeration: this.renderer.getCurtainExaggeration?.() ?? DEFAULT_CURTAIN_EXAGGERATION,
+    };
     this.editorCoordinator = new EditorSessionCoordinator({
       worker: this.worker, renderer: this.renderer,
       getState: () => this.state, getBuffer: () => this.scenarioBuf,
@@ -67,15 +73,9 @@ export class SimController {
   }
 
   getState(): SimUiState { return this.state; }
-  subscribe(listener: SimUiStateListener): () => void {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  }
-
-  private updateState(patch: Partial<SimUiState>): void {
-    this.state = { ...this.state, ...patch };
-    for (const listener of this.listeners) listener(this.state);
-  }
+  getActiveLoadEpoch(): number { return this.activeLoadEpoch; }
+  subscribe(listener: SimUiStateListener): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  private updateState(patch: Partial<SimUiState>): void { this.state = { ...this.state, ...patch }; for (const l of this.listeners) l(this.state); }
 
   mountCanvas(canvas: HTMLCanvasElement): void {
     if (this.disposed) return;
@@ -108,10 +108,7 @@ export class SimController {
     try {
       const scenario = materializeScenarioFromBuffer(this.scenarioBuf, this.state.activeScenario, this.state.season);
       const json = serializeScenario(scenario, pretty);
-      this.updateState({
-        activeScenario: scenario,
-        notice: { kind: 'info', code: 'exported', detail: scenario.name.en, localizedName: scenario.name, sizeKb: (json.length / 1024).toFixed(1) },
-      });
+      this.updateState({ activeScenario: scenario, notice: { kind: 'info', code: 'exported', detail: scenario.name.en, localizedName: scenario.name, sizeKb: (json.length / 1024).toFixed(1) } });
       return { json, scenario };
     } catch (err) {
       this.updateState({ notice: { kind: 'error', code: 'export_error', detail: err instanceof Error ? err.message : String(err) } });
@@ -120,19 +117,13 @@ export class SimController {
   }
 
   togglePlayPause(): void { this.setRunning(!this.state.running); }
-  setRunning(running: boolean): void {
-    if (this.disposed || !this.state.activeScenario) return;
-    this.updateState({ running });
-    this.worker.setRunState(running, this.state.speedMultiplier);
-  }
-
+  setRunning(running: boolean): void { if (!this.disposed && this.state.activeScenario) { this.updateState({ running }); this.worker.setRunState(running, this.state.speedMultiplier); } }
   setSpeedMultiplier(multiplier: number): void {
     if (this.disposed) return;
     const clamped = clampUiSpeedMultiplier(multiplier);
     this.updateState({ speedMultiplier: clamped });
     if (this.state.activeScenario) this.worker.setRunState(this.state.running, clamped);
   }
-
   stepOnce(dtMaxSec?: number): void {
     if (this.disposed || !this.state.activeScenario) return;
     if (this.state.running) { this.updateState({ running: false }); this.worker.setRunState(false, this.state.speedMultiplier); }
@@ -147,8 +138,10 @@ export class SimController {
       this.loadScenarioInternal(materializeScenarioFromBuffer(this.scenarioBuf, base, this.state.season), this.state.activePresetId, null);
       return;
     }
+    this.editorCoordinator.clearPendingRollbacks();
+    this.pendingLoadCount++;
     this.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(this.scenarioBuf, base.season));
-    this.updateState({ loading: true, running: false, season: base.season, gaugePeaks: {}, hydrograph: createHydrographBuffer(), notice: null });
+    this.updateState({ loading: true, running: false, season: base.season, gaugePeaks: {}, hydrograph: createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, this.scenarioBuf.hyetograph), notice: null });
     this.worker.resetScenario();
   }
 
@@ -159,10 +152,7 @@ export class SimController {
     if (this.state.activeScenario) this.worker.setSeason(season);
   }
 
-  setQuality(quality: QualityPresetId): void {
-    if (!this.disposed) { this.renderer.setQualityPreset(quality); this.updateState({ quality }); }
-  }
-
+  setQuality(quality: QualityPresetId): void { if (!this.disposed) { this.renderer.setQualityPreset(quality); this.updateState({ quality }); } }
   setEditorTool(tool: EditorToolId): void { if (!this.disposed) this.editorCoordinator.setTool(tool); }
   updateEditorConfig(patch: Partial<EditorBrushConfig>): void { if (!this.disposed) this.editorCoordinator.updateConfig(patch); }
   setEditorSoilLayer(idx: number, patch: Partial<SoilLayerTemplate>): void { if (!this.disposed) this.editorCoordinator.setSoilLayer(idx, patch); }
@@ -189,20 +179,22 @@ export class SimController {
 
   clearPointerHover(): void {
     if (this.disposed) return;
-    this.editorCoordinator.endStroke();
-    this.renderer.setHoveredCell?.(null);
+    this.editorCoordinator.endStroke(); this.renderer.setHoveredCell?.(null);
     if (this.state.hoveredCell !== null) this.updateState({ hoveredCell: null });
   }
 
   private loadScenarioInternal(scenario: ScenarioFileV1, presetId: PresetId | null, notice: ControllerNotice | null): void {
     this.editorCoordinator.endStroke();
+    this.editorCoordinator.clearPendingRollbacks();
     const buf = createEditableScenarioBuffer(scenario);
     this.scenarioBuf = buf;
     this.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, scenario.season));
     this.returnHeldRendererFrame();
+    this.pendingLoadCount++;
     this.updateState({
       activeScenario: scenario, activePresetId: presetId, loading: true, running: false,
-      season: scenario.season, gaugePeaks: {}, hydrograph: createHydrographBuffer(), hoveredCell: null,
+      season: scenario.season, gaugePeaks: {},
+      hydrograph: createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, buf.hyetograph), hoveredCell: null,
       editor: { ...this.state.editor, soilLayers: adaptSoilLayersToCount(scenario.soilTemplates, scenario.grid.nLayers), gaugePendingStart: null },
       hyetograph: buf.hyetograph, boundaryCount: buf.boundaries.length, barrierCount: buf.barriers.size,
       hasManualEdits: buf.manualEditsApplied, ramWarning: shouldWarnRamBudget(scenario.grid), notice,
@@ -214,34 +206,43 @@ export class SimController {
     const held = this.renderer.releaseHeldFrame?.() ?? null;
     if (held) { try { this.worker.returnFrameBuffer(held); } catch { /* ignore stale/disposed buffer */ } }
   }
-
   private handleWorkerEvent(event: WorkerEvent): void {
     if (this.disposed) return;
     if (event.type === 'SCENARIO_LOADED') {
+      this.pendingLoadCount = Math.max(0, this.pendingLoadCount - 1);
+      if (this.pendingLoadCount > 0 || event.loadEpoch < this.activeLoadEpoch) return;
+      this.activeLoadEpoch = event.loadEpoch;
+      this.editorCoordinator.clearPendingRollbacks();
       this.updateState({ loading: false, running: false, terrainRevision: event.terrainRevision, ...buildTelemetryPatch(this.state, event.telemetry, true) });
-    } else if (event.type === 'FRAME') {
+      return;
+    }
+    if (event.type === 'ERROR') {
+      if (event.commandType === 'LOAD_SCENARIO' || event.commandType === 'RESET_SCENARIO') this.pendingLoadCount = Math.max(0, this.pendingLoadCount - 1);
+      else if (event.commandType === 'APPLY_BRUSH' && event.loadEpoch === this.activeLoadEpoch) this.editorCoordinator.rollbackLastBrush();
+      this.updateState({ loading: false, running: false, notice: { kind: 'error', code: 'worker_error', detail: event.message } });
+      return;
+    }
+    if (this.pendingLoadCount > 0 || event.loadEpoch !== this.activeLoadEpoch) return;
+    if (event.type === 'FRAME') {
+      this.editorCoordinator.confirmPendingBrush();
       if (this.scenarioBuf) syncBufferFromFrame(this.scenarioBuf, event.frame);
       const previous = this.renderer.applyFrame(event.frame);
       if (previous !== null) this.worker.returnFrameBuffer(previous);
       this.updateState({ loading: false, terrainRevision: event.frame.terrainRevision, frameCount: this.state.frameCount + 1, ...buildTelemetryPatch(this.state, event.telemetry) });
     } else if (event.type === 'TELEMETRY') {
+      this.editorCoordinator.confirmPendingBrush();
       this.updateState(buildTelemetryPatch(this.state, event.telemetry));
     } else if (event.type === 'RUN_STATE') {
       this.updateState({ running: event.running, speedMultiplier: clampUiSpeedMultiplier(event.speedMultiplier) });
-    } else if (event.type === 'ERROR') {
-      this.updateState({ loading: false, running: false, notice: { kind: 'error', code: 'worker_error', detail: event.message } });
     }
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.editorCoordinator.endStroke();
-    this.unsubscribeWorker();
-    this.returnHeldRendererFrame();
-    this.renderer.dispose();
-    this.worker.dispose();
-    this.scenarioBuf = null;
-    this.listeners.clear();
+    this.editorCoordinator.endStroke(); this.editorCoordinator.clearPendingRollbacks();
+    this.unsubscribeWorker(); this.returnHeldRendererFrame();
+    this.renderer.dispose(); this.worker.dispose();
+    this.scenarioBuf = null; this.listeners.clear();
   }
 }

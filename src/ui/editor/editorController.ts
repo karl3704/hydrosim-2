@@ -1,8 +1,11 @@
+import { type BoundarySpec } from '../../core/engine/computeBackend';
+import { type GaugeStationSpec } from '../../core/hydro/gauges';
 import { validateHyetograph, type StormHyetograph } from '../../core/hydro/hyetograph';
 import { type SoilLayerTemplate } from '../../core/state/soilProfiles';
 import { type BarrierVisualKind } from '../../renderer/instancedPlacement';
 import { type EditorBrushCommand } from '../../worker/protocol';
 import { type SimWorkerClient } from '../../worker/workerClient';
+import { rebindHydrographHyetograph } from '../charts/hydrographSeries';
 import {
   patchEditorSoilLayer,
   type SceneControllerTarget,
@@ -32,12 +35,19 @@ export interface EditorDispatchContext {
   readonly hoverAtNdc: (ndcX: number, ndcY: number) => readonly [number, number] | null;
 }
 
+interface PendingBrushRollback {
+  readonly prevGauges: readonly GaugeStationSpec[];
+  readonly prevBoundaries: readonly BoundarySpec[];
+  readonly prevManualEdits: boolean;
+}
+
 /**
  * Stateful stroke & brush coordinator delegated by SimController.
- * Keeps SimController compact while preserving 100% Node-testable editor behavior.
+ * Handles optimistic mirror sync, FIFO worker-error rollback, and Node-testable brush dispatch.
  */
 export class EditorSessionCoordinator {
   private readonly ctx: EditorDispatchContext;
+  private readonly pendingRollbacks: PendingBrushRollback[] = [];
   private strokeActive = false;
   private lastStrokeCell: readonly [number, number] | null = null;
 
@@ -78,12 +88,61 @@ export class EditorSessionCoordinator {
     });
   }
 
+  confirmPendingBrush(): void {
+    if (this.pendingRollbacks.length > 0) this.pendingRollbacks.shift();
+  }
+
+  clearPendingRollbacks(): void {
+    this.pendingRollbacks.length = 0;
+  }
+
+  /** Rolls back the earliest unconfirmed gauge/boundary edit after a Worker ERROR event. */
+  rollbackLastBrush(): boolean {
+    const entry = this.pendingRollbacks.shift();
+    const state = this.ctx.getState();
+    const buf = this.ctx.getBuffer();
+    if (!entry || !state.activeScenario || !buf) return false;
+
+    buf.gauges.splice(0, buf.gauges.length, ...entry.prevGauges);
+    buf.boundaries.splice(0, buf.boundaries.length, ...entry.prevBoundaries);
+    buf.manualEditsApplied = entry.prevManualEdits;
+    this.ctx.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, state.season));
+    this.ctx.updateState({
+      activeScenario: {
+        ...state.activeScenario,
+        boundaries: [...buf.boundaries],
+        gauges: [...buf.gauges],
+      },
+      boundaryCount: buf.boundaries.length,
+      hasManualEdits: buf.manualEditsApplied,
+    });
+    return true;
+  }
+
   applyBrushCommand(brush: EditorBrushCommand, barrierKind?: BarrierVisualKind): void {
     const state = this.ctx.getState();
     const buf = this.ctx.getBuffer();
     if (!state.activeScenario || !buf) return;
-    this.ctx.worker.applyBrush(brush);
-    const flags = applyBrushToScenarioBuffer(buf, brush, barrierKind ?? state.editor.barrierKind);
+
+    const needsRollback = brush.kind === 'place_gauge' || brush.kind === 'place_source';
+    const rollbackSnapshot: PendingBrushRollback | null = needsRollback
+      ? {
+          prevGauges: [...buf.gauges],
+          prevBoundaries: [...buf.boundaries],
+          prevManualEdits: buf.manualEditsApplied,
+        }
+      : null;
+
+    let flags;
+    try {
+      flags = applyBrushToScenarioBuffer(buf, brush, barrierKind ?? state.editor.barrierKind);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      this.ctx.updateState({ notice: { kind: 'error', code: 'editor_error', detail } });
+      return;
+    }
+
+    if (rollbackSnapshot) this.pendingRollbacks.push(rollbackSnapshot);
     if (flags.overlayDirty) {
       this.ctx.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, state.season));
     }
@@ -96,6 +155,7 @@ export class EditorSessionCoordinator {
       barrierCount: buf.barriers.size,
       hasManualEdits: true,
     });
+    this.ctx.worker.applyBrush(brush);
   }
 
   applyAtCell(
@@ -112,6 +172,7 @@ export class EditorSessionCoordinator {
       prevCell: options.prevCell,
       elevation: buf.elevation,
       existingGaugeCount: buf.gauges.length,
+      existingGaugeIds: buf.gauges.map((g) => g.id),
       invert: options.invert,
     });
     if (outcome.nextGaugePendingStart !== state.editor.gaugePendingStart) {
@@ -165,12 +226,14 @@ export class EditorSessionCoordinator {
       const copy: StormHyetograph = { segments: hyetograph.segments.map((s) => ({ ...s })) };
       buf.hyetograph = copy;
       buf.manualEditsApplied = true;
-      this.ctx.worker.setHyetograph(copy);
+      const reboundHydrograph = rebindHydrographHyetograph(state.hydrograph, copy);
       this.ctx.updateState({
         activeScenario: { ...state.activeScenario, hyetograph: copy },
         hyetograph: copy,
+        hydrograph: reboundHydrograph,
         hasManualEdits: true,
       });
+      this.ctx.worker.setHyetograph(copy);
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       this.ctx.updateState({ notice: { kind: 'error', code: 'hyetograph_error', detail } });

@@ -162,6 +162,7 @@ export function decodeFloat32Rle(
   expectedLength: number,
   fieldName = 'float32Rle',
   minValue = Number.NEGATIVE_INFINITY,
+  maxValue = Number.POSITIVE_INFINITY,
 ): Float32Array {
   if (!Array.isArray(runs) || runs.length % 2 !== 0) {
     throw new RangeError(`${fieldName} must be an even-length [value, count, ...] array.`);
@@ -171,8 +172,10 @@ export function decodeFloat32Rle(
   for (let i = 0; i < runs.length; i += 2) {
     const val = runs[i]!;
     const count = runs[i + 1]!;
-    if (!Number.isFinite(val) || val < minValue) {
-      throw new RangeError(`${fieldName} value at pair ${i / 2} must be finite >= ${minValue}, got ${val}.`);
+    if (!Number.isFinite(val) || val < minValue || val > maxValue) {
+      throw new RangeError(
+        `${fieldName} value at pair ${i / 2} must be finite in [${minValue}, ${maxValue}], got ${val}.`,
+      );
     }
     if (!Number.isInteger(count) || count <= 0) {
       throw new RangeError(`${fieldName} run count at pair ${i / 2} must be positive integer, got ${count}.`);

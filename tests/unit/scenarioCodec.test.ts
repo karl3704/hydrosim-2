@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SimEngine } from '../../src/core/engine/simEngine';
+import { compileBoundaries } from '../../src/core/hydro/boundaries';
 import { createUniformStorm } from '../../src/core/hydro/hyetograph';
 import {
   barrierXIndex,
@@ -197,5 +198,58 @@ describe('ScenarioFileV1 codec & arena hydration', () => {
         rasters: { ...valid.rasters, initialDepthB64: encodeFloat32Base64(badDepth) },
       }),
     ).toThrow(RangeError);
+  });
+
+  it('enforces full trust-boundary validation for enums, v2Data structure, upper bounds, and compileBoundaries', () => {
+    const valid = makeTestScenario();
+
+    // 1. Boundary enums (type & side) + direct compileBoundaries guard
+    expect(() => validateScenarioFileV1({ ...valid, boundaries: [{ side: 'W', rangeStart: 0, rangeEnd: 4, type: 'inflw', series: [{ tSec: 0, value: 50 }] }] })).toThrow(RangeError);
+    expect(() => validateScenarioFileV1({ ...valid, boundaries: [{ side: 'NW', rangeStart: 0, rangeEnd: 4, type: 'open' }] })).toThrow(RangeError);
+    expect(() => compileBoundaries(valid.grid, [{ side: 'W', rangeStart: 0, rangeEnd: 4, type: 'inflw' as unknown as 'inflow' }])).toThrow(RangeError);
+
+    // 2. v2Data structure, enums, string IDs, finite numbers, integer grid coords
+    const badV2TypeCases: unknown[] = [
+      { buildings: [], defences: null },
+      { buildings: [], defences: [{ id: 42, kind: 'levee', crestM: 12, cells: [[2, 2]] }] },
+      { buildings: null, defences: [] },
+    ];
+    for (const v2Data of badV2TypeCases) expect(() => validateScenarioFileV1({ ...valid, v2Data })).toThrow(TypeError);
+
+    const badV2RangeCases: unknown[] = [
+      { buildings: [], defences: [{ id: 'd1', kind: 'seawall', crestM: 12, cells: [[2, 2]] }] },
+      { buildings: [], defences: [{ id: 'd1', kind: 'levee', crestM: Number.NaN, cells: [[2, 2]] }] },
+      { buildings: [], defences: [{ id: 'd1', kind: 'levee', crestM: 12, cells: [[1.5, 2]] }] },
+      { buildings: [], defences: [{ id: 'd1', kind: 'levee', crestM: 12, cells: [[99, 2]] }] },
+      { buildings: [], defences: [{ id: 'd1', kind: 'levee', crestM: 12, cells: [[2, 2]], faces: [{ axis: 'z', x: 2, y: 2, crestM: 12 }] }] },
+      { buildings: [{ id: 1, footprintCells: [[2, 2]], floorElevationM: 10, stories: 2, occupancy: 'castle' }], defences: [] },
+      { buildings: [{ id: 1, footprintCells: [[16, 2]], floorElevationM: 10, stories: 2, occupancy: 'residential' }], defences: [] },
+    ];
+    for (const v2Data of badV2RangeCases) expect(() => validateScenarioFileV1({ ...valid, v2Data })).toThrow(RangeError);
+
+    // Valid v2Data with faces passes cleanly
+    expect(() =>
+      validateScenarioFileV1({
+        ...valid,
+        v2Data: {
+          buildings: [{ id: 1, footprintCells: [[2, 2]], floorElevationM: 10, stories: 2, occupancy: 'residential' }],
+          defences: [{ id: 'd1', kind: 'levee', crestM: 12, cells: [[8, 4]], faces: [{ axis: 'x', x: 8, y: 4, crestM: 12.2 }] }],
+          snowInitMm: 25,
+        },
+      }),
+    ).not.toThrow();
+
+    // 3. Upper bounds: spinUpSteps <= 500, segments <= 2000, duration <= 30d, thicknessM <= 50, vegAge <= 500, strings <= 200
+    const badBoundPatches: Array<Record<string, unknown>> = [
+      { waterTableInit: { ...valid.waterTableInit, spinUpSteps: 501 } },
+      { hyetograph: { segments: Array.from({ length: 2001 }, () => ({ durationSec: 60, intensityMmPerHr: 1, tempC: 15 })) } },
+      { hyetograph: { segments: [{ durationSec: 31 * 86_400, intensityMmPerHr: 5, tempC: 15 }] } },
+      { soilTemplates: valid.soilTemplates.map((l, idx) => (idx === 0 ? { ...l, thicknessM: 55 } : l)) },
+      { rasters: { ...valid.rasters, vegAgeRle: [501, valid.grid.nx * valid.grid.ny] } },
+      { id: 'x'.repeat(201) },
+      { gauges: [{ id: 'g1', labelKey: 'k'.repeat(201), cellsA: [1, 1], cellsB: [1, 4] }] },
+      { provenance: { source: 'open-data', crs: 'c'.repeat(201), manualEditsApplied: false } },
+    ];
+    for (const patch of badBoundPatches) expect(() => validateScenarioFileV1({ ...valid, ...patch })).toThrow(RangeError);
   });
 });

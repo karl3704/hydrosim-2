@@ -5,6 +5,7 @@ import { CpuTsBackend } from '../core/swe/stepSwe';
 import { hydrateScenarioToArena, validateScenarioFileV1, type ScenarioFileV1 } from '../io/scenarioCodec';
 import { applyEditorBrush } from './brushApplier';
 import {
+  DOUBLE_BUFFER_SLOTS,
   FrameBufferPool,
   collectFrameTransferables,
   packRenderFrame,
@@ -46,6 +47,7 @@ export class SimWorkerRuntime {
   private pool: FrameBufferPool | null = null;
   private boundaries: BoundarySpec[] = [];
   private gauges: GaugeStationSpec[] = [];
+  private loadEpoch = 0;
   private terrainRevision = 0;
   private lastSentTerrainRevision = -1;
   private running = false;
@@ -61,6 +63,7 @@ export class SimWorkerRuntime {
     this.maxWallMsPerTick = host.maxWallMsPerTick ?? DEFAULT_MAX_WALL_MS;
   }
 
+  getLoadEpoch(): number { return this.loadEpoch; }
   getTerrainRevision(): number { return this.terrainRevision; }
   getPoolStats(): FramePoolStats | null { return this.pool ? this.pool.getStats() : null; }
   isRunning(): boolean { return this.running; }
@@ -98,7 +101,7 @@ export class SimWorkerRuntime {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      this.postEvent({ type: 'ERROR', message, commandType: cmd.type }, []);
+      this.postEvent({ type: 'ERROR', loadEpoch: this.loadEpoch, message, commandType: cmd.type }, []);
     }
   }
 
@@ -128,13 +131,14 @@ export class SimWorkerRuntime {
       syncVegetationOnInit: false,
     });
     this.activeScenario = scenario;
-    this.pool = new FrameBufferPool(arena.config);
+    this.loadEpoch++;
+    this.pool = new FrameBufferPool(arena.config, DOUBLE_BUFFER_SLOTS, this.loadEpoch);
     this.terrainRevision++;
     this.lastSentTerrainRevision = -1;
 
     const telemetry = this.engine.getTelemetry(0);
     this.postEvent(
-      { type: 'SCENARIO_LOADED', scenarioId: scenario.id, grid: arena.config, terrainRevision: this.terrainRevision, telemetry },
+      { type: 'SCENARIO_LOADED', loadEpoch: this.loadEpoch, scenarioId: scenario.id, grid: arena.config, terrainRevision: this.terrainRevision, telemetry },
       [],
     );
     this.emitFrameOrTelemetry(0);
@@ -146,12 +150,9 @@ export class SimWorkerRuntime {
       : 1;
     this.speedMultiplier = clampedSpeed;
     this.running = running && this.engine !== null;
-    if (this.running) {
-      this.startTimer();
-    } else {
-      this.stopTimer();
-    }
-    this.postEvent({ type: 'RUN_STATE', running: this.running, speedMultiplier: this.speedMultiplier }, []);
+    if (this.running) this.startTimer();
+    else this.stopTimer();
+    this.postEvent({ type: 'RUN_STATE', loadEpoch: this.loadEpoch, running: this.running, speedMultiplier: this.speedMultiplier }, []);
   }
 
   private stepOnce(dtMaxSec?: number): void {
@@ -165,14 +166,16 @@ export class SimWorkerRuntime {
   private handleBrush(brush: Extract<WorkerCommand, { type: 'APPLY_BRUSH' }>['brush']): void {
     const engine = this.requireEngine();
     if (brush.kind === 'place_source') {
-      this.boundaries.push(brush.boundary);
-      engine.setBoundaries(this.boundaries);
+      const nextBoundaries = [...this.boundaries, brush.boundary];
+      engine.setBoundaries(nextBoundaries);
+      this.boundaries = nextBoundaries;
       this.emitFrameOrTelemetry(0);
       return;
     }
     if (brush.kind === 'place_gauge') {
-      this.gauges.push(brush.gauge);
-      engine.setGauges(this.gauges);
+      const nextGauges = [...this.gauges, brush.gauge];
+      engine.setGauges(nextGauges);
+      this.gauges = nextGauges;
       this.emitFrameOrTelemetry(0);
       return;
     }
@@ -206,18 +209,19 @@ export class SimWorkerRuntime {
     const telemetry = this.engine.getTelemetry(stepMs);
     const slot = this.pool.acquire();
     if (!slot) {
-      this.postEvent({ type: 'TELEMETRY', telemetry }, []);
+      this.postEvent({ type: 'TELEMETRY', loadEpoch: this.loadEpoch, telemetry }, []);
       return;
     }
     const includeTerrain = this.terrainRevision !== this.lastSentTerrainRevision;
     const frame = packRenderFrame(this.engine.arena, slot, {
+      loadEpoch: this.loadEpoch,
       simTimeSec: this.engine.getSimTimeSec(),
       terrainRevision: this.terrainRevision,
       includeTerrain,
     });
     if (includeTerrain) this.lastSentTerrainRevision = this.terrainRevision;
     const transfer = collectFrameTransferables(frame);
-    this.postEvent({ type: 'FRAME', frame, telemetry }, transfer);
+    this.postEvent({ type: 'FRAME', loadEpoch: this.loadEpoch, frame, telemetry }, transfer);
   }
 
   private startTimer(): void {

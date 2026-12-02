@@ -61,11 +61,20 @@ export interface BuildingRecordV1 {
   readonly occupancy: 'residential' | 'commercial' | 'industrial' | 'infrastructure';
 }
 
+export interface DefenceFaceRecordV1 {
+  readonly axis: 'x' | 'y';
+  readonly x: number;
+  readonly y: number;
+  readonly crestM: number;
+}
+
 export interface DefenceRecordV1 {
   readonly id: string;
   readonly kind: 'floodwall' | 'levee' | 'mobile_barrier' | 'pump';
   readonly crestM: number;
   readonly cells: readonly (readonly [number, number])[];
+  /** Optional per-face axis and crest elevation for lossless barrier roundtrip. */
+  readonly faces?: readonly DefenceFaceRecordV1[];
 }
 
 export interface ScenarioV2Data {

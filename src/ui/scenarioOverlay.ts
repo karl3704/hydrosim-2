@@ -46,15 +46,28 @@ export function extractInstancedOverlayFromScenario(
     : null;
 
   const defaultKind = inferBarrierKind(scenario);
+  const defenceKindByFace = new Map<string, BarrierVisualKind>();
+  const defenceKindByCoord = new Map<string, BarrierVisualKind>();
+  for (const def of scenario.v2Data?.defences ?? []) {
+    if (def.kind !== 'levee' && def.kind !== 'floodwall') continue;
+    if (def.faces && def.faces.length > 0) {
+      for (const f of def.faces) defenceKindByFace.set(`${f.axis}:${f.x}:${f.y}`, def.kind);
+    } else {
+      for (const [dx, dy] of def.cells) defenceKindByCoord.set(`${dx}:${dy}`, def.kind);
+    }
+  }
+
   const barriers: BarrierSegmentSpec[] = [];
   if (rasters.barriersX) {
     for (const b of rasters.barriersX) {
-      barriers.push({ axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind: defaultKind });
+      const kind = defenceKindByFace.get(`x:${b.x}:${b.y}`) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+      barriers.push({ axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind });
     }
   }
   if (rasters.barriersY) {
     for (const b of rasters.barriersY) {
-      barriers.push({ axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind: defaultKind });
+      const kind = defenceKindByFace.get(`y:${b.x}:${b.y}`) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+      barriers.push({ axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind });
     }
   }
 

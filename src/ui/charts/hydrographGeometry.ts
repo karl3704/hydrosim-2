@@ -156,14 +156,18 @@ export function buildHydrographGeometry(
       ? buildClosedAreaPath(samples, focusedGaugeId, focusedMetrics.timeToPeakSec, buffer.lastTimeSec, timeMinSec, timeMaxSec, qAxisMax)
       : null;
 
+  const effectivePeakRainSec =
+    focusedMetrics?.lagPeakRainTimeSec ??
+    (buffer.peakRainTimeSec !== null && buffer.peakRainMmPerHr > 0 ? buffer.peakRainTimeSec : null);
   const peakRainX =
-    buffer.peakRainTimeSec !== null && buffer.peakRainMmPerHr > 0
-      ? simTimeToPlotX(buffer.peakRainTimeSec, timeMinSec, timeMaxSec)
+    effectivePeakRainSec !== null
+      ? simTimeToPlotX(effectivePeakRainSec, timeMinSec, timeMaxSec)
       : null;
 
   let lagBracket: LagBracketGeom | null = null;
-  if (peakRainX !== null && focusedMetrics && focusedMetrics.lagTimeSec !== null && focusedMetrics.timeToPeakSec !== null) {
-    const xPeakQ = simTimeToPlotX(focusedMetrics.timeToPeakSec, timeMinSec, timeMaxSec);
+  const effectivePeakQSec = focusedMetrics?.lagPeakQTimeSec ?? focusedMetrics?.timeToPeakSec ?? null;
+  if (peakRainX !== null && focusedMetrics && focusedMetrics.lagTimeSec !== null && effectivePeakQSec !== null) {
+    const xPeakQ = simTimeToPlotX(effectivePeakQSec, timeMinSec, timeMaxSec);
     lagBracket = { xRain: peakRainX, xPeakQ, y: padT + maxRainBarH + 8, midX: 0.5 * (peakRainX + xPeakQ), lagTimeSec: focusedMetrics.lagTimeSec };
   }
 

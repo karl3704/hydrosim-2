@@ -65,19 +65,26 @@ export function createEditableScenarioBuffer(scenario: ScenarioFileV1): Editable
     : new Uint8Array(cellCount);
 
   const defaultKind = inferDefaultBarrierKind(scenario);
+  const defenceKindByFace = new Map<string, BarrierVisualKind>();
   const defenceKindByCoord = new Map<string, BarrierVisualKind>();
   for (const def of scenario.v2Data?.defences ?? []) {
     if (def.kind !== 'levee' && def.kind !== 'floodwall') continue;
-    for (const [dx, dy] of def.cells) defenceKindByCoord.set(`${dx}:${dy}`, def.kind);
+    if (def.faces && def.faces.length > 0) {
+      for (const f of def.faces) defenceKindByFace.set(barrierKey(f.axis, f.x, f.y), def.kind);
+    } else {
+      for (const [dx, dy] of def.cells) defenceKindByCoord.set(`${dx}:${dy}`, def.kind);
+    }
   }
   const barriers = new Map<string, BarrierSegmentSpec>();
   for (const b of rasters.barriersX ?? []) {
-    const kind = defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
-    barriers.set(barrierKey('x', b.x, b.y), { axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind });
+    const key = barrierKey('x', b.x, b.y);
+    const kind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+    barriers.set(key, { axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind });
   }
   for (const b of rasters.barriersY ?? []) {
-    const kind = defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
-    barriers.set(barrierKey('y', b.x, b.y), { axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind });
+    const key = barrierKey('y', b.x, b.y);
+    const kind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+    barriers.set(key, { axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind });
   }
 
   return {
@@ -114,8 +121,7 @@ function findOrRegisterSoilProfileIndex(buf: EditableScenarioBuffer, layers: rea
     if (soilColumnSignature(buf.soilProfiles[i]!) === targetSig) return i + 1;
   }
   if (buf.soilProfiles.length >= 255) {
-    buf.soilProfiles[254] = layers.map((l) => ({ ...l }));
-    return 255;
+    throw new RangeError('Maximum of 255 custom soil profiles exceeded.');
   }
   buf.soilProfiles.push(layers.map((l) => ({ ...l })));
   return buf.soilProfiles.length;

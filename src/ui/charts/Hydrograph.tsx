@@ -1,6 +1,6 @@
 import { useMemo, useState, type PointerEvent } from 'react';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
-import { translateDynamic, type Locale, type Translator } from '../../i18n/i18n';
+import { formatGaugeLabel, type Locale, type Translator } from '../../i18n/i18n';
 import {
   formatDepthM,
   formatDischarge,
@@ -114,7 +114,7 @@ export function Hydrograph(props: HydrographProps) {
                   onClick={() => setSelectedGaugeId(spec.id)}
                 >
                   <span className="hs-hydro-dot" style={{ backgroundColor: color }} />
-                  <span>{translateDynamic(locale, spec.labelKey, spec.id)}</span>
+                  <span>{formatGaugeLabel(locale, spec)}</span>
                 </button>
               );
             })}

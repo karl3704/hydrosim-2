@@ -143,7 +143,6 @@ export class SceneManager implements RendererBridge {
   }
 
   getQualityPreset(): QualityPresetConfig { return this.quality; }
-
   raycastCell(ndcX: number, ndcY: number): [number, number] | null {
     if (!Number.isFinite(ndcX) || !Number.isFinite(ndcY)) return null;
     this.cameraRig.buildRayFromNdc(ndcX, ndcY, this.rayOrigin, this.rayDir);
@@ -152,7 +151,8 @@ export class SceneManager implements RendererBridge {
 
   setHoveredCell(cell: readonly [number, number] | null, brushRadiusCells = 0.5): void { this.terrainMesh.setHoveredCell(cell, brushRadiusCells); }
   setPrimaryOrbitEnabled(enabled: boolean): void { this.cameraRig.setPrimaryOrbitEnabled(enabled); }
-
+  getCurtainExaggeration(): number { return this.geologyCurtain.getCurtainExaggeration(); }
+  setCurtainExaggeration(factor: number): void { this.geologyCurtain.setCurtainExaggeration(factor); }
   focusTerrain(): void {
     const metrics = this.terrainMesh.getMetrics();
     if (!metrics) return;

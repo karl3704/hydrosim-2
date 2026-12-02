@@ -53,6 +53,9 @@ jobs:
             echo "No physics benchmarks in tests/physics yet."
           fi
 
+      - name: Run 256x256 performance guardrails
+        run: npm run test:perf
+
       - name: Compute GitHub Pages base path
         id: basepath
         run: |
@@ -72,6 +75,12 @@ jobs:
         run: |
           npm run build:offline
           test -f dist-offline/index.html
+          FILE_COUNT=$(find dist-offline -type f | wc -l)
+          test "${FILE_COUNT}" -eq 1
+          if grep -qiE '<script[^>]*\bsrc=' dist-offline/index.html; then
+            echo "Offline bundle must not contain external <script src=...> tags."
+            exit 1
+          fi
 
       - name: Setup GitHub Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

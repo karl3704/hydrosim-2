@@ -96,14 +96,15 @@ export function compileBoundaries(
 
   for (let sIdx = 0; sIdx < specs.length; sIdx++) {
     const spec = specs[sIdx]!;
+    if (!spec || typeof spec !== 'object') throw new RangeError(`Boundary spec[${sIdx}] must be an object.`);
+    if (spec.side !== 'W' && spec.side !== 'E' && spec.side !== 'N' && spec.side !== 'S') {
+      throw new RangeError(`Invalid boundary side "${String((spec as { side?: unknown }).side)}".`);
+    }
+    if (!Object.prototype.hasOwnProperty.call(BC_CODE, spec.type)) {
+      throw new RangeError(`Unknown boundary type "${String((spec as { type?: unknown }).type)}" on ${spec.side}.`);
+    }
     const sideLen = spec.side === 'N' || spec.side === 'S' ? nx : ny;
-    if (
-      !Number.isInteger(spec.rangeStart) ||
-      !Number.isInteger(spec.rangeEnd) ||
-      spec.rangeStart < 0 ||
-      spec.rangeEnd >= sideLen ||
-      spec.rangeStart > spec.rangeEnd
-    ) {
+    if (!Number.isInteger(spec.rangeStart) || !Number.isInteger(spec.rangeEnd) || spec.rangeStart < 0 || spec.rangeEnd >= sideLen || spec.rangeStart > spec.rangeEnd) {
       throw new RangeError(`Invalid boundary range [${spec.rangeStart}, ${spec.rangeEnd}] on ${spec.side}.`);
     }
     let prevT = Number.NEGATIVE_INFINITY;

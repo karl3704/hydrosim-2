@@ -5,8 +5,14 @@ import { type Season } from '../core/state/vegetationSpecs';
 import { type LocalizedText, type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type PresetId } from '../presets/presetRegistry';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
+import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
 import { type QualityPresetId, type RendererBridge } from '../renderer/rendererContracts';
-import { createHydrographBuffer, recordHydrographTelemetry, type HydrographBufferState } from './charts/hydrographSeries';
+import {
+  DEFAULT_HYDROGRAPH_MAX_SAMPLES,
+  createHydrographBuffer,
+  recordHydrographTelemetry,
+  type HydrographBufferState,
+} from './charts/hydrographSeries';
 import {
   createDefaultEditorConfig,
   sanitizeSoilLayer,
@@ -26,6 +32,7 @@ export interface ControllerNotice {
     | 'import_error'
     | 'export_error'
     | 'worker_error'
+    | 'editor_error'
     | 'hyetograph_error';
   readonly detail: string;
   readonly localizedName?: LocalizedText;
@@ -40,6 +47,7 @@ export interface SimUiState {
   readonly speedMultiplier: number;
   readonly season: Season;
   readonly quality: QualityPresetId;
+  readonly curtainExaggeration: number;
   readonly telemetry: TelemetrySnapshot | null;
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
   readonly hydrograph: HydrographBufferState;
@@ -66,6 +74,8 @@ export interface SceneControllerTarget extends RendererBridge {
   focusTerrain?(): void;
   setHoveredCell?(cell: readonly [number, number] | null, brushRadiusCells?: number): void;
   setPrimaryOrbitEnabled?(enabled: boolean): void;
+  getCurtainExaggeration?(): number;
+  setCurtainExaggeration?(factor: number): void;
 }
 
 export type SimUiStateListener = (state: SimUiState) => void;
@@ -79,6 +89,7 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     speedMultiplier: 1,
     season: 'summer',
     quality: initialQuality,
+    curtainExaggeration: DEFAULT_CURTAIN_EXAGGERATION,
     telemetry: null,
     gaugePeaks: {},
     hydrograph: createHydrographBuffer(),
@@ -132,7 +143,7 @@ export function buildTelemetryPatch(
     telemetry,
     gaugePeaks: mergeGaugePeaks(resetHistory ? {} : state.gaugePeaks, telemetry),
     hydrograph: recordHydrographTelemetry(
-      resetHistory ? createHydrographBuffer() : state.hydrograph,
+      resetHistory ? createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, state.hyetograph) : state.hydrograph,
       telemetry,
     ),
   };

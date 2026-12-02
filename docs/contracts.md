@@ -123,20 +123,30 @@ Double-buffered `Transferable` ping-pong (zero clone, no `SharedArrayBuffer` req
 export type WorkerCommand =
   | { type: 'LOAD_SCENARIO'; scenario: ScenarioFileV1 }
   | { type: 'SET_RUN_STATE'; running: boolean; speedMultiplier: number }
-  | { type: 'STEP_ONCE' }
+  | { type: 'STEP_ONCE'; dtMaxSec?: number }
+  | { type: 'RESET_SCENARIO' }
+  | { type: 'SET_SEASON'; season: Season }
   | { type: 'APPLY_BRUSH'; brush: EditorBrushCommand }
   | { type: 'SET_HYETOGRAPH'; hyetograph: StormHyetograph }
   | { type: 'RETURN_FRAME_BUFFER'; buffers: RenderFrameTransfer }; // Ping-pong return!
 
 export interface RenderFrameTransfer {
+  readonly loadEpoch: number;                // Monotonic scenario load/reset epoch (fences stale frames)
   readonly simTimeSec: number;
   readonly terrainRevision: number;
-  readonly waterDepth: Float32Array;       // Transferred ArrayBuffer [cellCount]
-  readonly velX: Float32Array;             // Transferred [cellCount]
-  readonly velY: Float32Array;             // Transferred [cellCount]
-  readonly surfaceMoisture: Float32Array;  // θ_0 / φ_0 [0..1], Transferred [cellCount]
-  readonly edgeCurtainRgba: Uint8Array;    // 4-border geology & saturation texture
-  readonly elevation?: Float32Array;       // Included ONLY when terrainRevision changed
+  readonly nx: number;
+  readonly ny: number;
+  readonly dx: number;
+  readonly edgeCurtainCols: number;          // 2 * (nx + ny)
+  readonly edgeCurtainRows: number;          // nLayers (5..10)
+  readonly waterDepth: Float32Array;         // Transferred ArrayBuffer [cellCount]
+  readonly velX: Float32Array;               // Transferred [cellCount]
+  readonly velY: Float32Array;               // Transferred [cellCount]
+  readonly surfaceMoisture: Float32Array;    // θ_0 / φ_0 [0..1], Transferred [cellCount]
+  readonly edgeCurtainRgba: Uint8Array;      // 4-border geology & saturation texture [cols * rows * 4]
+  readonly elevation?: Float32Array;         // One-shot: included ONLY when terrainRevision changed
+  readonly landuse?: Uint8Array;             // One-shot: included ONLY when terrainRevision changed
+  readonly edgeLayerDepthM?: Float32Array;   // One-shot: cumulative layer bottom depths [m] [cols * rows]
 }
 
 export interface TelemetrySnapshot {
@@ -150,6 +160,8 @@ export interface TelemetrySnapshot {
 }
 ```
 
+Every `WorkerEvent` (`SCENARIO_LOADED`, `FRAME`, `TELEMETRY`, `RUN_STATE`, `ERROR`) carries `loadEpoch: number`. Both `FrameBufferPool.release()` and `SimController` reject foreign epochs so in-flight frames across asynchronous loads/resets cannot pollute the new double-buffer pool or overwrite editor state.
+
 ---
 
 ## 4. Versioned Scenario File (`ScenarioFileV1`, `src/io/scenarioCodec.ts`)
@@ -159,11 +171,11 @@ Used uniformly for **1-click Presets**, **Teacher Save/Load JSON**, and **v3 Ope
 - `soilTemplates: SoilLayerTemplate[]` + compact base64/RLE-encoded raster overrides (elevation, landuse, soil overrides, barriers)
 - `boundaries: BoundarySpec[]`, `gauges: GaugeStationSpec[]`, `hyetograph: StormHyetograph`
 - `waterTableInit: { enabled: boolean; depthBelowSurfaceM: number }`
-- `v2Data?: { buildings: BuildingRecord[]; defences: DefenceRecord[]; snowInitMm?: number }`
+- `v2Data?: { buildings: BuildingRecord[]; defences: DefenceRecord[]; snowInitMm?: number }` *(where `DefenceRecord.faces?: { axis: 'x' | 'y'; x: number; y: number; crestM: number }[]` preserves exact per-face axis and crest heights)*
 - `provenance?: { source: 'procedural' | 'open-data' | 'local-lidar'; crs?: string; manualEditsApplied: boolean }`
 
 ---
 
 ## 5. Renderer & Editor Contracts (`src/renderer/` & `src/ui/`)
-- **`RendererBridge`:** `mount(canvas)`, `resize(w, h)`, `applyFrame(frame: RenderFrameTransfer): RenderFrameTransfer | null` (returns previous buffer for ping-pong), `setQualityPreset('pi5' | 'balanced' | 'high')`, `raycastCell(ndcX, ndcY): [number, number] | null`, `dispose()`.
-- **`EditorBrushCommand`:** Discriminated union for `raise_lower`, `smooth`, `carve_river`, `paint_soil`, `paint_landuse`, `place_source`, `place_gauge`, and (v2) `draw_barrier`, `place_building`. All edits apply cleanly inside `src/core/` and increment `terrainRevision`.
+- **`RendererBridge`:** `mount(canvas)`, `resize(w, h)`, `applyFrame(frame: RenderFrameTransfer): RenderFrameTransfer | null` (returns previous buffer for ping-pong), `setQualityPreset('pi5' | 'balanced' | 'high')`, `raycastCell(ndcX, ndcY): [number, number] | null`, `dispose()`. The geological cross-section curtain maps `(topY - worldY) / curtainExaggeration` (explicit default `3×`, labeled in EN/DE) through the one-shot R32F `edgeLayerDepthM` texture with exact CPU mirror `resolveCurtainLayerAtDepth()`.
+- **`EditorBrushCommand`:** Discriminated union for `raise_lower`, `smooth`, `carve_river`, `paint_soil`, `paint_landuse`, `place_source`, `place_gauge`, and `draw_barrier`, `place_building`. Edits apply inside the Worker (`src/worker/brushApplier.ts` & `workerRuntime.ts`), increment `terrainRevision` on terrain/landuse/soil/barrier edits, and roll back optimistically in the UI if the Worker emits `ERROR`.

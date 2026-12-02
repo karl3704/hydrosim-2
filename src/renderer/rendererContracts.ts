@@ -62,6 +62,7 @@ export function getQualityPreset(id: QualityPresetId): QualityPresetConfig {
  * Declared locally so src/renderer stays decoupled from src/worker (enforced by check:boundaries).
  */
 export interface RenderFrameTransfer {
+  readonly loadEpoch: number;
   readonly simTimeSec: number;
   readonly terrainRevision: number;
   readonly nx: number;
@@ -76,6 +77,7 @@ export interface RenderFrameTransfer {
   readonly edgeCurtainRgba: Uint8Array;
   readonly elevation?: Float32Array;
   readonly landuse?: Uint8Array;
+  readonly edgeLayerDepthM?: Float32Array;
 }
 
 /** Extensibility hook for downstream renderer layers (water surface, geology curtain, instanced assets). */

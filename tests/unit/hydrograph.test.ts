@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type TelemetrySnapshot } from '../../src/core/engine/multiRateScheduler';
 import { type GaugeStationSpec } from '../../src/core/hydro/gauges';
+import { type StormHyetograph } from '../../src/core/hydro/hyetograph';
 import {
   buildHydrographGeometry,
   computeNiceCeiling,
@@ -10,7 +11,10 @@ import {
 import { computeGaugeHydrographMetrics } from '../../src/ui/charts/hydrographMetrics';
 import {
   createHydrographBuffer,
+  DEFAULT_HYDROGRAPH_MAX_SAMPLES,
+  extractRainEventsFromHyetograph,
   findNearestSampleIndex,
+  rebindHydrographHyetograph,
   recordHydrographTelemetry,
 } from '../../src/ui/charts/hydrographSeries';
 
@@ -221,5 +225,90 @@ describe('Hydrograph series, hydrological metrics & adaptive multi-day compactio
     expect(findNearestSampleIndex(buf.samples, 175)).toBe(3);
     expect(findNearestSampleIndex(buf.samples, -10)).toBe(0);
     expect(findNearestSampleIndex(buf.samples, 9999)).toBe(5);
+  });
+
+  it('computes per-event Lag Time accurately for multi-storm Cases A, B, C and stays consistent after SET_HYETOGRAPH', () => {
+    const H = 3600;
+    const sampleHyetographRate = (hyeto: StormHyetograph, tSec: number): number => {
+      let cursor = 0;
+      for (const s of hyeto.segments) {
+        if (tSec >= cursor && tSec < cursor + s.durationSec) return s.intensityMmPerHr;
+        cursor += s.durationSec;
+      }
+      return 0;
+    };
+
+    // Case A: 40 mm/h (0-1h) + dry (1-7h, 6h gap) + 30 mm/h (7-10h); Q peaks at 9.8h -> expected lag ~= 1.3h
+    const hyetoA: StormHyetograph = {
+      segments: [
+        { durationSec: 1 * H, intensityMmPerHr: 40, tempC: 18 },
+        { durationSec: 6 * H, intensityMmPerHr: 0, tempC: 18 },
+        { durationSec: 3 * H, intensityMmPerHr: 30, tempC: 18 },
+        { durationSec: 4 * H, intensityMmPerHr: 0, tempC: 18 },
+      ],
+    };
+    const eventsA = extractRainEventsFromHyetograph(hyetoA);
+    expect(eventsA.length).toBe(2);
+    expect(eventsA[0]!.peakPlateauMidSec).toBeCloseTo(0.5 * H, 6);
+    expect(eventsA[1]!.peakPlateauMidSec).toBeCloseTo(8.5 * H, 6);
+
+    let bufA = createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, hyetoA);
+    for (let t = 0; t <= 12 * H; t += 180) {
+      const q1 = 8 * Math.exp(-(((t - 1.4 * H) / (0.6 * H)) ** 2));
+      const q2 = 14 * Math.exp(-(((t - 9.8 * H) / (0.8 * H)) ** 2));
+      bufA = recordHydrographTelemetry(bufA, makeTelemetry(t, sampleHyetographRate(hyetoA, t), [{ id: 'g1', q: 0.2 + q1 + q2 }]));
+    }
+    const metricsA = computeGaugeHydrographMetrics(bufA, 'g1');
+    expect(metricsA.activeEventIndex).toBe(1);
+    expect(metricsA.lagTimeSec! / H).toBeCloseTo(1.3, 1);
+    expect(metricsA.eventMetrics[0]!.lagTimeSec! / H).toBeCloseTo(0.9, 1);
+    expect(metricsA.eventMetrics[1]!.lagTimeSec! / H).toBeCloseTo(1.3, 1);
+
+    // Case B: 30 mm/h (0-2h) + dry (2-8h, 6h gap) + 30 mm/h (8-10h); Q peaks at 10.6h -> expected lag ~= 1.6h
+    const hyetoB: StormHyetograph = {
+      segments: [
+        { durationSec: 2 * H, intensityMmPerHr: 30, tempC: 18 },
+        { durationSec: 6 * H, intensityMmPerHr: 0, tempC: 18 },
+        { durationSec: 2 * H, intensityMmPerHr: 30, tempC: 18 },
+        { durationSec: 4 * H, intensityMmPerHr: 0, tempC: 18 },
+      ],
+    };
+    let bufB = createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, hyetoB);
+    for (let t = 0; t <= 13 * H; t += 180) {
+      const q1 = 9 * Math.exp(-(((t - 2.4 * H) / (0.6 * H)) ** 2));
+      const q2 = 15 * Math.exp(-(((t - 10.6 * H) / (0.8 * H)) ** 2));
+      bufB = recordHydrographTelemetry(bufB, makeTelemetry(t, sampleHyetographRate(hyetoB, t), [{ id: 'g1', q: 0.2 + q1 + q2 }]));
+    }
+    const metricsB = computeGaugeHydrographMetrics(bufB, 'g1');
+    expect(metricsB.activeEventIndex).toBe(1);
+    expect(metricsB.lagTimeSec! / H).toBeCloseTo(1.6, 1);
+
+    // Case C: Single event 40 mm/h (0-1h), Q peaks at 1.4h -> expected lag = 0.9h
+    const hyetoC: StormHyetograph = {
+      segments: [
+        { durationSec: 1 * H, intensityMmPerHr: 40, tempC: 18 },
+        { durationSec: 4 * H, intensityMmPerHr: 0, tempC: 18 },
+      ],
+    };
+    let bufC = createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, hyetoC);
+    for (let t = 0; t <= 4 * H; t += 180) {
+      const q = 10 * Math.exp(-(((t - 1.4 * H) / (0.5 * H)) ** 2));
+      bufC = recordHydrographTelemetry(bufC, makeTelemetry(t, sampleHyetographRate(hyetoC, t), [{ id: 'g1', q: 0.1 + q }]));
+    }
+    const metricsC = computeGaugeHydrographMetrics(bufC, 'g1');
+    expect(metricsC.activeEventIndex).toBe(0);
+    expect(metricsC.lagTimeSec! / H).toBeCloseTo(0.9, 1);
+
+    // SET_HYETOGRAPH mid-run: rebinding from Case C to Case A keeps tracker eventPeaks & lag consistent
+    let rebound = rebindHydrographHyetograph(bufC, hyetoA);
+    expect(rebound.rainEvents.length).toBe(2);
+    expect(rebound.trackers['g1']!.eventPeaks.length).toBe(2);
+    for (let t = 4 * H + 180; t <= 12 * H; t += 180) {
+      const q2 = 16 * Math.exp(-(((t - 9.8 * H) / (0.7 * H)) ** 2));
+      rebound = recordHydrographTelemetry(rebound, makeTelemetry(t, sampleHyetographRate(hyetoA, t), [{ id: 'g1', q: 0.1 + q2 }]));
+    }
+    const metricsRebound = computeGaugeHydrographMetrics(rebound, 'g1');
+    expect(metricsRebound.activeEventIndex).toBe(1);
+    expect(metricsRebound.lagTimeSec! / H).toBeCloseTo(1.3, 1);
   });
 });

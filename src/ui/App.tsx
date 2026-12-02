@@ -226,6 +226,7 @@ export function App() {
             gaugePeaks={simState.gaugePeaks}
             hydrograph={simState.hydrograph}
             hoveredCell={simState.hoveredCell}
+            curtainExaggeration={simState.curtainExaggeration}
             activeEditorTool={simState.editor.activeTool}
             notice={simState.notice}
             onExitEditorTool={() => controllerRef.current?.setEditorTool('navigate')}

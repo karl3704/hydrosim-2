@@ -1,6 +1,6 @@
 import { type TelemetrySnapshot } from '../../core/engine/multiRateScheduler';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
-import { translateDynamic, type Locale, type Translator } from '../../i18n/i18n';
+import { formatGaugeLabel, type Locale, type Translator } from '../../i18n/i18n';
 import {
   formatDepthM,
   formatDischarge,
@@ -27,6 +27,7 @@ export interface TelemetryHudProps {
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
   readonly hydrograph: HydrographBufferState;
   readonly hoveredCell: readonly [number, number] | null;
+  readonly curtainExaggeration: number;
   readonly activeEditorTool: EditorToolId;
   readonly notice: ControllerNotice | null;
   readonly onExitEditorTool: () => void;
@@ -46,6 +47,8 @@ function formatNoticeMessage(notice: ControllerNotice, locale: Locale, t: Transl
       return t('panel.io.exportError', { reason: notice.detail });
     case 'worker_error':
       return t('error.workerPrefix', { reason: notice.detail });
+    case 'editor_error':
+      return t('editor.errorPrefix', { reason: notice.detail });
     case 'hyetograph_error':
       return t('storm.errorPrefix', { reason: notice.detail });
   }
@@ -63,6 +66,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
     gaugePeaks,
     hydrograph,
     hoveredCell,
+    curtainExaggeration,
     activeEditorTool,
     notice,
     onExitEditorTool,
@@ -114,6 +118,12 @@ export function TelemetryHud(props: TelemetryHudProps) {
               {hoveredCell ? `${hoveredCell[0]}, ${hoveredCell[1]}` : t('hud.cellNone')}
             </span>
           </div>
+          <span
+            className="hs-badge"
+            title={t('hud.curtainScaleTitle', { scale: curtainExaggeration })}
+          >
+            {t('hud.curtainScale', { scale: curtainExaggeration })}
+          </span>
           {activeEditorTool !== 'navigate' ? (
             <button
               type="button"
@@ -198,7 +208,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
                   const peak = gaugePeaks[spec.id];
                   return (
                     <tr key={spec.id}>
-                      <td>{translateDynamic(locale, spec.labelKey, spec.id)}</td>
+                      <td>{formatGaugeLabel(locale, spec)}</td>
                       <td>{formatDischarge(reading?.dischargeM3s ?? 0)}</td>
                       <td>{formatDischarge(peak?.peakDischargeM3s ?? 0)}</td>
                       <td>{formatDepthM(reading?.maxDepthM ?? 0)}</td>

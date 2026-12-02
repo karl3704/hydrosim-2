@@ -1,6 +1,7 @@
 import { type Season } from '../../core/state/vegetationSpecs';
 import { encodeFloat32Base64, encodeFloat32Rle, encodeUint8Rle } from '../../io/rasterEncoding';
 import {
+  type DefenceFaceRecordV1,
   type DefenceRecordV1,
   type ScenarioBarrierEntry,
   type ScenarioFileV1,
@@ -10,25 +11,41 @@ import { type EditableScenarioBuffer } from './scenarioSync';
 
 function buildExportV2Data(buf: EditableScenarioBuffer, baseV2?: ScenarioV2Data): ScenarioV2Data | undefined {
   const leveeCells: Array<readonly [number, number]> = [];
+  const leveeFaces: DefenceFaceRecordV1[] = [];
   const wallCells: Array<readonly [number, number]> = [];
-  let maxLeveeCrest = 0;
-  let maxWallCrest = 0;
+  const wallFaces: DefenceFaceRecordV1[] = [];
+  let maxLeveeCrest = Number.NEGATIVE_INFINITY;
+  let maxWallCrest = Number.NEGATIVE_INFINITY;
   for (const b of buf.barriers.values()) {
     if (b.kind === 'levee') {
       leveeCells.push([b.x, b.y]);
+      leveeFaces.push({ axis: b.axis, x: b.x, y: b.y, crestM: b.crestM });
       if (b.crestM > maxLeveeCrest) maxLeveeCrest = b.crestM;
     } else {
       wallCells.push([b.x, b.y]);
+      wallFaces.push({ axis: b.axis, x: b.x, y: b.y, crestM: b.crestM });
       if (b.crestM > maxWallCrest) maxWallCrest = b.crestM;
     }
   }
   const preserved = (baseV2?.defences ?? []).filter((d) => !d.id.startsWith('editor-'));
   const nextDefences: DefenceRecordV1[] = [...preserved];
-  if (leveeCells.length > 0) {
-    nextDefences.push({ id: 'editor-levees', kind: 'levee', crestM: maxLeveeCrest, cells: leveeCells });
+  if (leveeFaces.length > 0) {
+    nextDefences.push({
+      id: 'editor-levees',
+      kind: 'levee',
+      crestM: Number.isFinite(maxLeveeCrest) ? maxLeveeCrest : 0,
+      cells: leveeCells,
+      faces: leveeFaces,
+    });
   }
-  if (wallCells.length > 0) {
-    nextDefences.push({ id: 'editor-floodwalls', kind: 'floodwall', crestM: maxWallCrest, cells: wallCells });
+  if (wallFaces.length > 0) {
+    nextDefences.push({
+      id: 'editor-floodwalls',
+      kind: 'floodwall',
+      crestM: Number.isFinite(maxWallCrest) ? maxWallCrest : 0,
+      cells: wallCells,
+      faces: wallFaces,
+    });
   }
   if (!baseV2 && nextDefences.length === 0) return undefined;
   return {

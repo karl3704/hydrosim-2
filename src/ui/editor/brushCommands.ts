@@ -16,6 +16,7 @@ export interface BuildBrushContext {
   readonly prevCell?: readonly [number, number] | null;
   readonly elevation?: Float32Array | null;
   readonly existingGaugeCount: number;
+  readonly existingGaugeIds?: readonly string[];
   readonly invert?: boolean;
 }
 
@@ -66,32 +67,44 @@ export function buildBoundarySpecForClick(
   return { side, rangeStart, rangeEnd, type: config.sourceType };
 }
 
-function makeGaugeSpec(ax: number, ay: number, bx: number, by: number, label: string, existingCount: number): GaugeStationSpec {
-  const num = existingCount + 1;
+const CUSTOM_GAUGE_ID_RE = /^custom-gauge-(\d+)$/;
+
+/** Computes the next collision-free numeric suffix for a custom virtual gauging station. */
+export function nextCustomGaugeNumber(existingGaugeIds?: readonly string[], existingGaugeCount = 0): number {
+  const idSet = new Set(existingGaugeIds ?? []);
+  let maxSuffix = 0;
+  for (const id of idSet) {
+    const m = CUSTOM_GAUGE_ID_RE.exec(id);
+    if (m) { const n = Number(m[1]); if (Number.isFinite(n) && n > maxSuffix) maxSuffix = n; }
+  }
+  let candidate = Math.max(maxSuffix, existingGaugeCount, idSet.size) + 1;
+  while (idSet.has(`custom-gauge-${candidate}`)) candidate++;
+  return candidate;
+}
+
+function makeGaugeSpec(
+  ax: number, ay: number, bx: number, by: number, label: string, existingCount: number, existingGaugeIds?: readonly string[],
+): GaugeStationSpec {
+  const num = nextCustomGaugeNumber(existingGaugeIds, existingCount);
   const trimmed = label.trim();
-  return { id: `custom-gauge-${num}`, labelKey: trimmed.length > 0 ? trimmed : `Custom Gauge #${num}`, cellsA: [ax, ay], cellsB: [bx, by] };
+  return { id: `custom-gauge-${num}`, labelKey: trimmed.length > 0 ? trimmed : 'gauge.customDefault', cellsA: [ax, ay], cellsB: [bx, by] };
 }
 
 /** Builds a virtual gauging station transect from two clicked points (or auto-expands a single point). */
 export function buildGaugeSpecFromPoints(
   grid: GridConfig, start: readonly [number, number], end: readonly [number, number],
-  config: EditorBrushConfig, existingGaugeCount: number,
+  config: EditorBrushConfig, existingGaugeCount: number, existingGaugeIds?: readonly string[],
 ): GaugeStationSpec {
-  const x0 = clampInt(start[0], 0, grid.nx - 1);
-  const y0 = clampInt(start[1], 0, grid.ny - 1);
-  const x1 = clampInt(end[0], 0, grid.nx - 1);
-  const y1 = clampInt(end[1], 0, grid.ny - 1);
-
+  const x0 = clampInt(start[0], 0, grid.nx - 1); const y0 = clampInt(start[1], 0, grid.ny - 1);
+  const x1 = clampInt(end[0], 0, grid.nx - 1); const y1 = clampInt(end[1], 0, grid.ny - 1);
   if (x0 === x1 && y0 === y1) {
     const half = Math.max(1, Math.floor(Math.max(2, config.gaugeSpanCells) / 2));
-    const ay = clampInt(y0 - half, 0, grid.ny - 1);
-    const by = clampInt(y0 + half, 0, grid.ny - 1);
-    if (ay !== by) return makeGaugeSpec(x0, ay, x0, by, config.gaugeLabel, existingGaugeCount);
-    const ax = clampInt(x0 - half, 0, grid.nx - 1);
-    const bx = clampInt(x0 + half, 0, grid.nx - 1);
-    return makeGaugeSpec(ax, y0, bx === ax ? Math.min(grid.nx - 1, ax + 1) : bx, y0, config.gaugeLabel, existingGaugeCount);
+    const ay = clampInt(y0 - half, 0, grid.ny - 1); const by = clampInt(y0 + half, 0, grid.ny - 1);
+    if (ay !== by) return makeGaugeSpec(x0, ay, x0, by, config.gaugeLabel, existingGaugeCount, existingGaugeIds);
+    const ax = clampInt(x0 - half, 0, grid.nx - 1); const bx = clampInt(x0 + half, 0, grid.nx - 1);
+    return makeGaugeSpec(ax, y0, bx === ax ? Math.min(grid.nx - 1, ax + 1) : bx, y0, config.gaugeLabel, existingGaugeCount, existingGaugeIds);
   }
-  return makeGaugeSpec(x0, y0, x1, y1, config.gaugeLabel, existingGaugeCount);
+  return makeGaugeSpec(x0, y0, x1, y1, config.gaugeLabel, existingGaugeCount, existingGaugeIds);
 }
 
 function sampleElev(elevation: Float32Array | null | undefined, nx: number, ny: number, x: number, y: number): number {
@@ -201,7 +214,14 @@ export function buildBrushCommandsForCell(ctx: BuildBrushContext): BuildBrushOut
       return { commands: [{ kind: 'place_source', boundary: buildBoundarySpecForClick(grid, config, [cx, cy], elevation) }], nextGaugePendingStart: null };
     case 'place_gauge': {
       if (!config.gaugePendingStart) return { commands: [], nextGaugePendingStart: [cx, cy] };
-      const gauge = buildGaugeSpecFromPoints(grid, config.gaugePendingStart, [cx, cy], config, existingGaugeCount);
+      const gauge = buildGaugeSpecFromPoints(
+        grid,
+        config.gaugePendingStart,
+        [cx, cy],
+        config,
+        existingGaugeCount,
+        ctx.existingGaugeIds,
+      );
       return { commands: [{ kind: 'place_gauge', gauge }], nextGaugePendingStart: null };
     }
     case 'draw_barrier':

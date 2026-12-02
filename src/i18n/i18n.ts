@@ -43,7 +43,11 @@ export function translate(
   });
 }
 
-/** Translates a dynamic key (such as Scenario gauge `labelKey`), falling back cleanly if unknown. */
+/**
+ * Translates a dynamic key (such as Scenario gauge `labelKey`).
+ * Known i18n keys are localized; arbitrary user-provided labels fall back to `key` itself
+ * before consulting `fallback` (used only when `key` is blank).
+ */
 export function translateDynamic(
   locale: Locale,
   key: string,
@@ -53,7 +57,17 @@ export function translateDynamic(
   if (isTranslationKey(key)) {
     return translate(locale, key, params);
   }
-  return fallback ?? key;
+  return key.trim().length > 0 ? key : (fallback ?? key);
+}
+
+/** Formats a virtual gauging station display name (i18n key, localized default #{n}, or custom label). */
+export function formatGaugeLabel(
+  locale: Locale,
+  spec: { readonly id: string; readonly labelKey: string },
+): string {
+  const match = /(\d+)$/.exec(spec.id);
+  const n = match ? match[1]! : '1';
+  return translateDynamic(locale, spec.labelKey, spec.id, { n });
 }
 
 export type Translator = (

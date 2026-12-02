@@ -1,7 +1,13 @@
-import { cellIndex, layerIndex, type GridConfig, type SimStateArena } from '../core/state/arena';
-import { SOIL_MATERIALS } from '../core/state/soilProfiles';
+import { type GridConfig, type SimStateArena } from '../core/state/arena';
 import { desingularizeVelocity } from '../core/swe/hllFlux';
+import {
+  getEdgeCurtainDimensions,
+  packEdgeCurtainRgba,
+  packEdgeLayerDepths,
+} from './edgeCurtainPacker';
 import { type RenderFrameTransfer } from './protocol';
+
+export { getEdgeCurtainDimensions, packEdgeCurtainRgba, packEdgeLayerDepths };
 
 export const DOUBLE_BUFFER_SLOTS = 2 as const;
 
@@ -14,21 +20,19 @@ export interface RenderFrameSlot {
 }
 
 export interface PackRenderFrameOptions {
+  readonly loadEpoch?: number;
   readonly simTimeSec: number;
   readonly terrainRevision: number;
   readonly includeTerrain: boolean;
 }
 
 export interface FramePoolStats {
+  readonly loadEpoch: number;
   readonly availableCount: number;
   readonly inFlightCount: number;
   readonly totalAcquired: number;
   readonly totalReleased: number;
   readonly droppedStaleCount: number;
-}
-
-export function getEdgeCurtainDimensions(config: GridConfig): { readonly cols: number; readonly rows: number } {
-  return { cols: 2 * (config.nx + config.ny), rows: config.nLayers };
 }
 
 export function createRenderFrameSlot(config: GridConfig): RenderFrameSlot {
@@ -65,10 +69,11 @@ function sharesAnyBuffer(a: RenderFrameSlot, b: RenderFrameSlot): boolean {
 
 /**
  * Double-buffered Transferable slot pool owned by the Worker.
- * Guarantees zero steady-state allocations and enforces backpressure when both slots are in-flight.
+ * Guarantees zero steady-state allocations, enforces backpressure, and rejects foreign load epochs.
  */
 export class FrameBufferPool {
   readonly config: GridConfig;
+  readonly loadEpoch: number;
   private readonly cellCount: number;
   private readonly curtainBytes: number;
   private readonly available: RenderFrameSlot[] = [];
@@ -77,8 +82,9 @@ export class FrameBufferPool {
   private totalReleased = 0;
   private droppedStaleCount = 0;
 
-  constructor(config: GridConfig, slotCount: number = DOUBLE_BUFFER_SLOTS) {
+  constructor(config: GridConfig, slotCount: number = DOUBLE_BUFFER_SLOTS, loadEpoch = 0) {
     this.config = config;
+    this.loadEpoch = loadEpoch;
     this.cellCount = config.nx * config.ny;
     const { cols, rows } = getEdgeCurtainDimensions(config);
     this.curtainBytes = cols * rows * 4;
@@ -103,6 +109,7 @@ export class FrameBufferPool {
     if (hasDetachedBuffers(buffers)) {
       throw new RangeError('Cannot release detached RenderFrameTransfer buffers back into pool.');
     }
+    const matchesEpoch = buffers.loadEpoch === this.loadEpoch;
     const matchesGrid =
       buffers.nx === this.config.nx &&
       buffers.ny === this.config.ny &&
@@ -112,7 +119,7 @@ export class FrameBufferPool {
       buffers.surfaceMoisture.length === this.cellCount &&
       buffers.edgeCurtainRgba.byteLength === this.curtainBytes;
 
-    if (!matchesGrid) {
+    if (!matchesEpoch || !matchesGrid) {
       this.droppedStaleCount++;
       return false;
     }
@@ -136,6 +143,7 @@ export class FrameBufferPool {
 
   getStats(): FramePoolStats {
     return {
+      loadEpoch: this.loadEpoch,
       availableCount: this.available.length,
       inFlightCount: this.inFlightCount,
       totalAcquired: this.totalAcquired,
@@ -143,39 +151,6 @@ export class FrameBufferPool {
       droppedStaleCount: this.droppedStaleCount,
     };
   }
-}
-
-function writeEdgeColumn(arena: SimStateArena, out: Uint8Array, col: number, totalCols: number, cellIdx: number): void {
-  const { nLayers } = arena.config;
-  const { cellCount, layerMatId, layerPorosity, layerTheta } = arena;
-  for (let l = 0; l < nLayers; l++) {
-    const idx = layerIndex(cellCount, l, cellIdx);
-    const mat = SOIL_MATERIALS[layerMatId[idx] ?? 0] ?? SOIL_MATERIALS[0]!;
-    const phi = layerPorosity[idx] ?? 0;
-    const sat = phi > 0 ? Math.max(0, Math.min(1, (layerTheta[idx] ?? 0) / phi)) : 0;
-
-    // Darken soil RGB progressively with moisture and add subtle phreatic blue tint near saturation
-    const darken = 1.0 - 0.45 * sat;
-    const blueBoost = sat > 0.9 ? (sat - 0.9) * 10 * 36 : 0;
-    const r = Math.min(255, Math.round(((mat.colorHex >> 16) & 0xff) * darken));
-    const g = Math.min(255, Math.round(((mat.colorHex >> 8) & 0xff) * darken + blueBoost * 0.35));
-    const b = Math.min(255, Math.round((mat.colorHex & 0xff) * darken + blueBoost));
-    const a = Math.round(sat * 255);
-
-    const pixelOffset = (l * totalCols + col) * 4;
-    out[pixelOffset] = r; out[pixelOffset + 1] = g; out[pixelOffset + 2] = b; out[pixelOffset + 3] = a;
-  }
-}
-
-/** Packs the 4-border geological cross-section skirt (N, E, S, W edges x nLayers) into RGBA bytes. */
-export function packEdgeCurtainRgba(arena: SimStateArena, outRgba: Uint8Array): void {
-  const { nx, ny } = arena.config;
-  const totalCols = 2 * (nx + ny);
-  let col = 0;
-  for (let x = 0; x < nx; x++) writeEdgeColumn(arena, outRgba, col++, totalCols, cellIndex(nx, x, 0));
-  for (let y = 0; y < ny; y++) writeEdgeColumn(arena, outRgba, col++, totalCols, cellIndex(nx, nx - 1, y));
-  for (let x = 0; x < nx; x++) writeEdgeColumn(arena, outRgba, col++, totalCols, cellIndex(nx, x, ny - 1));
-  for (let y = 0; y < ny; y++) writeEdgeColumn(arena, outRgba, col++, totalCols, cellIndex(nx, 0, y));
 }
 
 /** Zero-allocation steady-state frame packer writing into an owned ping-pong RenderFrameSlot. */
@@ -195,7 +170,8 @@ export function packRenderFrame(
       velX[i] = desingularizeVelocity(hi, qx[i]!);
       velY[i] = desingularizeVelocity(hi, qy[i]!);
     } else {
-      velX[i] = 0; velY[i] = 0;
+      velX[i] = 0;
+      velY[i] = 0;
     }
     const phi0 = layerPorosity[i]!;
     const sat0 = phi0 > 0 ? layerTheta[i]! / phi0 : 0;
@@ -204,13 +180,25 @@ export function packRenderFrame(
 
   packEdgeCurtainRgba(arena, edgeCurtainRgba);
   const { cols, rows } = getEdgeCurtainDimensions(arena.config);
+
+  let oneShot:
+    | { elevation: Float32Array; landuse: Uint8Array; edgeLayerDepthM: Float32Array }
+    | undefined;
+  if (options.includeTerrain) {
+    const edgeLayerDepthM = new Float32Array(cols * rows);
+    packEdgeLayerDepths(arena, edgeLayerDepthM);
+    oneShot = {
+      elevation: new Float32Array(arena.z),
+      landuse: new Uint8Array(arena.landuseId),
+      edgeLayerDepthM,
+    };
+  }
+
   return {
-    simTimeSec: options.simTimeSec, terrainRevision: options.terrainRevision,
+    loadEpoch: options.loadEpoch ?? 0, simTimeSec: options.simTimeSec, terrainRevision: options.terrainRevision,
     nx, ny, dx, edgeCurtainCols: cols, edgeCurtainRows: rows,
     waterDepth, velX, velY, surfaceMoisture, edgeCurtainRgba,
-    ...(options.includeTerrain
-      ? { elevation: new Float32Array(arena.z), landuse: new Uint8Array(arena.landuseId) }
-      : {}),
+    ...(oneShot ?? {}),
   };
 }
 
@@ -230,13 +218,14 @@ export function collectFrameTransferables(frame: RenderFrameTransfer): ArrayBuff
   const list = collectReusableTransferables(frame);
   if (frame.elevation && !list.includes(frame.elevation.buffer as ArrayBuffer)) list.push(frame.elevation.buffer as ArrayBuffer);
   if (frame.landuse && !list.includes(frame.landuse.buffer as ArrayBuffer)) list.push(frame.landuse.buffer as ArrayBuffer);
+  if (frame.edgeLayerDepthM && !list.includes(frame.edgeLayerDepthM.buffer as ArrayBuffer)) list.push(frame.edgeLayerDepthM.buffer as ArrayBuffer);
   return list;
 }
 
-/** Strips optional one-shot elevation/landuse fields before returning a reusable slot to the Worker. */
+/** Strips optional one-shot terrain/stratigraphy fields before returning a reusable slot to the Worker. */
 export function stripOneShotTerrainBuffers(frame: RenderFrameTransfer): RenderFrameTransfer {
   return {
-    simTimeSec: frame.simTimeSec, terrainRevision: frame.terrainRevision,
+    loadEpoch: frame.loadEpoch, simTimeSec: frame.simTimeSec, terrainRevision: frame.terrainRevision,
     nx: frame.nx, ny: frame.ny, dx: frame.dx,
     edgeCurtainCols: frame.edgeCurtainCols, edgeCurtainRows: frame.edgeCurtainRows,
     waterDepth: frame.waterDepth, velX: frame.velX, velY: frame.velY,

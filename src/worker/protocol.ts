@@ -68,6 +68,7 @@ export type EditorBrushCommand =
 
 /** Compact render-only transfer payload bouncing between Worker and Main Thread via Transferable ping-pong. */
 export interface RenderFrameTransfer {
+  readonly loadEpoch: number;
   readonly simTimeSec: number;
   readonly terrainRevision: number;
   readonly nx: number;
@@ -84,6 +85,8 @@ export interface RenderFrameTransfer {
   readonly elevation?: Float32Array;
   /** Included ONLY when terrainRevision increments (scenario load or editor edit). */
   readonly landuse?: Uint8Array;
+  /** Included ONLY when terrainRevision increments (cumulative layer bottom depths [m], cols * nLayers). */
+  readonly edgeLayerDepthM?: Float32Array;
 }
 
 export type WorkerCommand =
@@ -99,6 +102,7 @@ export type WorkerCommand =
 export type WorkerEvent =
   | {
       readonly type: 'SCENARIO_LOADED';
+      readonly loadEpoch: number;
       readonly scenarioId: string;
       readonly grid: GridConfig;
       readonly terrainRevision: number;
@@ -106,20 +110,24 @@ export type WorkerEvent =
     }
   | {
       readonly type: 'FRAME';
+      readonly loadEpoch: number;
       readonly frame: RenderFrameTransfer;
       readonly telemetry: TelemetrySnapshot;
     }
   | {
       readonly type: 'TELEMETRY';
+      readonly loadEpoch: number;
       readonly telemetry: TelemetrySnapshot;
     }
   | {
       readonly type: 'RUN_STATE';
+      readonly loadEpoch: number;
       readonly running: boolean;
       readonly speedMultiplier: number;
     }
   | {
       readonly type: 'ERROR';
+      readonly loadEpoch: number;
       readonly message: string;
       readonly commandType?: WorkerCommand['type'];
     };
