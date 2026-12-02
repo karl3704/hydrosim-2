@@ -1,0 +1,112 @@
+import { type StormHyetograph } from '../core/hydro/hyetograph';
+import { type Season } from '../core/state/vegetationSpecs';
+import { type ScenarioFileV1 } from '../io/scenarioTypes';
+import { collectReusableTransferables, stripOneShotTerrainBuffers } from './framePacker';
+import {
+  type EditorBrushCommand,
+  type RenderFrameTransfer,
+  type WorkerCommand,
+  type WorkerEvent,
+} from './protocol';
+
+/** Minimal Worker port contract implemented by browser Worker and Node test harnesses. */
+export interface WorkerPortLike {
+  postMessage(message: WorkerCommand, transfer?: Transferable[]): void;
+  addEventListener(type: 'message', listener: (ev: MessageEvent<WorkerEvent>) => void): void;
+  removeEventListener(type: 'message', listener: (ev: MessageEvent<WorkerEvent>) => void): void;
+  terminate(): void;
+}
+
+export type WorkerEventListener = (event: WorkerEvent) => void;
+
+/**
+ * Typed Main-Thread RPC client for the HydroSim simulation Web Worker.
+ * Manages zero-copy Transferable ping-pong buffer return without cloning or SharedArrayBuffer.
+ */
+export class SimWorkerClient {
+  private readonly worker: WorkerPortLike;
+  private readonly listeners = new Set<WorkerEventListener>();
+  private readonly onMessageBound: (ev: MessageEvent<WorkerEvent>) => void;
+  private disposed = false;
+
+  constructor(worker: WorkerPortLike) {
+    this.worker = worker;
+    this.onMessageBound = (ev: MessageEvent<WorkerEvent>) => {
+      const event = ev.data;
+      for (const listener of this.listeners) {
+        listener(event);
+      }
+    };
+    this.worker.addEventListener('message', this.onMessageBound);
+  }
+
+  onEvent(listener: WorkerEventListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private send(command: WorkerCommand, transfer?: Transferable[]): void {
+    if (this.disposed) {
+      throw new Error('SimWorkerClient has been disposed.');
+    }
+    if (transfer && transfer.length > 0) {
+      this.worker.postMessage(command, transfer);
+    } else {
+      this.worker.postMessage(command);
+    }
+  }
+
+  loadScenario(scenario: ScenarioFileV1): void {
+    this.send({ type: 'LOAD_SCENARIO', scenario });
+  }
+
+  resetScenario(): void {
+    this.send({ type: 'RESET_SCENARIO' });
+  }
+
+  setRunState(running: boolean, speedMultiplier = 1): void {
+    this.send({ type: 'SET_RUN_STATE', running, speedMultiplier });
+  }
+
+  stepOnce(dtMaxSec?: number): void {
+    this.send(dtMaxSec !== undefined ? { type: 'STEP_ONCE', dtMaxSec } : { type: 'STEP_ONCE' });
+  }
+
+  setSeason(season: Season): void {
+    this.send({ type: 'SET_SEASON', season });
+  }
+
+  setHyetograph(hyetograph: StormHyetograph): void {
+    this.send({ type: 'SET_HYETOGRAPH', hyetograph });
+  }
+
+  applyBrush(brush: EditorBrushCommand): void {
+    this.send({ type: 'APPLY_BRUSH', brush });
+  }
+
+  /**
+   * Returns a previously received RenderFrameTransfer's reusable TypedArrays back to the Worker
+   * via Transferable ownership swap (detaches Main Thread ArrayBuffers immediately).
+   */
+  returnFrameBuffer(frame: RenderFrameTransfer): void {
+    const clean = stripOneShotTerrainBuffers(frame);
+    const transfer = collectReusableTransferables(clean);
+    this.send({ type: 'RETURN_FRAME_BUFFER', buffers: clean }, transfer);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.worker.removeEventListener('message', this.onMessageBound);
+    this.listeners.clear();
+    this.worker.terminate();
+  }
+}
+
+/** Instantiates the browser ES Module simulation Web Worker wrapped in SimWorkerClient. */
+export function createSimWorkerClient(): SimWorkerClient {
+  const worker = new Worker(new URL('./simWorker.ts', import.meta.url), { type: 'module' });
+  return new SimWorkerClient(worker as unknown as WorkerPortLike);
+}
