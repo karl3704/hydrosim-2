@@ -53,10 +53,15 @@ Assumes 6 default subsurface layers (and 10-layer max ceiling) storing `thicknes
 
 ---
 
-## 5. Rendering Decoupling & Visual Quality
+## 5. Rendering Decoupling, Visual Quality & Human-Crafted UX
 - **Strict Rule:** Frustum culling, chunked terrain LOD, and instanced tree LOD affect **GPU draw calls only** — physics always executes at the map's exact uniform resolution (`1 m`, `2 m`, `4 m`).
 - **Smooth Mesh:** Terrain renders as a continuous vertex-displaced grid with analytical normals, detail micro-noise, slope-dependent rock/soil splatting, and live surface-moisture darkening (no stepped voxel blocks).
 - **Geological Edge Curtain:** Four vertical border skirts sample the exact boundary cells' layer thicknesses, material colors, and volumetric moisture `theta / phi` so students see infiltration fronts and rising water tables live in 3D.
+- **Human-Crafted UI/UX Design Standard:**
+  - **Visual Identity:** Aim for calm, tactile scientific-instrument / Swiss-cartography aesthetics (warm light or refined neutral surfaces, crisp hairline borders, clear typographic scale, restrained color accents used strictly for meaning — water, rain, flood warnings). **Avoid** generic dark-slate neon-cyan glassmorphism, stacked pill badges, glowing borders, and cluttered multi-card HUD overlays covering the 3D scene.
+  - **Self-Explanatory First-10-Seconds Experience:** On first load, the 3D landscape dominates the viewport (≥ 80 % unobstructed). Primary controls are immediately obvious: **Choose Scenario → Play/Pause & Time Speed → Explore or Edit**. Every tool and button uses plain everyday language (EN/DE) with concise inline hints or tooltips — zero unexplained abbreviations (`dt`, `SWE`, `Se`, `dz`, `ET`, `Pi 5 ready` badges) in the main view.
+  - **Progressive Disclosure:** Keep developer/validation telemetry (`dt (SWE)`, `Worker Step`, `Rel. Error`, detailed mass-balance breakdown) tucked inside an optional collapsible **"Diagnostics / Details"** drawer rather than permanently plastered over the canvas. Group editor tools cleanly by intent with clear visual icons/previews and guided step prompts (e.g., placing a gauge or levee).
+  - **Natural, Grounded 3D Presentation:** Cohesive natural daylight palette, legible water-depth color progression, clear scale/legend cues, and clean geometry transitions without floating artifacts or LOD seam cracks.
 
 ---
 
