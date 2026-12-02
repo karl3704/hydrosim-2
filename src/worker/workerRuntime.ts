@@ -77,10 +77,11 @@ export class SimWorkerRuntime {
           this.loadScenario(this.activeScenario); break;
         case 'SET_RUN_STATE': this.setRunState(cmd.running, cmd.speedMultiplier); break;
         case 'STEP_ONCE': this.stepOnce(cmd.dtMaxSec); break;
-        case 'SET_SEASON': this.requireEngine().setSeason(cmd.season, true); this.emitFrameOrTelemetry(0); break;
-        case 'SET_HYETOGRAPH': this.requireEngine().setHyetograph(cmd.hyetograph); this.emitFrameOrTelemetry(0); break;
-        case 'SET_BUDGET_CAP': this.requireV2().setBudgetCap(cmd.budgetCapEur); this.emitFrameOrTelemetry(0); break;
-        case 'SET_SNOW_INIT': this.requireV2().setSnowInit(this.requireEngine(), cmd.snowInitMm); this.emitFrameOrTelemetry(0); break;
+        case 'SET_SEASON': this.requireEngine().setSeason(cmd.season, true); this.emitFrameOrTelemetry(0, true); break;
+        case 'SET_HYETOGRAPH': this.requireEngine().setHyetograph(cmd.hyetograph); this.emitFrameOrTelemetry(0, true); break;
+        case 'SET_BUDGET_CAP': this.requireV2().setBudgetCap(cmd.budgetCapEur); this.emitFrameOrTelemetry(0, true); break;
+        case 'SET_SNOW_INIT': this.requireV2().setSnowInit(this.requireEngine(), cmd.snowInitMm); this.emitFrameOrTelemetry(0, true); break;
+        case 'SET_ROI_CONFIG': this.requireV2().setRoiConfig(cmd.baseline, cmd.returnPeriodMode); this.emitFrameOrTelemetry(0, true); break;
         case 'APPLY_BRUSH': this.handleBrush(cmd.brush); break;
         case 'RETURN_FRAME_BUFFER': this.pool?.release(cmd.buffers); break;
       }
@@ -111,6 +112,7 @@ export class SimWorkerRuntime {
     this.gauges = [...scenario.gauges];
 
     const v2 = new V2WorkerState(arena, scenario);
+    const snowRefElev = scenario.v2Data?.snowRefElevationM;
     this.engine = new SimEngine({
       arena,
       boundaries: this.boundaries,
@@ -118,6 +120,7 @@ export class SimWorkerRuntime {
       hyetograph: scenario.hyetograph,
       season: scenario.season,
       buildings: v2.getBuildingSpecs(),
+      ...(snowRefElev !== undefined ? { snowParams: { refElevationM: snowRefElev } } : {}),
       backend: new CpuTsBackend(),
       syncVegetationOnInit: false,
     });
@@ -129,12 +132,12 @@ export class SimWorkerRuntime {
     this.lastSentTerrainRevision = -1;
 
     const telemetry = this.engine.getTelemetry(0);
-    const v2Snap = v2.buildSnapshot(arena, this.engine);
+    const v2Snap = v2.buildSnapshot(arena, this.engine, { forceDamage: true, nowMs: this.nowMs() });
     this.postEvent(
       { type: 'SCENARIO_LOADED', loadEpoch: this.loadEpoch, scenarioId: scenario.id, grid: arena.config, terrainRevision: this.terrainRevision, telemetry, v2: v2Snap },
       [],
     );
-    this.emitFrameOrTelemetry(0);
+    this.emitFrameOrTelemetry(0, true);
   }
 
   private setRunState(running: boolean, speedMultiplier: number): void {
@@ -152,8 +155,9 @@ export class SimWorkerRuntime {
     const engine = this.requireEngine();
     const t0 = this.nowMs();
     const res = engine.step(dtMaxSec);
+    if (res.terrainChanged) this.terrainRevision++;
     this.v2State?.recordStep(engine.arena, engine, res.dtUsedSec);
-    this.emitFrameOrTelemetry(Math.max(0, this.nowMs() - t0));
+    this.emitFrameOrTelemetry(Math.max(0, this.nowMs() - t0), true);
   }
 
   private handleBrush(brush: Extract<WorkerCommand, { type: 'APPLY_BRUSH' }>['brush']): void {
@@ -175,18 +179,19 @@ export class SimWorkerRuntime {
     if (brush.kind === 'place_building') {
       this.requireV2().placeBuilding(engine, brush);
       this.terrainRevision++;
-      this.emitFrameOrTelemetry(0);
+      this.emitFrameOrTelemetry(0, true);
       return;
     }
     if (brush.kind === 'remove_building') {
       if (this.requireV2().removeBuilding(engine, brush.buildingId)) this.terrainRevision++;
-      this.emitFrameOrTelemetry(0);
+      this.emitFrameOrTelemetry(0, true);
       return;
     }
     const res = applyEditorBrush(engine, brush, this.v2State?.defenceSystem);
+    this.v2State?.invalidateDamageCache();
     if (res.massResetNeeded) engine.resetMassLedger();
     if (res.terrainChanged) this.terrainRevision++;
-    this.emitFrameOrTelemetry(0);
+    this.emitFrameOrTelemetry(0, true);
   }
 
   /** Executes one scheduled simulation tick (public so deterministic tests can drive ticks directly). */
@@ -197,17 +202,18 @@ export class SimWorkerRuntime {
     let elapsedSim = 0;
     while (elapsedSim < simBudgetSec - 1e-9) {
       const res = this.engine.step(simBudgetSec - elapsedSim);
+      if (res.terrainChanged) this.terrainRevision++;
       this.v2State?.recordStep(this.engine.arena, this.engine, res.dtUsedSec);
       elapsedSim += res.dtUsedSec;
       if (res.dtUsedSec <= 0 || this.nowMs() - wallStart >= this.maxWallMsPerTick) break;
     }
-    this.emitFrameOrTelemetry(Math.max(0, this.nowMs() - wallStart));
+    this.emitFrameOrTelemetry(Math.max(0, this.nowMs() - wallStart), false);
   }
 
-  private emitFrameOrTelemetry(stepMs: number): void {
+  private emitFrameOrTelemetry(stepMs: number, forceDamage = false): void {
     if (!this.engine || !this.pool) return;
     const telemetry = this.engine.getTelemetry(stepMs);
-    const v2 = this.v2State?.buildSnapshot(this.engine.arena, this.engine);
+    const v2 = this.v2State?.buildSnapshot(this.engine.arena, this.engine, { forceDamage, nowMs: this.nowMs() });
     const slot = this.pool.acquire();
     if (!slot) {
       this.postEvent({ type: 'TELEMETRY', loadEpoch: this.loadEpoch, telemetry, v2 }, []);

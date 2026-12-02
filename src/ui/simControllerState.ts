@@ -2,13 +2,14 @@ import { type TelemetrySnapshot } from '../core/engine/multiRateScheduler';
 import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season } from '../core/state/vegetationSpecs';
+import { type RoiReturnPeriodMode } from '../core/v2/damage';
 import { type UncertaintyBandEur } from '../core/v2/defences';
 import { type LocalizedText, type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type PresetId } from '../presets/presetRegistry';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
 import { type QualityPresetId, type RendererBridge } from '../renderer/rendererContracts';
-import { type V2TelemetrySnapshot } from '../worker/protocol';
+import { type DamageBaselineRecord, type V2TelemetrySnapshot } from '../worker/protocol';
 import {
   DEFAULT_HYDROGRAPH_MAX_SAMPLES,
   createHydrographBuffer,
@@ -53,6 +54,8 @@ export interface SimUiState {
   readonly telemetry: TelemetrySnapshot | null;
   readonly v2: V2TelemetrySnapshot | null;
   readonly baselineDamageEur: UncertaintyBandEur | null;
+  readonly baselineRecord: DamageBaselineRecord | null;
+  readonly roiReturnPeriodMode: RoiReturnPeriodMode;
   readonly budgetCapEur: number | null;
   readonly snowInitMm: number;
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
@@ -99,6 +102,8 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     telemetry: null,
     v2: null,
     baselineDamageEur: null,
+    baselineRecord: null,
+    roiReturnPeriodMode: 100,
     budgetCapEur: null,
     snowInitMm: 0,
     gaugePeaks: {},

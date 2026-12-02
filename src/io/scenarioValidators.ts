@@ -19,7 +19,9 @@ export const SCENARIO_LIMITS = {
 
 const VALID_BOUNDARY_TYPES = new Set<string>(['wall', 'open', 'inflow', 'fixed_stage', 'free_outfall']);
 const VALID_BOUNDARY_SIDES = new Set<string>(['N', 'S', 'E', 'W']);
-const VALID_DEFENCE_KINDS = new Set<string>(['floodwall', 'levee', 'mobile_barrier', 'pump']);
+const VALID_DEFENCE_KINDS = new Set<string>([
+  'floodwall', 'levee', 'mobile_barrier', 'retention_basin', 'afforestation', 'pump',
+]);
 const VALID_BUILDING_OCCUPANCIES = new Set<string>(['residential', 'commercial', 'industrial', 'infrastructure']);
 const VALID_PROVENANCE_SOURCES = new Set<string>(['procedural', 'open-data', 'local-lidar']);
 
@@ -145,31 +147,68 @@ function validateCoordPair(pair: unknown, maxX: number, maxY: number, field: str
   }
 }
 
+function validateDefenceFaceList(faces: unknown, field: string, grid: GridConfig): void {
+  if (!Array.isArray(faces)) throw new TypeError(`${field} must be an array.`);
+  for (let j = 0; j < faces.length; j++) {
+    const f = faces[j];
+    if (!isRecord(f)) throw new TypeError(`${field}[${j}] must be an object.`);
+    if (f.axis !== 'x' && f.axis !== 'y') throw new RangeError(`${field}[${j}].axis must be "x" or "y".`);
+    assertIntRange(f.x, 0, f.axis === 'x' ? grid.nx : grid.nx - 1, `${field}[${j}].x`);
+    assertIntRange(f.y, 0, f.axis === 'x' ? grid.ny - 1 : grid.ny, `${field}[${j}].y`);
+    if (f.crestM !== undefined && (typeof f.crestM !== 'number' || !Number.isFinite(f.crestM))) {
+      throw new RangeError(`${field}[${j}].crestM must be finite.`);
+    }
+  }
+}
+
 function validateDefenceRecord(raw: unknown, i: number, grid: GridConfig): void {
   if (!isRecord(raw)) throw new TypeError(`v2Data.defences[${i}] must be an object.`);
   assertBoundedString(raw.id, `v2Data.defences[${i}].id`);
   if (typeof raw.kind !== 'string' || !VALID_DEFENCE_KINDS.has(raw.kind)) {
     throw new RangeError(`v2Data.defences[${i}].kind "${String(raw.kind)}" is invalid.`);
   }
-  if (typeof raw.crestM !== 'number' || !Number.isFinite(raw.crestM)) {
+  if (raw.crestM !== undefined && (typeof raw.crestM !== 'number' || !Number.isFinite(raw.crestM))) {
     throw new RangeError(`v2Data.defences[${i}].crestM must be finite.`);
   }
-  if (!Array.isArray(raw.cells)) throw new TypeError(`v2Data.defences[${i}].cells must be an array.`);
-  for (let j = 0; j < raw.cells.length; j++) {
-    validateCoordPair(raw.cells[j], grid.nx, grid.ny, `v2Data.defences[${i}].cells[${j}]`, true);
+  if (raw.heightAboveBedM !== undefined) {
+    assertFiniteRange(raw.heightAboveBedM, 0, 500, `v2Data.defences[${i}].heightAboveBedM`, true);
   }
-  if (raw.faces !== undefined) {
-    if (!Array.isArray(raw.faces)) throw new TypeError(`v2Data.defences[${i}].faces must be an array.`);
-    for (let j = 0; j < raw.faces.length; j++) {
-      const f = raw.faces[j];
-      if (!isRecord(f)) throw new TypeError(`v2Data.defences[${i}].faces[${j}] must be an object.`);
-      if (f.axis !== 'x' && f.axis !== 'y') throw new RangeError(`v2Data.defences[${i}].faces[${j}].axis must be "x" or "y".`);
-      assertIntRange(f.x, 0, f.axis === 'x' ? grid.nx : grid.nx - 1, `v2Data.defences[${i}].faces[${j}].x`);
-      assertIntRange(f.y, 0, f.axis === 'x' ? grid.ny - 1 : grid.ny, `v2Data.defences[${i}].faces[${j}].y`);
-      if (typeof f.crestM !== 'number' || !Number.isFinite(f.crestM)) {
-        throw new RangeError(`v2Data.defences[${i}].faces[${j}].crestM must be finite.`);
-      }
+  if (raw.deployed !== undefined && typeof raw.deployed !== 'boolean') {
+    throw new TypeError(`v2Data.defences[${i}].deployed must be boolean.`);
+  }
+  if (raw.deploymentCount !== undefined) {
+    assertIntRange(raw.deploymentCount, 0, 10_000, `v2Data.defences[${i}].deploymentCount`);
+  }
+  if (raw.capexOverrideEur !== undefined) {
+    assertFiniteRange(raw.capexOverrideEur, 0, Number.POSITIVE_INFINITY, `v2Data.defences[${i}].capexOverrideEur`);
+  }
+  if (raw.annualOpexOverrideEur !== undefined) {
+    assertFiniteRange(raw.annualOpexOverrideEur, 0, Number.POSITIVE_INFINITY, `v2Data.defences[${i}].annualOpexOverrideEur`);
+  }
+  const isAreaKind = raw.kind === 'retention_basin' || raw.kind === 'afforestation';
+  if (raw.cells !== undefined) {
+    if (!Array.isArray(raw.cells)) throw new TypeError(`v2Data.defences[${i}].cells must be an array.`);
+    const maxX = isAreaKind ? grid.nx - 1 : grid.nx;
+    const maxY = isAreaKind ? grid.ny - 1 : grid.ny;
+    for (let j = 0; j < raw.cells.length; j++) {
+      validateCoordPair(raw.cells[j], maxX, maxY, `v2Data.defences[${i}].cells[${j}]`, !isAreaKind);
     }
+  } else if (isAreaKind) {
+    throw new TypeError(`v2Data.defences[${i}].cells is required for "${raw.kind}".`);
+  }
+  if (isAreaKind && Array.isArray(raw.cells) && raw.cells.length === 0) {
+    throw new RangeError(`v2Data.defences[${i}].cells cannot be empty for "${raw.kind}".`);
+  }
+  if (raw.faces !== undefined) validateDefenceFaceList(raw.faces, `v2Data.defences[${i}].faces`, grid);
+  if (raw.weirFaces !== undefined) validateDefenceFaceList(raw.weirFaces, `v2Data.defences[${i}].weirFaces`, grid);
+  if (raw.kind === 'retention_basin') {
+    assertFiniteRange(raw.excavationDepthM, 0, 500, `v2Data.defences[${i}].excavationDepthM`, true);
+  } else if (raw.excavationDepthM !== undefined) {
+    assertFiniteRange(raw.excavationDepthM, 0, 500, `v2Data.defences[${i}].excavationDepthM`);
+  }
+  if (raw.vegType !== undefined) assertIntRange(raw.vegType, 0, 7, `v2Data.defences[${i}].vegType`);
+  if (raw.vegAgeYears !== undefined) {
+    assertFiniteRange(raw.vegAgeYears, 0, SCENARIO_LIMITS.maxVegAgeYears, `v2Data.defences[${i}].vegAgeYears`);
   }
 }
 
@@ -200,6 +239,7 @@ export function validateV2Data(raw: unknown, grid: GridConfig): void {
   if (!Array.isArray(raw.defences)) throw new TypeError('v2Data.defences must be an array.');
   for (let i = 0; i < raw.defences.length; i++) validateDefenceRecord(raw.defences[i], i, grid);
   if (raw.snowInitMm !== undefined) assertFiniteRange(raw.snowInitMm, 0, SCENARIO_LIMITS.maxSnowInitMm, 'v2Data.snowInitMm');
+  if (raw.snowRefElevationM !== undefined) assertFiniteRange(raw.snowRefElevationM, -500, 10_000, 'v2Data.snowRefElevationM');
 }
 
 export function validateProvenance(raw: unknown): void {

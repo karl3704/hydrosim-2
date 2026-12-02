@@ -1,16 +1,43 @@
-import { NO_BARRIER, NO_BUILDING, type SimStateArena } from '../state/arena';
+import { NO_BUILDING, type SimStateArena } from '../state/arena';
 import { markCellActive } from '../state/tileMask';
 import { GRAVITY, desingularizeVelocity } from '../swe/hllFlux';
 import {
-  BUILDING_OCCUPANCY_DEFAULTS, clearBuildingSystem, createBuildingSystem, getTotalCellarVolumeM3, resetBuildingSystem,
-  type BuildingOccupancy, type BuildingOccupancyDefaults, type BuildingPerimeterFace, type BuildingSpec,
-  type BuildingState, type BuildingStructuralState, type BuildingSystem,
+  BUILDING_OCCUPANCY_DEFAULTS,
+  addBuildingToSystem,
+  clearBuildingSystem,
+  createBuildingSystem,
+  excavateCollapsedCellarPit,
+  getTotalCellarVolumeM3,
+  recomposeBuildingPerimeterFaces,
+  releaseCellarWaterToFootprint,
+  removeBuildingFromSystem,
+  resetBuildingSystem,
+  type BuildingOccupancy,
+  type BuildingOccupancyDefaults,
+  type BuildingPerimeterFace,
+  type BuildingSpec,
+  type BuildingState,
+  type BuildingStructuralState,
+  type BuildingSystem,
 } from './buildingRegistry';
+import { validateBuildingSpecs } from './buildingValidation';
 
 export {
-  BUILDING_OCCUPANCY_DEFAULTS, clearBuildingSystem, createBuildingSystem, getTotalCellarVolumeM3, resetBuildingSystem,
-  type BuildingOccupancy, type BuildingOccupancyDefaults, type BuildingPerimeterFace, type BuildingSpec,
-  type BuildingState, type BuildingStructuralState, type BuildingSystem,
+  BUILDING_OCCUPANCY_DEFAULTS,
+  addBuildingToSystem,
+  clearBuildingSystem,
+  createBuildingSystem,
+  getTotalCellarVolumeM3,
+  removeBuildingFromSystem,
+  resetBuildingSystem,
+  validateBuildingSpecs,
+  type BuildingOccupancy,
+  type BuildingOccupancyDefaults,
+  type BuildingPerimeterFace,
+  type BuildingSpec,
+  type BuildingState,
+  type BuildingStructuralState,
+  type BuildingSystem,
 };
 
 export interface StepBuildingsOptions {
@@ -25,10 +52,12 @@ export interface StepBuildingsResult {
   readonly newlyCollapsedIds: readonly number[];
   readonly collapsedCount: number;
   readonly totalCellarVolumeM3: number;
+  readonly terrainChanged: boolean;
 }
 
 const EMPTY_STEP_RESULT: StepBuildingsResult = Object.freeze({
-  seepedVolumeM3: 0, releasedVolumeM3: 0, newlyCollapsedIds: [], collapsedCount: 0, totalCellarVolumeM3: 0,
+  seepedVolumeM3: 0, releasedVolumeM3: 0, newlyCollapsedIds: [], collapsedCount: 0,
+  totalCellarVolumeM3: 0, terrainChanged: false,
 });
 
 /** Evaluates Kurganov-Petrova velocity magnitude and structural flood load max(h*v, c_v*h*v^2). */
@@ -46,60 +75,70 @@ export function computeBuildingFloodLoad(
   return { speedMs, load: Math.max(hv, velocitySquaredCoeff * hv * speedMs) };
 }
 
-function releaseBuildingBarriers(arena: SimStateArena, system: BuildingSystem, b: BuildingState): void {
-  for (const f of b.perimeterFaces) {
-    const barriers = f.axis === 'x' ? arena.barrierX : arena.barrierY;
-    const baseMap = f.axis === 'x' ? system.baseBarriersX : system.baseBarriersY;
-    let targetCrest = Math.max(baseMap.get(f.faceIndex) ?? NO_BARRIER, f.rubbleCrestM);
-    const neighborId = arena.buildingId[f.outsideCellIndex] ?? NO_BUILDING;
-    const neighbor = neighborId >= 0 ? system.byId.get(neighborId) : undefined;
-    if (neighbor && neighbor.structuralState !== 'collapsed') {
-      const shared = neighbor.perimeterFaces.find((nf) => nf.axis === f.axis && nf.faceIndex === f.faceIndex);
-      if (shared) targetCrest = Math.max(targetCrest, shared.wallCrestM);
-    }
-    barriers[f.faceIndex] = targetCrest;
-  }
-}
-
-function releaseCellarConservatively(
+/**
+ * Conservatively routes roof rain/meltwater from intact building footprints onto adjacent
+ * non-building exterior gutter cells so water does not artificially pond behind roof walls (P2-2).
+ */
+function routeRoofRunoffConservatively(
   arena: SimStateArena, b: BuildingState, hCarry: Float32Array | null, hPrev: Float32Array | null,
-): number {
-  const vol = b.cellarVolumeM3;
-  const n = b.footprintIndices.length;
-  const { nx, dx } = arena.config;
-  const cellArea = dx * dx;
-  if (vol > 0 && n > 0) {
-    if (hCarry && hPrev) {
-      const dh = vol / (n * cellArea);
-      for (let i = 0; i < n; i++) {
-        const idx = b.footprintIndices[i]!;
-        const hCur = arena.h[idx] ?? 0;
-        const hC = hCur === (hPrev[idx] ?? 0) ? (hCarry[idx] ?? 0) : 0;
-        const hNewExact = hCur + hC + dh;
-        const hNext = Math.fround(hNewExact);
-        arena.h[idx] = hNext;
-        hPrev[idx] = hNext;
-        hCarry[idx] = hNewExact - hNext;
-      }
-    } else {
-      let remM3 = vol;
-      for (let i = 0; i < n; i++) {
-        const idx = b.footprintIndices[i]!;
-        const shareM3 = remM3 / (n - i);
-        const hCur = arena.h[idx] ?? 0;
-        const hNext = Math.fround(hCur + shareM3 / cellArea);
-        arena.h[idx] = hNext;
-        remM3 = Math.max(0, remM3 - (hNext - hCur) * cellArea);
-      }
-    }
-    b.cellarVolumeM3 = 0;
-  }
-  for (let i = 0; i < n; i++) {
+): void {
+  const { h, qx, qy, buildingId } = arena;
+  const useCarry = hCarry !== null && hPrev !== null;
+  let totalRoofDepthM = 0;
+  for (let i = 0; i < b.footprintIndices.length; i++) {
     const idx = b.footprintIndices[i]!;
-    const x = idx % nx;
-    markCellActive(arena, x, (idx - x) / nx, 'cardinal');
+    const hCur = h[idx] ?? 0;
+    const hC = useCarry && hCur === (hPrev[idx] ?? 0) ? (hCarry[idx] ?? 0) : 0;
+    const hExact = hCur + hC;
+    if (hExact > 0) totalRoofDepthM += hExact;
   }
-  return vol;
+  if (totalRoofDepthM <= 0) return;
+
+  const gutterCells: number[] = [];
+  for (let i = 0; i < b.perimeterFaces.length; i++) {
+    const outIdx = b.perimeterFaces[i]!.outsideCellIndex;
+    if ((buildingId[outIdx] ?? NO_BUILDING) === NO_BUILDING) gutterCells.push(outIdx);
+  }
+  if (gutterCells.length === 0) return;
+
+  let drainedDepthSum = 0;
+  for (let i = 0; i < b.footprintIndices.length; i++) {
+    const idx = b.footprintIndices[i]!;
+    const hCur = h[idx] ?? 0;
+    const hC = useCarry && hCur === (hPrev[idx] ?? 0) ? (hCarry[idx] ?? 0) : 0;
+    const hExact = hCur + hC;
+    if (hExact <= 0) continue;
+    drainedDepthSum += hExact;
+    h[idx] = 0; qx[idx] = 0; qy[idx] = 0;
+    if (useCarry) { hPrev[idx] = 0; hCarry[idx] = 0; }
+  }
+  if (drainedDepthSum <= 0) return;
+
+  const nx = arena.config.nx;
+  const nOut = gutterCells.length;
+  if (useCarry) {
+    const share = drainedDepthSum / nOut;
+    for (let i = 0; i < nOut; i++) {
+      const outIdx = gutterCells[i]!;
+      const hCur = h[outIdx] ?? 0;
+      const hC = hCur === (hPrev[outIdx] ?? 0) ? (hCarry[outIdx] ?? 0) : 0;
+      const hExact = hCur + hC + share;
+      const hNext = Math.fround(hExact);
+      h[outIdx] = hNext; hPrev[outIdx] = hNext; hCarry[outIdx] = hExact - hNext;
+      markCellActive(arena, outIdx % nx, (outIdx - (outIdx % nx)) / nx, 'cardinal');
+    }
+  } else {
+    let rem = drainedDepthSum;
+    for (let i = 0; i < nOut; i++) {
+      const outIdx = gutterCells[i]!;
+      const share = i === nOut - 1 ? rem : rem / (nOut - i);
+      const hCur = h[outIdx] ?? 0;
+      const hNext = Math.fround(hCur + share);
+      h[outIdx] = hNext;
+      rem = Math.max(0, rem - (hNext - hCur));
+      markCellActive(arena, outIdx % nx, (outIdx - (outIdx % nx)) / nx, 'cardinal');
+    }
+  }
 }
 
 function stepBuildingCellarSeepage(
@@ -134,9 +173,7 @@ function stepBuildingCellarSeepage(
       const hNewExact = Math.max(0, hExact - wantDh);
       actualDh = hExact - hNewExact;
       const hNext = hNewExact <= 0 ? 0 : Math.fround(hNewExact);
-      h[outIdx] = hNext;
-      hPrev[outIdx] = hNext;
-      hCarry[outIdx] = hNewExact - hNext;
+      h[outIdx] = hNext; hPrev[outIdx] = hNext; hCarry[outIdx] = hNewExact - hNext;
     } else {
       const hNext = Math.fround(Math.max(0, hCur - wantDh));
       actualDh = hCur - hNext;
@@ -148,12 +185,10 @@ function stepBuildingCellarSeepage(
     const qxi = qx[outIdx] ?? 0;
     const qyi = qy[outIdx] ?? 0;
     if (hNew <= 0) {
-      qx[outIdx] = 0;
-      qy[outIdx] = 0;
+      qx[outIdx] = 0; qy[outIdx] = 0;
     } else if ((qxi !== 0 || qyi !== 0) && hCur > 0 && hNew < hCur) {
       const ratio = hNew / hCur;
-      qx[outIdx] = qxi * ratio;
-      qy[outIdx] = qyi * ratio;
+      qx[outIdx] = qxi * ratio; qy[outIdx] = qyi * ratio;
     }
 
     const actualM3 = actualDh * cellArea;
@@ -163,7 +198,7 @@ function stepBuildingCellarSeepage(
   return seepedM3;
 }
 
-/** Evaluates structural h*v collapse, releases barriers & cellar mass conservatively, and steps cellar seepage. */
+/** Evaluates structural h*v collapse (opening cellar as a pit), roof runoff, and cellar seepage. */
 export function stepBuildings(
   arena: SimStateArena,
   system: BuildingSystem,
@@ -184,11 +219,12 @@ export function stepBuildings(
   }
   if (system.buildings.length === 0) return EMPTY_STEP_RESULT;
 
-  const { h, qx, qy } = arena;
+  const { z, h, qx, qy } = arena;
   const simTimeSec = options.simTimeSec ?? 0;
   let seepedVolumeM3 = 0;
   let releasedVolumeM3 = 0;
   let collapsedCount = 0;
+  let terrainChanged = false;
   const newlyCollapsedIds: number[] = [];
 
   for (const b of system.buildings) {
@@ -197,19 +233,24 @@ export function stepBuildings(
       for (let i = 0; i < b.footprintIndices.length; i++) {
         const idx = b.footprintIndices[i]!;
         const d = h[idx] ?? 0;
-        if (d > b.maxAdjacentDepthM) b.maxAdjacentDepthM = d;
+        if (d <= 0) continue;
+        const depthAboveFloor = Math.max(0, (z[idx] ?? 0) + d - b.floorElevationM);
+        if (depthAboveFloor > b.maxAdjacentDepthM) b.maxAdjacentDepthM = depthAboveFloor;
         const { speedMs } = computeBuildingFloodLoad(d, qx[idx] ?? 0, qy[idx] ?? 0, b.velocitySquaredCoeff);
         if (speedMs > b.maxAdjacentSpeedMs) b.maxAdjacentSpeedMs = speedMs;
       }
       continue;
     }
 
+    routeRoofRunoffConservatively(arena, b, hCarry, hPrev);
+
     let stepMaxLoad = 0;
     for (const f of b.perimeterFaces) {
       const outIdx = f.outsideCellIndex;
       const d = h[outIdx] ?? 0;
       if (d <= 0) continue;
-      if (d > b.maxAdjacentDepthM) b.maxAdjacentDepthM = d;
+      const depthAboveFloor = Math.max(0, (z[outIdx] ?? 0) + d - b.floorElevationM);
+      if (depthAboveFloor > b.maxAdjacentDepthM) b.maxAdjacentDepthM = depthAboveFloor;
       const { speedMs, load } = computeBuildingFloodLoad(d, qx[outIdx] ?? 0, qy[outIdx] ?? 0, b.velocitySquaredCoeff);
       if (speedMs > b.maxAdjacentSpeedMs) b.maxAdjacentSpeedMs = speedMs;
       if (load > stepMaxLoad) stepMaxLoad = load;
@@ -220,8 +261,9 @@ export function stepBuildings(
     if (stepMaxLoad > b.resilienceThreshold) {
       b.structuralState = 'collapsed';
       b.collapsedAtSec = simTimeSec;
-      releaseBuildingBarriers(arena, system, b);
-      releasedVolumeM3 += releaseCellarConservatively(arena, b, hCarry, hPrev);
+      recomposeBuildingPerimeterFaces(arena, system, b);
+      if (excavateCollapsedCellarPit(arena, system, b)) terrainChanged = true;
+      releasedVolumeM3 += releaseCellarWaterToFootprint(arena, b, hCarry, hPrev);
       newlyCollapsedIds.push(b.id);
       collapsedCount++;
       continue;
@@ -234,6 +276,6 @@ export function stepBuildings(
 
   return {
     seepedVolumeM3, releasedVolumeM3, newlyCollapsedIds, collapsedCount,
-    totalCellarVolumeM3: getTotalCellarVolumeM3(system),
+    totalCellarVolumeM3: getTotalCellarVolumeM3(system), terrainChanged,
   };
 }

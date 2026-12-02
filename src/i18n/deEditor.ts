@@ -124,7 +124,7 @@ export const deEditor: Record<keyof typeof enEditor, string> = {
   'storm.col.durMin': 'Min',
   'storm.col.durHr': 'Std',
   'storm.col.rain': 'mm/h',
-  'storm.col.temp': '°C',
+  'storm.col.temp': 'Tal °C',
   'storm.seg.durationAria': 'Phase {index} Dauer',
   'storm.seg.intensityAria': 'Phase {index} Regenstärke mm/h',
   'storm.seg.tempAria': 'Phase {index} Temperatur °C',

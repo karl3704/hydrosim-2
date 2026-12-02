@@ -2,12 +2,12 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { type StormHyetograph } from '../../core/hydro/hyetograph';
 import { type SoilLayerTemplate } from '../../core/state/soilProfiles';
 import { type Season } from '../../core/state/vegetationSpecs';
-import { type UncertaintyBandEur } from '../../core/v2/defences';
+import { type RoiReturnPeriodMode } from '../../core/v2/damage';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { type PresetId, type PresetMeta } from '../../presets/presetRegistry';
 import { getQualityPreset, type QualityPresetId } from '../../renderer/rendererContracts';
-import { type V2TelemetrySnapshot } from '../../worker/protocol';
+import { type DamageBaselineRecord, type V2TelemetrySnapshot } from '../../worker/protocol';
 import { EditorToolbar } from '../editor/EditorToolbar';
 import { HyetographDesigner } from '../editor/HyetographDesigner';
 import { type EditorBrushConfig, type EditorToolId, type SoilPresetId } from '../editor/editorTypes';
@@ -33,7 +33,8 @@ export interface ControlSidebarProps {
   readonly barrierCount: number;
   readonly hasManualEdits: boolean;
   readonly v2: V2TelemetrySnapshot | null;
-  readonly baselineDamageEur: UncertaintyBandEur | null;
+  readonly baselineRecord: DamageBaselineRecord | null;
+  readonly roiReturnPeriodMode: RoiReturnPeriodMode;
   readonly budgetCapEur: number | null;
   readonly snowInitMm: number;
   readonly onSelectPreset: (id: PresetId) => void;
@@ -53,17 +54,18 @@ export interface ControlSidebarProps {
   readonly onRemoveBuilding: (buildingId: number) => void;
   readonly onCaptureBaseline: () => void;
   readonly onClearBaseline: () => void;
+  readonly onChangeRoiReturnPeriod: (mode: RoiReturnPeriodMode) => void;
 }
 
 export function ControlSidebar(props: ControlSidebarProps) {
   const {
     open, locale, t, presets, activePresetId, activeScenario, quality, season, ramWarning,
     editorConfig, hyetograph, simTimeSec, boundaryCount, barrierCount, hasManualEdits,
-    v2, baselineDamageEur, budgetCapEur, snowInitMm,
+    v2, baselineRecord, roiReturnPeriodMode, budgetCapEur, snowInitMm,
     onSelectPreset, onSelectQuality, onSelectSeason, onExportJson, onImportJsonFile,
     onSelectEditorTool, onUpdateEditorConfig, onChangeSoilLayer, onApplySoilPreset, onChangeHyetograph,
     onChangeBudgetCap, onChangeSnowInitMm, onToggleMobileBarrier, onRemoveDefence,
-    onRemoveBuilding, onCaptureBaseline, onClearBaseline,
+    onRemoveBuilding, onCaptureBaseline, onClearBaseline, onChangeRoiReturnPeriod,
   } = props;
 
   const [activeTab, setActiveTab] = useState<SidebarTabId>('scenarios');
@@ -208,11 +210,13 @@ export function ControlSidebar(props: ControlSidebarProps) {
 
       {activeTab === 'impact' ? (
         <V2ImpactPanel
-          t={t} v2={v2} baselineDamageEur={baselineDamageEur} budgetCapEur={budgetCapEur}
+          locale={locale} t={t} v2={v2} baselineRecord={baselineRecord}
+          roiReturnPeriodMode={roiReturnPeriodMode} budgetCapEur={budgetCapEur}
           snowInitMm={snowInitMm} disabled={!activeScenario}
           onChangeBudgetCap={onChangeBudgetCap} onChangeSnowInitMm={onChangeSnowInitMm}
           onToggleMobileBarrier={onToggleMobileBarrier} onRemoveDefence={onRemoveDefence}
-          onRemoveBuilding={onRemoveBuilding} onCaptureBaseline={onCaptureBaseline} onClearBaseline={onClearBaseline}
+          onRemoveBuilding={onRemoveBuilding} onCaptureBaseline={onCaptureBaseline}
+          onClearBaseline={onClearBaseline} onChangeRoiReturnPeriod={onChangeRoiReturnPeriod}
         />
       ) : null}
     </aside>

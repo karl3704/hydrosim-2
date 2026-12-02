@@ -311,4 +311,40 @@ describe('Gate 5 (v2): Building Edge Blocking, Virtual Cellar Seepage & Structur
     ])).toThrow(RangeError);
     expect(() => createBuildingSystem(badArena, [{ id: 3, footprintCells: [[5, 5]], cellarCapacityM3: 5, initialCellarVolumeM3: 6 }])).toThrow(RangeError);
   });
+
+  it('P1-2 & P2-2: collapse opens cellar as a pit (WSE <= outside level) and intact roofs drain to exterior gutters', () => {
+    const cfg = createGridConfig({ nx: 16, ny: 16, dx: 2, nLayers: 5 });
+    const arena = createSimStateArena(cfg);
+    arena.z.fill(10.0);
+    const footprint = rectCells(7, 7, 2, 2);
+    const sys = createBuildingSystem(arena, [{
+      id: 1, footprintCells: footprint, occupancy: 'residential', cellarDepthM: 2.2,
+      initialCellarVolumeM3: 4 * 4 * 2.2, resilienceThreshold: 4.0,
+    }]);
+    const adj = cellIndex(16, 6, 7);
+    arena.h[adj] = 0.8; arena.qx[adj] = 0.8 * 6.0;
+    const preMass = computeArenaStorage(arena).totalM3 + getTotalCellarVolumeM3(sys);
+    const res = stepBuildings(arena, sys, 0.5, { simTimeSec: 5 });
+    expect(res.newlyCollapsedIds).toEqual([1]);
+    expect(res.terrainChanged).toBe(true);
+    const outsideWse = arena.z[adj]! + arena.h[adj]!;
+    for (const [x, y] of footprint) {
+      const idx = cellIndex(16, x, y);
+      expect(arena.z[idx]).toBeCloseTo(7.8, 5);
+      expect(arena.z[idx]! + arena.h[idx]!).toBeLessThanOrEqual(outsideWse + 1e-5);
+    }
+    const postMass = computeArenaStorage(arena).totalM3 + getTotalCellarVolumeM3(sys);
+    expect(Math.abs(postMass - preMass) / preMass).toBeLessThan(MASS_BALANCE_TOLERANCE);
+
+    const rainArena = createSimStateArena(cfg);
+    rainArena.z.fill(10.0);
+    const rainEngine = new SimEngine({
+      arena: rainArena, hyetograph: createUniformStorm(120, 60, 15),
+      buildings: [{ id: 1, footprintCells: footprint, resilienceThreshold: 100, hasCellar: false }],
+      enableSubsurface: false, enableVegetation: false, enableEt: false,
+    });
+    rainEngine.advance(120);
+    for (const [x, y] of footprint) expect(rainArena.h[cellIndex(16, x, y)]).toBeLessThan(1e-4);
+    expect(isMassConserved(rainEngine.getTelemetry().massBalance, MASS_BALANCE_TOLERANCE)).toBe(true);
+  });
 });

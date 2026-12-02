@@ -24,41 +24,44 @@ const FLOODPLAIN_MEADOW_SOIL: readonly SoilLayerTemplate[] = [
   { materialId: SOIL_MATERIAL_IDS.BEDROCK, thicknessM: 2.5 },
 ];
 
-type TownTpl = readonly [u: number, v: number, w256: number, h256: number, stories: number, occ: BuildingRecordV1['occupancy']];
+// Physical building footprints in meters [u, v, widthM, heightM, stories, occupancy] (P2-15).
+type TownTpl = readonly [u: number, v: number, widthM: number, heightM: number, stories: number, occ: BuildingRecordV1['occupancy']];
 
 const TOWN_BUILDING_LAYOUT: readonly TownTpl[] = [
-  // Western residential quarter (behind earth levee)
-  [0.16, 0.48, 8, 5, 3, 'residential'], [0.25, 0.48, 8, 5, 3, 'residential'], [0.35, 0.48, 8, 5, 3, 'residential'],
-  [0.16, 0.58, 8, 5, 3, 'residential'], [0.26, 0.58, 9, 5, 3, 'residential'], [0.36, 0.58, 8, 5, 3, 'residential'],
-  [0.21, 0.68, 9, 5, 3, 'residential'],
-  // Central commercial promenade (behind deployable mobile barrier)
-  [0.47, 0.47, 9, 6, 4, 'commercial'], [0.57, 0.47, 10, 6, 4, 'commercial'], [0.66, 0.47, 8, 6, 4, 'commercial'],
-  [0.50, 0.58, 9, 5, 3, 'commercial'], [0.61, 0.58, 9, 5, 3, 'commercial'],
-  // Civic infrastructure (hospital, town hall, substation)
-  [0.35, 0.69, 10, 6, 4, 'infrastructure'], [0.52, 0.69, 9, 6, 3, 'infrastructure'], [0.66, 0.69, 8, 5, 3, 'infrastructure'],
+  // Western residential quarter (protected behind closed earth levee; multiples of 4 m for exact 128²/256² parity)
+  [0.16, 0.48, 16, 12, 3, 'residential'], [0.25, 0.48, 16, 12, 3, 'residential'], [0.35, 0.48, 16, 12, 3, 'residential'],
+  [0.16, 0.58, 16, 12, 3, 'residential'], [0.26, 0.58, 16, 12, 3, 'residential'], [0.36, 0.58, 16, 12, 3, 'residential'],
+  [0.21, 0.68, 20, 12, 3, 'residential'],
+  // Central commercial promenade (protected behind deployable mobile barrier + eastern tie-back dike)
+  [0.47, 0.47, 16, 12, 4, 'commercial'], [0.57, 0.47, 20, 12, 4, 'commercial'], [0.66, 0.47, 16, 12, 4, 'commercial'],
+  [0.50, 0.58, 16, 12, 3, 'commercial'], [0.61, 0.58, 20, 12, 3, 'commercial'],
+  // Civic infrastructure (hospital, town hall, substation — protected inside closed ring)
+  [0.35, 0.69, 20, 12, 4, 'infrastructure'], [0.52, 0.69, 20, 12, 3, 'infrastructure'], [0.66, 0.69, 16, 12, 3, 'infrastructure'],
   // Eastern riverfront industrial apron (unprotected by default — extensible in editor)
-  [0.77, 0.49, 9, 6, 2, 'industrial'], [0.86, 0.51, 8, 6, 2, 'industrial'], [0.80, 0.63, 9, 6, 2, 'industrial'],
+  [0.78, 0.49, 20, 12, 2, 'industrial'], [0.87, 0.51, 16, 12, 2, 'industrial'], [0.81, 0.63, 20, 12, 2, 'industrial'],
 ];
 
-function buildTownBuildings(nx: number, ny: number, z: Float32Array, minY: number, maxY: number): BuildingRecordV1[] {
+function buildTownBuildings(
+  nx: number, ny: number, dx: number, z: Float32Array, minY: number, maxY: number,
+): BuildingRecordV1[] {
   const occupied = new Set<number>();
   const buildings: BuildingRecordV1[] = [];
-  const scale = Math.min(nx, ny) / 256;
   let nextId = 1;
 
-  for (const [u, v, w256, h256, stories, occupancy] of TOWN_BUILDING_LAYOUT) {
-    const w = nx >= 128 ? w256 : nx >= 32 ? Math.max(2, Math.round(w256 * scale * 1.6)) : 1;
-    const h = ny >= 128 ? h256 : ny >= 32 ? Math.max(2, Math.round(h256 * scale * 1.6)) : 1;
+  for (const [u, v, widthM, heightM, stories, occupancy] of TOWN_BUILDING_LAYOUT) {
+    // Resolution-independent physical building footprints in meters (P2-15).
+    const w = Math.max(1, Math.min(Math.floor(nx / 8), Math.round(widthM / dx)));
+    const h = Math.max(1, Math.min(Math.floor(ny / 8), Math.round(heightM / dx)));
     const x0 = Math.max(2, Math.min(nx - 2 - w, clampCoord(u * (nx - 1), 2, nx - 3) - (w >> 1)));
     const y0 = Math.max(minY, Math.min(maxY - h + 1, clampCoord(v * (ny - 1), minY, maxY) - (h >> 1)));
     const cells: Array<readonly [number, number]> = [];
     let overlap = false;
     let zSum = 0;
     for (let dy = 0; dy < h && !overlap; dy++) {
-      for (let dx = 0; dx < w; dx++) {
-        const flat = (y0 + dy) * nx + (x0 + dx);
+      for (let bxOff = 0; bxOff < w; bxOff++) {
+        const flat = (y0 + dy) * nx + (x0 + bxOff);
         if (occupied.has(flat)) { overlap = true; break; }
-        cells.push([x0 + dx, y0 + dy]);
+        cells.push([x0 + bxOff, y0 + dy]);
         zSum += z[flat] ?? 0;
       }
     }
@@ -70,28 +73,23 @@ function buildTownBuildings(nx: number, ny: number, z: Float32Array, minY: numbe
 }
 
 function buildTownDefences(nx: number, ny: number, z: Float32Array, defenceFaceY: number): DefenceRecordV1[] {
-  const westStartX = clampCoord(nx * 0.05, 1, nx - 5);
-  const westEndX = clampCoord(nx * 0.43, westStartX + 2, nx - 4);
+  // Close western levee flush to domain boundary x = 0 so river cannot flank the residential quarter (P1-8).
+  const westEndX = clampCoord(nx * 0.43, 2, nx - 4);
   const mobileStartX = Math.min(nx - 3, westEndX + 1);
   const mobileEndX = clampCoord(nx * 0.72, mobileStartX + 1, nx - 3);
-  const wingEndY = clampCoord(ny * 0.66, defenceFaceY + 2, ny - 2);
+  const tieBackEndY = clampCoord(ny * 0.88, defenceFaceY + 2, ny - 2);
 
   const leveeFaces: DefenceFaceRecordV1[] = [];
   const leveeCells: Array<readonly [number, number]> = [];
   let maxLeveeCrest = -Infinity;
-  for (let x = westStartX; x <= westEndX; x++) {
+  for (let x = 0; x <= westEndX; x++) {
     const crestM = Math.fround(Math.max(z[(defenceFaceY - 1) * nx + x] ?? 0, z[defenceFaceY * nx + x] ?? 0) + 2.6);
     leveeFaces.push({ axis: 'y', x, y: defenceFaceY, crestM });
     leveeCells.push([x, defenceFaceY]);
     if (crestM > maxLeveeCrest) maxLeveeCrest = crestM;
   }
-  for (let y = defenceFaceY; y <= wingEndY; y++) {
-    const crestM = Math.fround(Math.max(z[y * nx + Math.max(0, westStartX - 1)] ?? 0, z[y * nx + westStartX] ?? 0) + 2.6);
-    leveeFaces.push({ axis: 'x', x: westStartX, y, crestM });
-    leveeCells.push([westStartX, y]);
-    if (crestM > maxLeveeCrest) maxLeveeCrest = crestM;
-  }
 
+  // Mobile promenade barrier + eastern north-south tie-back cross-dike anchored into the southern terrace (P1-8).
   const mobileFaces: DefenceFaceRecordV1[] = [];
   const mobileCells: Array<readonly [number, number]> = [];
   let maxMobileCrest = -Infinity;
@@ -101,17 +99,24 @@ function buildTownDefences(nx: number, ny: number, z: Float32Array, defenceFaceY
     mobileCells.push([x, defenceFaceY]);
     if (crestM > maxMobileCrest) maxMobileCrest = crestM;
   }
+  const tieBackFaceX = Math.min(nx - 1, mobileEndX + 1);
+  for (let y = defenceFaceY; y <= tieBackEndY; y++) {
+    const crestM = Math.fround(Math.max(z[y * nx + (tieBackFaceX - 1)] ?? 0, z[y * nx + tieBackFaceX] ?? 0) + 2.4);
+    mobileFaces.push({ axis: 'x', x: tieBackFaceX, y, crestM });
+    mobileCells.push([tieBackFaceX, y]);
+    if (crestM > maxMobileCrest) maxMobileCrest = crestM;
+  }
 
   return [
-    { id: 'town-west-levee', kind: 'levee', crestM: maxLeveeCrest, cells: leveeCells, faces: leveeFaces },
-    { id: 'town-promenade-mobile', kind: 'mobile_barrier', crestM: maxMobileCrest, cells: mobileCells, faces: mobileFaces },
+    { id: 'town-west-levee', kind: 'levee', crestM: maxLeveeCrest, deployed: true, cells: leveeCells, faces: leveeFaces },
+    { id: 'town-promenade-mobile', kind: 'mobile_barrier', crestM: maxMobileCrest, deployed: true, cells: mobileCells, faces: mobileFaces },
   ];
 }
 
 /**
  * Floodplain Town (v2) preset.
  * Lowland riverfront town with residential, commercial, civic & industrial quarters protected
- * by an earth levee + deployable mobile barrier for EU-JRC flood damage and ROI comparison.
+ * by a closed earth levee + deployable mobile barrier & tie-back dike for EU-JRC damage and ROI comparison.
  */
 export function buildFloodplainTownScenario(override: PresetGridOverride = {}): ScenarioFileV1 {
   const grid = createGridConfig({
@@ -120,7 +125,7 @@ export function buildFloodplainTownScenario(override: PresetGridOverride = {}): 
     dx: override.dx ?? 2,
     nLayers: 6,
   });
-  const { nx, ny } = grid;
+  const { nx, ny, dx } = grid;
   const cellCount = nx * ny;
   const z = new Float32Array(cellCount);
   const landuse = new Uint8Array(cellCount);
@@ -164,7 +169,7 @@ export function buildFloodplainTownScenario(override: PresetGridOverride = {}): 
 
   const minTownY = Math.min(ny - 3, defenceFaceY + 2);
   const maxTownY = Math.max(minTownY, clampCoord(ny * 0.75, minTownY, ny - 3));
-  const buildings = buildTownBuildings(nx, ny, z, minTownY, maxTownY);
+  const buildings = buildTownBuildings(nx, ny, dx, z, minTownY, maxTownY);
   const defences = buildTownDefences(nx, ny, z, defenceFaceY);
 
   const riverY = clampCoord(riverCenterV * (ny - 1), 2, ny - 3);
@@ -221,8 +226,8 @@ export function buildFloodplainTownScenario(override: PresetGridOverride = {}): 
     id: 'floodplain-town',
     name: { en: 'Floodplain Town (Defences & ROI)', de: 'Auenstadt (Hochwasserschutz & ROI)' },
     description: {
-      en: 'Riverfront town with residential, commercial, civic & industrial buildings protected by a levee and deployable mobile barrier for EU-JRC damage and ROI comparison.',
-      de: 'Flussstadt mit Wohn-, Gewerbe-, Infrastruktur- und Industriegebäuden, geschützt durch Deich und mobile Hochwasserwand für EU-JRC-Schadens- & ROI-Vergleiche.',
+      en: 'Lowland riverfront town with a closed levee, deployable mobile barrier, and unprotected eastern industrial apron for EU-JRC inundation damage and ROI comparison.',
+      de: 'Flussstadt mit geschlossener Deichlinie, mobiler Hochwasserwand und ungeschütztem Industrievorland für EU-JRC-Überflutungsschadens- und ROI-Vergleiche.',
     },
     grid,
     season: 'autumn',

@@ -6,8 +6,18 @@ import { type GridConfig } from '../core/state/arena';
 import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season, type VegTypeId } from '../core/state/vegetationSpecs';
 import { type BuildingOccupancy, type BuildingStructuralState } from '../core/v2/buildingRegistry';
-import { type FloodDamageAssessment } from '../core/v2/damage';
-import { type DefenceBudgetLedger, type DefenceFaceInput, type DefenceKind, type DefenceSpec } from '../core/v2/defences';
+import {
+  type DefenceDamageRoiSummary,
+  type FloodDamageAssessment,
+  type RoiReturnPeriodMode,
+} from '../core/v2/damage';
+import {
+  type DefenceBudgetLedger,
+  type DefenceFaceInput,
+  type DefenceKind,
+  type DefenceSpec,
+  type UncertaintyBandEur,
+} from '../core/v2/defences';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
 
 export type EditorBrushCommand =
@@ -119,12 +129,35 @@ export interface V2DefenceSnapshot {
   readonly cells: readonly (readonly [number, number])[];
 }
 
+/** Captured baseline run metadata for time- and scenario-matched ROI comparison (P1-3). */
+export interface DamageBaselineRecord {
+  readonly scenarioId: string;
+  readonly loadEpoch: number;
+  readonly simTimeSec: number;
+  readonly damageEur: UncertaintyBandEur;
+  readonly defenceIds: readonly string[];
+  readonly defenceNpvCostEur: number;
+}
+
+export type RoiComparisonStatus = 'ready' | 'pending_time' | 'no_incremental_cost';
+
+/** Worker-computed ROI comparison snapshot so UI panels need zero core runtime imports (P1-3, P2-12). */
+export interface V2RoiTelemetrySnapshot {
+  readonly status: RoiComparisonStatus;
+  readonly targetSimTimeSec: number;
+  readonly currentSimTimeSec: number;
+  readonly returnPeriodMode: RoiReturnPeriodMode;
+  readonly incrementalCostEur: number;
+  readonly summary: DefenceDamageRoiSummary | null;
+}
+
 /** Live v2 buildings, defences, honest EU-JRC damage bands & snowpack telemetry snapshot. */
 export interface V2TelemetrySnapshot {
   readonly buildings: readonly V2BuildingSnapshot[];
   readonly defences: readonly V2DefenceSnapshot[];
   readonly defenceLedger: DefenceBudgetLedger;
   readonly damage: FloodDamageAssessment;
+  readonly roiComparison: V2RoiTelemetrySnapshot | null;
   readonly totalSnowSweM3: number;
   readonly snowCoveredAreaM2: number;
   readonly meanSnowSweMm: number;
@@ -146,6 +179,7 @@ export interface RenderFrameTransfer {
   readonly velY: Float32Array;
   readonly surfaceMoisture: Float32Array;
   readonly snowSwe: Float32Array;
+  readonly hasSnow?: boolean;
   readonly edgeCurtainRgba: Uint8Array;
   /** Included ONLY when terrainRevision increments (scenario load or editor edit). */
   readonly elevation?: Float32Array;
@@ -165,6 +199,11 @@ export type WorkerCommand =
   | { readonly type: 'SET_HYETOGRAPH'; readonly hyetograph: StormHyetograph }
   | { readonly type: 'SET_BUDGET_CAP'; readonly budgetCapEur: number | null }
   | { readonly type: 'SET_SNOW_INIT'; readonly snowInitMm: number }
+  | {
+      readonly type: 'SET_ROI_CONFIG';
+      readonly baseline: DamageBaselineRecord | null;
+      readonly returnPeriodMode: RoiReturnPeriodMode;
+    }
   | { readonly type: 'RETURN_FRAME_BUFFER'; readonly buffers: RenderFrameTransfer };
 
 export type WorkerEvent =

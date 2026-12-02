@@ -297,17 +297,22 @@ describe('v2 Flood Defences & Budget Ledger', () => {
     });
     expect(events.some((e) => e.type === 'ERROR' && e.commandType === 'APPLY_BRUSH')).toBe(true);
 
-    // Direct applyEditorBrush without DefenceSystem still applies deterministically
+    // Direct applyEditorBrush requires an active DefenceSystem (P2-11)
     const arena = makeArena(16, 16, 2);
     const engine = new SimEngine({
       arena, boundaries: [], gauges: [],
       hyetograph: { segments: [{ durationSec: 60, intensityMmPerHr: 0, tempC: 15 }] },
       season: 'summer', backend: new CpuTsBackend(),
     });
+    expect(() => applyEditorBrush(engine, {
+      kind: 'apply_defence',
+      defence: { id: 'one-shot', kind: 'levee', heightAboveBedM: 1.2, faces: [{ axis: 'x', x: 4, y: 4 }] },
+    })).toThrow(RangeError);
+    const directSys = createDefenceSystem(arena);
     const res = applyEditorBrush(engine, {
       kind: 'apply_defence',
       defence: { id: 'one-shot', kind: 'levee', heightAboveBedM: 1.2, faces: [{ axis: 'x', x: 4, y: 4 }] },
-    });
+    }, directSys);
     expect(res.terrainChanged).toBe(true);
     expect(res.massResetNeeded).toBe(false);
     expect(arena.barrierX[barrierXIndex(16, 4, 4)]).toBeCloseTo(11.2, 5);

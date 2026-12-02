@@ -122,7 +122,7 @@ export const enEditor = {
   'storm.col.durMin': 'Min',
   'storm.col.durHr': 'Hours',
   'storm.col.rain': 'mm/h',
-  'storm.col.temp': '°C',
+  'storm.col.temp': 'Valley °C',
   'storm.seg.durationAria': 'Period {index} duration',
   'storm.seg.intensityAria': 'Period {index} rainfall rate mm/h',
   'storm.seg.tempAria': 'Period {index} temperature °C',

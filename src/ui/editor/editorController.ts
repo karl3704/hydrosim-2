@@ -20,9 +20,11 @@ import {
   type EditorToolId,
   type SoilPresetId,
 } from './editorTypes';
+import { type BuildingRecordV1, type DefenceRecordV1 } from '../../io/scenarioTypes';
 import {
   applyBrushToScenarioBuffer,
   buildInstancedOverlayFromBuffer,
+  cloneDefenceRecord,
   type EditableScenarioBuffer,
 } from './scenarioSync';
 
@@ -38,6 +40,8 @@ export interface EditorDispatchContext {
 interface PendingBrushRollback {
   readonly prevGauges: readonly GaugeStationSpec[];
   readonly prevBoundaries: readonly BoundarySpec[];
+  readonly prevBuildings: readonly BuildingRecordV1[];
+  readonly prevDefences: readonly DefenceRecordV1[];
   readonly prevManualEdits: boolean;
 }
 
@@ -110,8 +114,10 @@ export class EditorSessionCoordinator {
 
     buf.gauges.splice(0, buf.gauges.length, ...entry.prevGauges);
     buf.boundaries.splice(0, buf.boundaries.length, ...entry.prevBoundaries);
+    buf.buildings.splice(0, buf.buildings.length, ...entry.prevBuildings);
+    buf.defences.splice(0, buf.defences.length, ...entry.prevDefences);
     buf.manualEditsApplied = entry.prevManualEdits;
-    this.ctx.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, state.season));
+    this.ctx.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, state.season, state.v2));
     this.ctx.updateState({
       activeScenario: {
         ...state.activeScenario,
@@ -129,11 +135,17 @@ export class EditorSessionCoordinator {
     const buf = this.ctx.getBuffer();
     if (!state.activeScenario || !buf) return;
 
-    const needsRollback = brush.kind === 'place_gauge' || brush.kind === 'place_source';
+    const needsRollback =
+      brush.kind === 'place_gauge' || brush.kind === 'place_source' ||
+      brush.kind === 'place_building' || brush.kind === 'remove_building' ||
+      brush.kind === 'apply_defence' || brush.kind === 'remove_defence' ||
+      brush.kind === 'toggle_mobile_barrier';
     const rollbackSnapshot: PendingBrushRollback | null = needsRollback
       ? {
           prevGauges: [...buf.gauges],
           prevBoundaries: [...buf.boundaries],
+          prevBuildings: buf.buildings.map((b) => ({ ...b, footprintCells: b.footprintCells.map(([x, y]) => [x, y] as const) })),
+          prevDefences: buf.defences.map(cloneDefenceRecord),
           prevManualEdits: buf.manualEditsApplied,
         }
       : null;
@@ -174,8 +186,13 @@ export class EditorSessionCoordinator {
       grid: buf.grid, config: state.editor, cell, prevCell: options.prevCell, elevation: buf.elevation,
       existingGaugeCount: buf.gauges.length, existingGaugeIds: buf.gauges.map((g) => g.id),
       existingBuildingIds: buf.buildings.map((b) => b.id),
-      existingDefenceIds: state.v2?.defences.map((d) => d.id) ?? [], invert: options.invert,
+      existingBuildings: state.v2 ? state.v2.buildings : buf.buildings,
+      existingDefenceIds: buf.defences.map((d) => d.id), invert: options.invert,
     });
+    if (outcome.rejectionReason) {
+      this.ctx.updateState({ notice: { kind: 'error', code: 'editor_error', detail: outcome.rejectionReason } });
+      return false;
+    }
     const nextDefStart = outcome.nextDefencePendingStart ?? null;
     if (outcome.nextGaugePendingStart !== state.editor.gaugePendingStart || nextDefStart !== state.editor.defencePendingStart) {
       this.ctx.updateState({ editor: { ...state.editor, gaugePendingStart: outcome.nextGaugePendingStart, defencePendingStart: nextDefStart } });

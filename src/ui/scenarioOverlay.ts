@@ -50,10 +50,12 @@ export function extractInstancedOverlayFromScenario(
   const defenceKindByCoord = new Map<string, BarrierVisualKind>();
   for (const def of scenario.v2Data?.defences ?? []) {
     if (def.kind !== 'levee' && def.kind !== 'floodwall' && def.kind !== 'mobile_barrier') continue;
+    const visualKind: BarrierVisualKind =
+      def.kind === 'mobile_barrier' && def.deployed === false ? 'mobile_barrier_retracted' : def.kind;
     if (def.faces && def.faces.length > 0) {
-      for (const f of def.faces) defenceKindByFace.set(`${f.axis}:${f.x}:${f.y}`, def.kind);
-    } else {
-      for (const [dx, dy] of def.cells) defenceKindByCoord.set(`${dx}:${dy}`, def.kind);
+      for (const f of def.faces) defenceKindByFace.set(`${f.axis}:${f.x}:${f.y}`, visualKind);
+    } else if (def.cells) {
+      for (const [dx, dy] of def.cells) defenceKindByCoord.set(`${dx}:${dy}`, visualKind);
     }
   }
 
@@ -75,13 +77,20 @@ export function extractInstancedOverlayFromScenario(
       seenBarrierFace.add(key);
     }
   }
+  const retentionBasins: Array<{ readonly id: string; readonly cells: readonly (readonly [number, number])[]; readonly excavationDepthM: number }> = [];
   for (const def of scenario.v2Data?.defences ?? []) {
+    if (def.kind === 'retention_basin' && def.cells && def.cells.length > 0) {
+      retentionBasins.push({ id: def.id, cells: def.cells, excavationDepthM: def.excavationDepthM ?? 1 });
+      continue;
+    }
     if (def.kind !== 'levee' && def.kind !== 'floodwall' && def.kind !== 'mobile_barrier') continue;
+    const visualKind: BarrierVisualKind =
+      def.kind === 'mobile_barrier' && def.deployed === false ? 'mobile_barrier_retracted' : def.kind;
     for (const f of def.faces ?? []) {
       const key = `${f.axis}:${f.x}:${f.y}`;
       if (seenBarrierFace.has(key)) continue;
       seenBarrierFace.add(key);
-      barriers.push({ axis: f.axis, x: f.x, y: f.y, crestM: f.crestM, kind: def.kind });
+      barriers.push({ axis: f.axis, x: f.x, y: f.y, crestM: f.crestM ?? 0, kind: visualKind });
     }
   }
 
@@ -108,6 +117,7 @@ export function extractInstancedOverlayFromScenario(
     barriers,
     gauges,
     buildings,
+    retentionBasins,
   };
 }
 

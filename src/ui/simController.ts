@@ -1,6 +1,7 @@
 import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season } from '../core/state/vegetationSpecs';
+import { type RoiReturnPeriodMode } from '../core/v2/damage';
 import { deserializeScenario, serializeScenario } from '../io/scenarioCodec';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
 import { DEFAULT_PRESET_ID, createPresetScenario, type PresetId } from '../presets/presetRegistry';
@@ -8,7 +9,12 @@ import { type PresetGridOverride } from '../presets/proceduralHelpers';
 import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
 import { type BarrierVisualKind } from '../renderer/instancedPlacement';
 import { type QualityPresetId } from '../renderer/rendererContracts';
-import { type EditorBrushCommand, type V2TelemetrySnapshot, type WorkerEvent } from '../worker/protocol';
+import {
+  type DamageBaselineRecord,
+  type EditorBrushCommand,
+  type V2TelemetrySnapshot,
+  type WorkerEvent,
+} from '../worker/protocol';
 import { type SimWorkerClient } from '../worker/workerClient';
 import { DEFAULT_HYDROGRAPH_MAX_SAMPLES, createHydrographBuffer } from './charts/hydrographSeries';
 import { EditorSessionCoordinator } from './editor/editorController';
@@ -21,7 +27,7 @@ import {
   buildInstancedOverlayFromBuffer, createEditableScenarioBuffer, syncBufferFromFrame,
   type EditableScenarioBuffer,
 } from './editor/scenarioSync';
-import { clampUiSpeedMultiplier } from './formatters';
+import { MAX_UI_SNOW_INIT_MM, clampUiSpeedMultiplier } from './formatters';
 import { shouldWarnRamBudget } from './scenarioOverlay';
 import {
   buildTelemetryPatch, computeV2VisualSignature, createInitialUiState,
@@ -162,15 +168,36 @@ export class SimController {
   }
   setSnowInitMm(snowInitMm: number): void {
     if (this.disposed || !this.state.activeScenario || !this.scenarioBuf) return;
-    const clamped = Number.isFinite(snowInitMm) ? Math.max(0, Math.min(2000, Math.round(snowInitMm))) : 0;
+    const clamped = Number.isFinite(snowInitMm) ? Math.max(0, Math.min(MAX_UI_SNOW_INIT_MM, Math.round(snowInitMm))) : 0;
     this.scenarioBuf.snowInitMm = clamped; this.scenarioBuf.manualEditsApplied = true;
     this.updateState({ snowInitMm: clamped, hasManualEdits: true }); this.worker.setSnowInit(clamped);
   }
   toggleMobileBarrier(defenceId: string, deployed: boolean): void { this.applyBrushCommand({ kind: 'toggle_mobile_barrier', defenceId, deployed }); }
   removeDefence(defenceId: string): void { this.applyBrushCommand({ kind: 'remove_defence', defenceId }); }
   removeBuilding(buildingId: number): void { this.applyBrushCommand({ kind: 'remove_building', buildingId }); }
-  captureDamageBaseline(): void { if (!this.disposed && this.state.v2) this.updateState({ baselineDamageEur: { ...this.state.v2.damage.totalDamageEur } }); }
-  clearDamageBaseline(): void { if (!this.disposed) this.updateState({ baselineDamageEur: null }); }
+  captureDamageBaseline(): void {
+    if (this.disposed || !this.state.v2 || !this.state.activeScenario) return;
+    const rec: DamageBaselineRecord = {
+      scenarioId: this.state.activeScenario.id,
+      loadEpoch: this.activeLoadEpoch,
+      simTimeSec: this.state.telemetry?.simTimeSec ?? 0,
+      damageEur: { ...this.state.v2.damage.totalDamageEur },
+      defenceIds: this.state.v2.defences.map((d) => d.id),
+      defenceNpvCostEur: this.state.v2.defenceLedger.totalNpvCostEur,
+    };
+    this.updateState({ baselineDamageEur: rec.damageEur, baselineRecord: rec });
+    this.worker.setRoiConfig(rec, this.state.roiReturnPeriodMode);
+  }
+  clearDamageBaseline(): void {
+    if (this.disposed) return;
+    this.updateState({ baselineDamageEur: null, baselineRecord: null });
+    if (this.state.activeScenario) this.worker.setRoiConfig(null, this.state.roiReturnPeriodMode);
+  }
+  setRoiReturnPeriod(mode: RoiReturnPeriodMode): void {
+    if (this.disposed || mode === this.state.roiReturnPeriodMode) return;
+    this.updateState({ roiReturnPeriodMode: mode });
+    if (this.state.activeScenario) this.worker.setRoiConfig(this.state.baselineRecord, mode);
+  }
 
   handlePointerHover(ndcX: number, ndcY: number): readonly [number, number] | null {
     if (this.disposed) return null;
@@ -198,9 +225,12 @@ export class SimController {
     this.scenarioBuf = buf; this.lastV2VisualSig = '';
     this.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, scenario.season));
     this.returnHeldRendererFrame(); this.pendingLoadCount++;
+    const sameScenario = this.state.activeScenario?.id === scenario.id;
+    const nextBaseline = sameScenario ? this.state.baselineRecord : null;
     this.updateState({
       activeScenario: scenario, activePresetId: presetId, loading: true, running: false,
       season: scenario.season, gaugePeaks: {}, snowInitMm: buf.snowInitMm,
+      baselineRecord: nextBaseline, baselineDamageEur: nextBaseline ? nextBaseline.damageEur : null,
       hydrograph: createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, buf.hyetograph), hoveredCell: null,
       editor: { ...this.state.editor, soilLayers: adaptSoilLayersToCount(scenario.soilTemplates, scenario.grid.nLayers), gaugePendingStart: null, defencePendingStart: null },
       hyetograph: buf.hyetograph, boundaryCount: buf.boundaries.length, barrierCount: buf.barriers.size,
@@ -219,7 +249,11 @@ export class SimController {
       if (this.pendingLoadCount > 0 || event.loadEpoch < this.activeLoadEpoch) return;
       this.activeLoadEpoch = event.loadEpoch; this.editorCoordinator.clearPendingRollbacks(); this.syncV2Overlay(event.v2);
       this.updateState({ loading: false, running: false, terrainRevision: event.terrainRevision, ...buildTelemetryPatch(this.state, event.telemetry, true, event.v2) });
-      if (this.state.budgetCapEur !== null) this.worker.setBudgetCap(this.state.budgetCapEur); return;
+      if (this.state.budgetCapEur !== null) this.worker.setBudgetCap(this.state.budgetCapEur);
+      if (this.state.baselineRecord && this.state.baselineRecord.scenarioId === event.scenarioId) {
+        this.worker.setRoiConfig(this.state.baselineRecord, this.state.roiReturnPeriodMode);
+      }
+      return;
     }
     if (event.type === 'ERROR') {
       if (event.commandType === 'LOAD_SCENARIO' || event.commandType === 'RESET_SCENARIO') this.pendingLoadCount = Math.max(0, this.pendingLoadCount - 1);
@@ -230,7 +264,14 @@ export class SimController {
     if (event.type === 'FRAME') {
       this.editorCoordinator.confirmPendingBrush(); if (this.scenarioBuf) syncBufferFromFrame(this.scenarioBuf, event.frame);
       this.syncV2Overlay(event.v2);
-      const previous = this.renderer.applyFrame(event.frame);
+      let previous = null;
+      try {
+        previous = this.renderer.applyFrame(event.frame);
+      } catch (err) {
+        try { this.worker.returnFrameBuffer(event.frame); } catch { /* ignore */ }
+        this.updateState({ notice: { kind: 'error', code: 'worker_error', detail: err instanceof Error ? err.message : String(err) } });
+        return;
+      }
       if (previous !== null) this.worker.returnFrameBuffer(previous);
       this.updateState({ loading: false, terrainRevision: event.frame.terrainRevision, frameCount: this.state.frameCount + 1, ...buildTelemetryPatch(this.state, event.telemetry, false, event.v2) });
     } else if (event.type === 'TELEMETRY') {

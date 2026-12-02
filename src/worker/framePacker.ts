@@ -18,6 +18,7 @@ export interface RenderFrameSlot {
   readonly surfaceMoisture: Float32Array;
   readonly snowSwe: Float32Array;
   readonly edgeCurtainRgba: Uint8Array;
+  hasSnow?: boolean;
 }
 
 export interface PackRenderFrameOptions {
@@ -141,6 +142,7 @@ export class FrameBufferPool {
       surfaceMoisture: buffers.surfaceMoisture,
       snowSwe: buffers.snowSwe,
       edgeCurtainRgba: buffers.edgeCurtainRgba,
+      hasSnow: buffers.hasSnow ?? true,
     });
     this.inFlightCount = Math.max(0, this.inFlightCount - 1);
     this.totalReleased++;
@@ -170,7 +172,17 @@ export function packRenderFrame(
   const { waterDepth, velX, velY, surfaceMoisture, snowSwe, edgeCurtainRgba } = slot;
 
   waterDepth.set(h);
-  snowSwe.set(arenaSnow);
+  let arenaHasSnow = false;
+  for (let i = 0; i < cellCount; i++) {
+    if (arenaSnow[i]! > 0) { arenaHasSnow = true; break; }
+  }
+  if (arenaHasSnow) {
+    snowSwe.set(arenaSnow);
+    slot.hasSnow = true;
+  } else if (slot.hasSnow !== false) {
+    snowSwe.fill(0);
+    slot.hasSnow = false;
+  }
   for (let i = 0; i < cellCount; i++) {
     const hi = h[i]!;
     if (hi > 0) {
@@ -204,7 +216,7 @@ export function packRenderFrame(
   return {
     loadEpoch: options.loadEpoch ?? 0, simTimeSec: options.simTimeSec, terrainRevision: options.terrainRevision,
     nx, ny, dx, edgeCurtainCols: cols, edgeCurtainRows: rows,
-    waterDepth, velX, velY, surfaceMoisture, snowSwe, edgeCurtainRgba,
+    waterDepth, velX, velY, surfaceMoisture, snowSwe, hasSnow: arenaHasSnow, edgeCurtainRgba,
     ...(oneShot ?? {}),
   };
 }
@@ -237,6 +249,6 @@ export function stripOneShotTerrainBuffers(frame: RenderFrameTransfer): RenderFr
     nx: frame.nx, ny: frame.ny, dx: frame.dx,
     edgeCurtainCols: frame.edgeCurtainCols, edgeCurtainRows: frame.edgeCurtainRows,
     waterDepth: frame.waterDepth, velX: frame.velX, velY: frame.velY,
-    surfaceMoisture: frame.surfaceMoisture, snowSwe: frame.snowSwe, edgeCurtainRgba: frame.edgeCurtainRgba,
+    surfaceMoisture: frame.surfaceMoisture, snowSwe: frame.snowSwe, hasSnow: frame.hasSnow, edgeCurtainRgba: frame.edgeCurtainRgba,
   };
 }

@@ -5,7 +5,7 @@ import { SOIL_MATERIAL_IDS } from '../../src/core/state/soilProfiles';
 import { VEG_TYPES } from '../../src/core/state/vegetationSpecs';
 import { CpuTsBackend } from '../../src/core/swe/stepSwe';
 import { removeDefence, setMobileBarrierDeployed } from '../../src/core/v2/defences';
-import { computeCellTempC } from '../../src/core/v2/snow';
+import { computeCellTempC, resolveSnowParams } from '../../src/core/v2/snow';
 import {
   deserializeScenario,
   hydrateScenarioToArena,
@@ -139,13 +139,14 @@ describe('Built-in procedural presets', () => {
       if (arena.z[i]! > maxZ) maxZ = arena.z[i]!;
     }
     expect(maxZ - minZ).toBeGreaterThan(180);
-    // Phase 1 cool front straddles 0 C snowline (freezing peaks, above-freezing valley)
+    // Phase 1 cool front straddles 0 C snowline (freezing peaks, above-freezing valley) using valley reference elevation
+    const snowParams = resolveSnowParams({ refElevationM: alpine.v2Data?.snowRefElevationM ?? 0 });
     const phase1Temp = alpine.hyetograph.segments[0]!.tempC;
-    expect(computeCellTempC(maxZ, phase1Temp)).toBeLessThan(0);
-    expect(computeCellTempC(minZ, phase1Temp)).toBeGreaterThan(0);
+    expect(computeCellTempC(maxZ, phase1Temp, snowParams)).toBeLessThan(0);
+    expect(computeCellTempC(minZ, phase1Temp, snowParams)).toBeGreaterThan(0);
     // Phase 2 warm Rain-on-Snow surge heats entire alpine basin well above freezing
     const peakTemp = alpine.hyetograph.segments[2]!.tempC;
-    expect(computeCellTempC(maxZ, peakTemp)).toBeGreaterThan(6);
+    expect(computeCellTempC(maxZ, peakTemp, snowParams)).toBeGreaterThan(6);
   });
 
   it('hydrates and conservatively simulates every preset with < 1e-6 mass error', () => {

@@ -11,12 +11,17 @@ export const DEFAULT_LAPSE_RATE_C_PER_M = 0.0065;
 export const DEFAULT_DDF_MM_PER_DAY_C = 4.0;
 /** Thermodynamic rain-on-snow sensible heat coefficient c_w / L_f = 4186 / 334000 [1 / °C]. */
 export const DEFAULT_ROS_MELT_COEFF_PER_C = 4186 / 334_000;
+/** Turbulent sensible + latent condensation RoS melt enhancement [mm / (day · °C)] during warm rainfall (P1-7b). */
+export const DEFAULT_ROS_TURBULENT_DDF_MM_PER_DAY_C = 20.0;
+/** Rainfall intensity half-saturation constant [mm/hr] for smooth turbulent RoS transition. */
+export const DEFAULT_ROS_RAIN_HALF_SAT_MM_HR = 5.0;
 export function ddfMmPerDayToMPerSec(ddfMmPerDayC: number): number { return (ddfMmPerDayC * 1e-3) / SECONDS_PER_DAY; }
 
 export interface SnowParams {
   readonly lapseRateCPerM: number; readonly refElevationM: number;
   readonly snowTempThresholdC: number; readonly meltTempThresholdC: number;
   readonly ddfMPerSecC: number; readonly rosMeltCoeffPerC: number;
+  readonly rosTurbulentDdfMPerSecC: number;
 }
 
 export const DEFAULT_SNOW_PARAMS: SnowParams = Object.freeze({
@@ -24,6 +29,7 @@ export const DEFAULT_SNOW_PARAMS: SnowParams = Object.freeze({
   snowTempThresholdC: 0, meltTempThresholdC: 0,
   ddfMPerSecC: ddfMmPerDayToMPerSec(DEFAULT_DDF_MM_PER_DAY_C),
   rosMeltCoeffPerC: DEFAULT_ROS_MELT_COEFF_PER_C,
+  rosTurbulentDdfMPerSecC: ddfMmPerDayToMPerSec(DEFAULT_ROS_TURBULENT_DDF_MM_PER_DAY_C),
 });
 
 /** Self-invalidating Kahan carry buffer eliminating Float32 trickle drift in arena.snowSwe. */
@@ -75,6 +81,7 @@ export function resolveSnowParams(override?: Partial<SnowParams>): SnowParams {
     meltTempThresholdC: override.meltTempThresholdC ?? DEFAULT_SNOW_PARAMS.meltTempThresholdC,
     ddfMPerSecC: override.ddfMPerSecC ?? DEFAULT_SNOW_PARAMS.ddfMPerSecC,
     rosMeltCoeffPerC: override.rosMeltCoeffPerC ?? DEFAULT_SNOW_PARAMS.rosMeltCoeffPerC,
+    rosTurbulentDdfMPerSecC: override.rosTurbulentDdfMPerSecC ?? DEFAULT_SNOW_PARAMS.rosTurbulentDdfMPerSecC,
   };
   if (!Number.isFinite(p.lapseRateCPerM) || p.lapseRateCPerM < 0) throw new RangeError(`Invalid lapseRateCPerM: ${p.lapseRateCPerM}.`);
   if (!Number.isFinite(p.refElevationM)) throw new RangeError(`Invalid refElevationM: ${p.refElevationM}.`);
@@ -82,6 +89,9 @@ export function resolveSnowParams(override?: Partial<SnowParams>): SnowParams {
   if (!Number.isFinite(p.meltTempThresholdC)) throw new RangeError(`Invalid meltTempThresholdC: ${p.meltTempThresholdC}.`);
   if (!Number.isFinite(p.ddfMPerSecC) || p.ddfMPerSecC < 0) throw new RangeError(`Invalid ddfMPerSecC: ${p.ddfMPerSecC}.`);
   if (!Number.isFinite(p.rosMeltCoeffPerC) || p.rosMeltCoeffPerC < 0) throw new RangeError(`Invalid rosMeltCoeffPerC: ${p.rosMeltCoeffPerC}.`);
+  if (!Number.isFinite(p.rosTurbulentDdfMPerSecC) || p.rosTurbulentDdfMPerSecC < 0) {
+    throw new RangeError(`Invalid rosTurbulentDdfMPerSecC: ${p.rosTurbulentDdfMPerSecC}.`);
+  }
   return p;
 }
 
@@ -95,13 +105,19 @@ export function computeSnowfallFraction(cellTempC: number, snowTempThresholdC = 
   return cellTempC <= snowTempThresholdC ? 1 : 0;
 }
 
-/** Potential snowmelt depth [m] over dtSec: M = DDF*max(0, T - T_0)*dt + k_ros*P_rain*max(0, T). */
+/** Potential snowmelt depth [m] over dtSec: degree-day + sensible rainwater + turbulent condensation RoS melt. */
 export function computePotentialMeltDepthM(
   cellTempC: number, rainDepthM: number, dtSec: number, params: SnowParams = DEFAULT_SNOW_PARAMS,
 ): number {
-  const dd = cellTempC > params.meltTempThresholdC ? params.ddfMPerSecC * (cellTempC - params.meltTempThresholdC) * dtSec : 0;
-  const ros = rainDepthM > 0 && cellTempC > 0 ? params.rosMeltCoeffPerC * rainDepthM * cellTempC : 0;
-  return dd + ros;
+  const dT = cellTempC - params.meltTempThresholdC;
+  if (dT <= 0) return 0;
+  const dd = params.ddfMPerSecC * dT * dtSec;
+  if (rainDepthM <= 0) return dd;
+  const rosSensible = params.rosMeltCoeffPerC * rainDepthM * dT;
+  const rainMmHr = dtSec > 0 ? (rainDepthM / dtSec) * 3_600_000 : 0;
+  const rainFactor = rainMmHr > 0 ? rainMmHr / (rainMmHr + DEFAULT_ROS_RAIN_HALF_SAT_MM_HR) : 0;
+  const rosTurb = rainFactor > 0 ? params.rosTurbulentDdfMPerSecC * rainFactor * dT * dtSec : 0;
+  return dd + rosSensible + rosTurb;
 }
 
 /** Fast dry-fast-forward guard: returns true if any snow-covered cell is above T_0. */

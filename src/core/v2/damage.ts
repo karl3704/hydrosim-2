@@ -5,7 +5,7 @@ import { type BuildingOccupancy } from './buildingRegistry';
 import {
   CELLAR_DAMAGE_BONUS, COLLAPSE_DEMOLITION_MULTIPLIER, COLLAPSE_MIN_DAMAGE_RATIO,
   DAMAGED_MIN_DAMAGE_RATIO, DAMAGED_MULTIPLIER, EU_JRC_BUILDING_CURVES,
-  MAX_UNCERTAINTY_HALF_WIDTH, WET_DAMAGE_THRESHOLD_M, ZERO_BAND,
+  FLOOD_HAZARD_THRESHOLD_M, MAX_UNCERTAINTY_HALF_WIDTH, ZERO_BAND,
   addUncertaintyBands, assertNonNegativeFinite, buildUncertaintyBand,
   computeDurationDamageModifier, computeVelocityDamageModifier, computeVelocityUncertaintyBoost,
   evaluateLanduseDamage, interpolateDamageCurve,
@@ -17,8 +17,8 @@ import {
   type BuildingListInput, type DamageHazardTracker, type LanduseDamageSummary, type OccupancyDamageSummary,
 } from './damageTracker';
 import {
-  evaluateDefenceBenefitCost, type DefenceBenefitCostSummary,
-  type DefenceBudgetLedger, type UncertaintyBandEur,
+  computeAnnuityFactor, evaluateDefenceBenefitCost,
+  type DefenceBenefitCostSummary, type DefenceBudgetLedger, type UncertaintyBandEur,
 } from './defences';
 
 export * from './damageCurves';
@@ -52,19 +52,24 @@ export interface DamageAssessmentOptions {
   readonly landuseMaxDamageOverridesEur?: Readonly<Partial<Record<VegTypeCode, number>>>;
 }
 
-export type EconomicViability = 'yes' | 'uncertain' | 'no';
+export type EconomicViability = 'yes' | 'uncertain' | 'no' | 'single_event';
+export type RoiReturnPeriodMode = 10 | 30 | 100 | 'single_event';
 
 export interface DefenceDamageRoiSummary {
   readonly baselineDamageEur: UncertaintyBandEur;
   readonly defendedDamageEur: UncertaintyBandEur;
   readonly avoidedDamageEur: UncertaintyBandEur;
+  /** Present-value benefit used for BCR (annualized PV when returnPeriodYears > 0, else single-event avoided damage). */
+  readonly evaluatedBenefitEur: UncertaintyBandEur;
+  readonly annualized: boolean;
+  readonly returnPeriodYears: number | null;
   readonly damageReductionFraction: UncertaintyBand;
   readonly benefitCost: DefenceBenefitCostSummary;
   readonly roi: UncertaintyBand;
   readonly economicallyViable: EconomicViability;
 }
 
-/** Evaluates EU-JRC building damage with velocity/duration modifiers, collapse jump & uncertainty band. */
+/** Evaluates EU-JRC building damage with velocity/duration modifiers, collapse jump & strict uncertainty bands. */
 export function evaluateBuildingDamage(input: BuildingDamageInput): BuildingDamageEstimate {
   const curve = EU_JRC_BUILDING_CURVES[input.occupancy];
   const stories = input.stories ?? 1;
@@ -103,18 +108,22 @@ export function evaluateBuildingDamage(input: BuildingDamageInput): BuildingDama
 
   const lowHalf = curve.baseUncertainty;
   const highHalf = Math.min(MAX_UNCERTAINTY_HALF_WIDTH, curve.baseUncertainty + computeVelocityUncertaintyBoost(maxSpeedMs));
-  const assetValueEur = input.footprintAreaM2 * maxDamagePerM2 * (1 + curve.storyValueWeight * (stories - 1)) * assetMultiplier;
+  const baseAssetValueEur = input.footprintAreaM2 * maxDamagePerM2 * (1 + curve.storyValueWeight * (stories - 1));
+  const damageEur = buildUncertaintyBand(rMedian * baseAssetValueEur * assetMultiplier, lowHalf, highHalf);
+  // Derive damageRatio consistently from damageEur / baseAssetValueEur so 0 < low < median < high holds at saturation (P1-6).
+  const damageRatio: UncertaintyBand =
+    baseAssetValueEur > 0
+      ? { low: damageEur.low / baseAssetValueEur, median: damageEur.median / baseAssetValueEur, high: damageEur.high / baseAssetValueEur }
+      : buildUncertaintyBand(rMedian * assetMultiplier, lowHalf, highHalf);
 
   return {
     id: input.id, occupancy: input.occupancy, structuralState, footprintAreaM2: input.footprintAreaM2,
     stories, maxDepthM: input.maxDepthM, maxSpeedMs, inundationDurationSec,
-    damageRatio: buildUncertaintyBand(rMedian, lowHalf, highHalf, 1),
-    damageEur: buildUncertaintyBand(rMedian * assetValueEur, lowHalf, highHalf),
-    collapseTriggered: structuralState === 'collapsed',
+    damageRatio, damageEur, collapseTriggered: structuralState === 'collapsed',
   };
 }
 
-/** Assesses catchment-wide building + landuse flood damage with mandatory [low, median, high] bands. */
+/** Assesses catchment-wide building + landuse flood damage with mandatory [low, median, high] bands & 10 cm hazard threshold. */
 export function assessFloodDamage(
   arena: SimStateArena,
   buildings?: BuildingListInput,
@@ -137,23 +146,26 @@ export function assessFloodDamage(
   let maxDepthM = 0; let maxSpeedMs = 0;
 
   for (const b of unwrapBuildings(buildings)) {
-      const haz = resolveBuildingPeakHazard(arena, b, tracker ?? null);
-      const durationSec = tracker ? (tracker.buildingInundationSec.get(b.id) ?? defaultDurationSec) : defaultDurationSec;
-      const cellarFrac = b.cellarCapacityM3 > 0 ? Math.min(1, b.cellarVolumeM3 / b.cellarCapacityM3) : 0;
-      const baseMax = options.buildingMaxDamageOverridesEur?.[b.occupancy] ?? EU_JRC_BUILDING_CURVES[b.occupancy].maxDamagePerM2Eur;
-      const est = evaluateBuildingDamage({
-        id: b.id, occupancy: b.occupancy, footprintAreaM2: b.footprintIndices.length * cellArea,
-        stories: b.stories, maxDepthM: haz.depthM, maxSpeedMs: haz.speedMs, inundationDurationSec: durationSec,
-        structuralState: b.structuralState, cellarFillFraction: cellarFrac,
-        maxDamagePerM2OverrideEur: baseMax * assetValueScale,
-      });
-      buildingEstimates.push(est);
-      buildingDamageEur = addUncertaintyBands(buildingDamageEur, est.damageEur);
-      const occ = byOccupancy[b.occupancy];
-      occ.totalCount += 1; occ.damageEur = addUncertaintyBands(occ.damageEur, est.damageEur);
-      if (est.damageEur.median > 0) { occ.affectedCount += 1; affectedBuildingCount += 1; }
-      if (est.structuralState === 'damaged') { occ.damagedCount += 1; damagedBuildingCount += 1; }
-      if (est.structuralState === 'collapsed') { occ.collapsedCount += 1; collapsedBuildingCount += 1; }
+    const haz = resolveBuildingPeakHazard(arena, b, tracker ?? null);
+    const durationSec = tracker ? (tracker.buildingInundationSec.get(b.id) ?? defaultDurationSec) : defaultDurationSec;
+    const cellarFrac = b.cellarCapacityM3 > 0 ? Math.min(1, b.cellarVolumeM3 / b.cellarCapacityM3) : 0;
+    const meetsHazard = haz.depthM >= FLOOD_HAZARD_THRESHOLD_M || cellarFrac > 0 || b.structuralState !== 'intact';
+    const effectiveDepthM = meetsHazard ? haz.depthM : 0;
+    const baseMax = options.buildingMaxDamageOverridesEur?.[b.occupancy] ?? EU_JRC_BUILDING_CURVES[b.occupancy].maxDamagePerM2Eur;
+    const est = evaluateBuildingDamage({
+      id: b.id, occupancy: b.occupancy, footprintAreaM2: b.footprintIndices.length * cellArea,
+      stories: b.stories, maxDepthM: effectiveDepthM, maxSpeedMs: meetsHazard ? haz.speedMs : 0,
+      inundationDurationSec: meetsHazard ? durationSec : 0,
+      structuralState: b.structuralState, cellarFillFraction: cellarFrac,
+      maxDamagePerM2OverrideEur: baseMax * assetValueScale,
+    });
+    buildingEstimates.push(est);
+    buildingDamageEur = addUncertaintyBands(buildingDamageEur, est.damageEur);
+    const occ = byOccupancy[b.occupancy];
+    occ.totalCount += 1; occ.damageEur = addUncertaintyBands(occ.damageEur, est.damageEur);
+    if (meetsHazard && est.damageEur.median > 0) { occ.affectedCount += 1; affectedBuildingCount += 1; }
+    if (est.structuralState === 'damaged') { occ.damagedCount += 1; damagedBuildingCount += 1; }
+    if (est.structuralState === 'collapsed') { occ.collapsedCount += 1; collapsedBuildingCount += 1; }
     if (haz.depthM > maxDepthM) maxDepthM = haz.depthM;
     if (haz.speedMs > maxSpeedMs) maxSpeedMs = haz.speedMs;
   }
@@ -163,7 +175,7 @@ export function assessFloodDamage(
   const { cellCount, buildingId, h, qx, qy } = arena;
   for (let i = 0; i < cellCount; i++) {
     const d = tracker ? (tracker.maxDepthM[i] ?? 0) : (h[i] ?? 0);
-    if (d <= WET_DAMAGE_THRESHOLD_M) continue;
+    if (d < FLOOD_HAZARD_THRESHOLD_M) continue;
     const speed = tracker
       ? (tracker.maxSpeedMs[i] ?? 0)
       : Math.hypot(desingularizeVelocity(d, qx[i] ?? 0), desingularizeVelocity(d, qy[i] ?? 0));
@@ -206,17 +218,37 @@ export function computeAvoidedDamageBand(
   return { low: Math.min(rawLow, rawMed, rawHigh), median: rawMed, high: Math.max(rawLow, rawMed, rawHigh) };
 }
 
-/** Links EU-JRC avoided flood damage bands directly to DefenceBudgetLedger via evaluateDefenceBenefitCost. */
+/**
+ * Links EU-JRC avoided flood damage bands to DefenceBudgetLedger via evaluateDefenceBenefitCost.
+ * Supports annualized EAD present-value benefits (`returnPeriodYears > 0`), explicit non-annualized
+ * single-event mode (`returnPeriodYears === null`), and incremental cost bases (`costBasisOverrideEur`).
+ */
 export function evaluateDefenceDamageRoi(params: {
   readonly ledger: DefenceBudgetLedger;
   readonly baselineDamage: FloodDamageAssessment | UncertaintyBandEur;
   readonly defendedDamage: FloodDamageAssessment | UncertaintyBandEur;
   readonly useNpvCost?: boolean;
+  readonly returnPeriodYears?: number | null;
+  readonly costBasisOverrideEur?: number;
 }): DefenceDamageRoiSummary {
   const baselineDamageEur = unwrapBand(params.baselineDamage);
   const defendedDamageEur = unwrapBand(params.defendedDamage);
   const avoidedDamageEur = computeAvoidedDamageBand(baselineDamageEur, defendedDamageEur);
-  const benefitCost = evaluateDefenceBenefitCost(params.ledger, avoidedDamageEur, params.useNpvCost ?? true);
+  const effectiveLedger: DefenceBudgetLedger =
+    params.costBasisOverrideEur !== undefined
+      ? { ...params.ledger, totalNpvCostEur: Math.max(0, params.costBasisOverrideEur), totalLifecycleCostEur: Math.max(0, params.costBasisOverrideEur) }
+      : params.ledger;
+
+  const isAnnualized = typeof params.returnPeriodYears === 'number' && Number.isFinite(params.returnPeriodYears) && params.returnPeriodYears > 0;
+  const benefitScale = isAnnualized
+    ? computeAnnuityFactor(params.ledger.horizonYears, params.ledger.discountRate) / params.returnPeriodYears!
+    : 1;
+  const evaluatedBenefitEur: UncertaintyBandEur = {
+    low: avoidedDamageEur.low * benefitScale,
+    median: avoidedDamageEur.median * benefitScale,
+    high: avoidedDamageEur.high * benefitScale,
+  };
+  const benefitCost = evaluateDefenceBenefitCost(effectiveLedger, evaluatedBenefitEur, params.useNpvCost ?? true);
 
   const ratioRoi = (net: number): number =>
     benefitCost.costBasisEur > 0 ? net / benefitCost.costBasisEur : net > 0 ? Infinity : net < 0 ? -Infinity : 0;
@@ -230,11 +262,14 @@ export function evaluateDefenceDamageRoi(params: {
   const rM = baselineDamageEur.median > 0 ? avoidedDamageEur.median / baselineDamageEur.median : 0;
   const rH = baselineDamageEur.high > 0 ? avoidedDamageEur.high / baselineDamageEur.high : 0;
   const damageReductionFraction: UncertaintyBand = { low: Math.min(rL, rM, rH), median: rM, high: Math.max(rL, rM, rH) };
-  const economicallyViable: EconomicViability = benefitCost.benefitCostRatio.low >= 1
-    ? 'yes' : benefitCost.benefitCostRatio.high < 1 ? 'no' : 'uncertain';
+  const economicallyViable: EconomicViability =
+    params.returnPeriodYears === null
+      ? 'single_event'
+      : benefitCost.benefitCostRatio.low >= 1 ? 'yes' : benefitCost.benefitCostRatio.high < 1 ? 'no' : 'uncertain';
 
   return {
-    baselineDamageEur, defendedDamageEur, avoidedDamageEur,
+    baselineDamageEur, defendedDamageEur, avoidedDamageEur, evaluatedBenefitEur,
+    annualized: isAnnualized, returnPeriodYears: isAnnualized ? params.returnPeriodYears! : null,
     damageReductionFraction, benefitCost, roi, economicallyViable,
   };
 }

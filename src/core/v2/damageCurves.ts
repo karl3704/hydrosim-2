@@ -129,6 +129,8 @@ export const DAMAGED_MIN_DAMAGE_RATIO = 0.35;
 export const DAMAGED_MULTIPLIER = 1.15;
 export const CELLAR_DAMAGE_BONUS = 0.08;
 export const WET_DAMAGE_THRESHOLD_M = 1e-4;
+/** Standard flood-hazard threshold (10 cm) for flooded area, affected buildings, and duration (P1-4). */
+export const FLOOD_HAZARD_THRESHOLD_M = 0.1;
 export const ZERO_BAND: UncertaintyBandEur = Object.freeze({ low: 0, median: 0, high: 0 });
 
 export function assertNonNegativeFinite(value: number, label: string): void {
@@ -224,7 +226,7 @@ export function evaluateLanduseDamage(input: LanduseDamageInput): LanduseCellDam
 
   return {
     vegType: curve.vegType, code: curve.code, areaM2: input.areaM2,
-    damageRatio: buildUncertaintyBand(rMedian, lowHalf, highHalf, 1),
+    damageRatio: buildUncertaintyBand(rMedian, lowHalf, highHalf),
     damageEur: buildUncertaintyBand(rMedian * input.areaM2 * maxDamagePerM2, lowHalf, highHalf),
   };
 }

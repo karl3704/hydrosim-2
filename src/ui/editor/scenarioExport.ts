@@ -7,7 +7,7 @@ import {
   type ScenarioFileV1,
   type ScenarioV2Data,
 } from '../../io/scenarioTypes';
-import { type EditableScenarioBuffer } from './scenarioSync';
+import { cloneDefenceRecord, type EditableScenarioBuffer } from './scenarioSync';
 
 function buildExportV2Data(buf: EditableScenarioBuffer, baseV2?: ScenarioV2Data): ScenarioV2Data | undefined {
   const leveeCells: Array<readonly [number, number]> = [];
@@ -27,37 +27,69 @@ function buildExportV2Data(buf: EditableScenarioBuffer, baseV2?: ScenarioV2Data)
       if (b.crestM > maxWallCrest) maxWallCrest = b.crestM;
     }
   }
-  const preserved = (baseV2?.defences ?? []).filter((d) => !d.id.startsWith('editor-'));
-  const nextDefences: DefenceRecordV1[] = [...preserved];
+
+  // Persist all 5 budgeted v2 defence kinds (including deployed/removed states) from buf.defences (P0-3).
+  const nextDefences: DefenceRecordV1[] = buf.defences.map(cloneDefenceRecord);
   if (leveeFaces.length > 0) {
     nextDefences.push({
-      id: 'editor-levees',
-      kind: 'levee',
-      crestM: Number.isFinite(maxLeveeCrest) ? maxLeveeCrest : 0,
-      cells: leveeCells,
-      faces: leveeFaces,
+      id: 'editor-levees', kind: 'levee',
+      crestM: Number.isFinite(maxLeveeCrest) ? maxLeveeCrest : 0, cells: leveeCells, faces: leveeFaces,
     });
   }
   if (wallFaces.length > 0) {
     nextDefences.push({
-      id: 'editor-floodwalls',
-      kind: 'floodwall',
-      crestM: Number.isFinite(maxWallCrest) ? maxWallCrest : 0,
-      cells: wallCells,
-      faces: wallFaces,
+      id: 'editor-floodwalls', kind: 'floodwall',
+      crestM: Number.isFinite(maxWallCrest) ? maxWallCrest : 0, cells: wallCells, faces: wallFaces,
     });
   }
+
   const hasBuildings = buf.buildings.length > 0;
   const hasSnow = buf.snowInitMm > 0;
+  const hasRefElev = baseV2?.snowRefElevationM !== undefined;
   if (!baseV2 && nextDefences.length === 0 && !hasBuildings && !hasSnow) return undefined;
   return {
     buildings: buf.buildings.map((b) => ({ ...b, footprintCells: b.footprintCells.map(([x, y]) => [x, y] as const) })),
     defences: nextDefences,
-    ...(hasSnow ? { snowInitMm: buf.snowInitMm } : baseV2?.snowInitMm !== undefined ? { snowInitMm: baseV2.snowInitMm } : {}),
+    ...(hasSnow ? { snowInitMm: buf.snowInitMm } : baseV2?.snowInitMm !== undefined ? { snowInitMm: buf.snowInitMm } : {}),
+    ...(hasRefElev ? { snowRefElevationM: baseV2.snowRefElevationM } : {}),
   };
 }
 
-/** Materializes a portable ScenarioFileV1 containing all live terrain, soil, veg, barrier, gauge, BC & storm edits. */
+/** Strips active retention-basin excavation offsets from live elevation so re-hydration never double-excavates. */
+function buildBaselineElevationForExport(buf: EditableScenarioBuffer): Float32Array {
+  const { nx, ny } = buf.grid;
+  const maxBasinDepth = new Map<number, number>();
+  for (const d of buf.defences) {
+    if (d.kind !== 'retention_basin' || !d.cells || !d.excavationDepthM) continue;
+    for (const [cx, cy] of d.cells) {
+      if (cx < 0 || cx >= nx || cy < 0 || cy >= ny) continue;
+      const idx = cy * nx + cx;
+      if (d.excavationDepthM > (maxBasinDepth.get(idx) ?? 0)) maxBasinDepth.set(idx, d.excavationDepthM);
+    }
+  }
+  if (maxBasinDepth.size === 0) return buf.elevation;
+  const out = new Float32Array(buf.elevation);
+  for (const [idx, depth] of maxBasinDepth) out[idx] = Math.fround(out[idx]! + depth);
+  return out;
+}
+
+/** Restores pre-afforestation vegetation before raster encoding so re-hydration applies afforestation cleanly. */
+function buildBaselineVegForExport(buf: EditableScenarioBuffer): {
+  landuse: Uint8Array; vegType: Uint8Array; vegAge: Float32Array;
+} {
+  if (buf.preAfforestationVeg.size === 0) {
+    return { landuse: buf.landuse, vegType: buf.vegType, vegAge: buf.vegAge };
+  }
+  const landuse = new Uint8Array(buf.landuse);
+  const vegType = new Uint8Array(buf.vegType);
+  const vegAge = new Float32Array(buf.vegAge);
+  for (const [idx, prev] of buf.preAfforestationVeg) {
+    landuse[idx] = prev.landuse; vegType[idx] = prev.vegType; vegAge[idx] = prev.vegAge;
+  }
+  return { landuse, vegType, vegAge };
+}
+
+/** Materializes a portable ScenarioFileV1 containing all live terrain, soil, veg, defence, building, gauge, BC & storm edits. */
 export function materializeScenarioFromBuffer(
   buf: EditableScenarioBuffer,
   baseScenario: ScenarioFileV1,
@@ -71,14 +103,17 @@ export function materializeScenarioFromBuffer(
   }
 
   const { barriersX: _prevX, barriersY: _prevY, ...restRasters } = baseScenario.rasters;
+  const exportVeg = buf.landuseDirty ? buildBaselineVegForExport(buf) : null;
   const cleanRasters: ScenarioFileV1['rasters'] = {
     ...restRasters,
-    elevationB64: buf.terrainDirty ? encodeFloat32Base64(buf.elevation) : baseScenario.rasters.elevationB64,
-    ...(buf.landuseDirty
+    elevationB64: buf.terrainDirty
+      ? encodeFloat32Base64(buildBaselineElevationForExport(buf))
+      : baseScenario.rasters.elevationB64,
+    ...(exportVeg
       ? {
-          landuseRle: encodeUint8Rle(buf.landuse),
-          vegTypeRle: encodeUint8Rle(buf.vegType),
-          vegAgeRle: encodeFloat32Rle(buf.vegAge),
+          landuseRle: encodeUint8Rle(exportVeg.landuse),
+          vegTypeRle: encodeUint8Rle(exportVeg.vegType),
+          vegAgeRle: encodeFloat32Rle(exportVeg.vegAge),
         }
       : {}),
     ...(buf.soilDirty && buf.soilProfiles.length > 0

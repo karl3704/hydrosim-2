@@ -62,9 +62,9 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
                 return (
                   <tr key={spec.id}>
                     <td>{formatGaugeLabel(locale, spec)}</td>
-                    <td>{formatDischarge(reading?.dischargeM3s ?? 0)}</td>
-                    <td>{formatDischarge(peak?.peakDischargeM3s ?? 0)}</td>
-                    <td>{formatDepthM(reading?.maxDepthM ?? 0)}</td>
+                    <td>{formatDischarge(reading?.dischargeM3s ?? 0, locale)}</td>
+                    <td>{formatDischarge(peak?.peakDischargeM3s ?? 0, locale)}</td>
+                    <td>{formatDepthM(reading?.maxDepthM ?? 0, locale)}</td>
                   </tr>
                 );
               })}
@@ -83,23 +83,23 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
         <div className="hs-kv-grid">
           <div className="hs-kv-row">
             <span>{t('hud.mass.storage')}</span>
-            <span>{mass ? formatVolumeM3(mass.currentStorageM3) : '—'}</span>
+            <span>{mass ? formatVolumeM3(mass.currentStorageM3, locale) : '—'}</span>
           </div>
           <div className="hs-kv-row">
             <span>{t('hud.mass.rain')}</span>
-            <span>{mass ? formatVolumeM3(mass.cumRainM3) : '—'}</span>
+            <span>{mass ? formatVolumeM3(mass.cumRainM3, locale) : '—'}</span>
           </div>
           <div className="hs-kv-row">
             <span>{t('hud.mass.inflow')}</span>
-            <span>{mass ? formatVolumeM3(mass.cumInflowM3) : '—'}</span>
+            <span>{mass ? formatVolumeM3(mass.cumInflowM3, locale) : '—'}</span>
           </div>
           <div className="hs-kv-row">
             <span>{t('hud.mass.outflow')}</span>
-            <span>{mass ? formatVolumeM3(mass.cumOutflowM3) : '—'}</span>
+            <span>{mass ? formatVolumeM3(mass.cumOutflowM3, locale) : '—'}</span>
           </div>
           <div className="hs-kv-row">
             <span>{t('hud.mass.et')}</span>
-            <span>{mass ? formatVolumeM3(mass.cumEtM3) : '—'}</span>
+            <span>{mass ? formatVolumeM3(mass.cumEtM3, locale) : '—'}</span>
           </div>
           <div className="hs-kv-row">
             <span>{t('hud.mass.relativeError')}</span>
@@ -115,7 +115,7 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
         <div className="hs-kv-grid">
           <div className="hs-kv-row">
             <span>{t('hud.dtSwe')}</span>
-            <span>{formatDtSec(telemetry?.dtSweSec ?? 0)}</span>
+            <span>{formatDtSec(telemetry?.dtSweSec ?? 0, locale)}</span>
           </div>
           <div className="hs-kv-row">
             <span>{t('hud.stepTime')}</span>
@@ -143,21 +143,24 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
           <div className="hs-v2-kv-stack">
             <div className="hs-kv-row">
               <span>{t('hud.v2.damageRange')}</span>
-              <strong>{formatEurBand(v2.damage.totalDamageEur)}</strong>
+              <strong>{formatEurBand(v2.damage.totalDamageEur, locale)}</strong>
             </div>
             {v2.buildings.length > 0 ? (
               <div className="hs-kv-row">
                 <span>{t('hud.v2.buildings')}</span>
                 <span>
-                  {v2.buildings.length - v2.damage.damagedBuildingCount - v2.damage.collapsedBuildingCount}/
-                  {v2.damage.damagedBuildingCount}/{v2.damage.collapsedBuildingCount}
+                  {t('v2.buildings.tally', {
+                    intact: v2.buildings.length - v2.damage.damagedBuildingCount - v2.damage.collapsedBuildingCount,
+                    damaged: v2.damage.damagedBuildingCount,
+                    collapsed: v2.damage.collapsedBuildingCount,
+                  })}
                 </span>
               </div>
             ) : null}
             {v2.maxSnowSweMm > 0 ? (
               <div className="hs-kv-row">
                 <span>{t('hud.v2.snowPeak')}</span>
-                <span>{formatSnowMm(v2.maxSnowSweMm)}</span>
+                <span>{formatSnowMm(v2.maxSnowSweMm, locale)}</span>
               </div>
             ) : null}
           </div>

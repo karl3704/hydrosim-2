@@ -15,6 +15,7 @@ export interface BarrierDefenceSpec {
   readonly faces: readonly DefenceFaceInput[];
   readonly heightAboveBedM?: number;
   readonly deployed?: boolean;
+  readonly deploymentCount?: number;
   readonly capexOverrideEur?: number;
   readonly annualOpexOverrideEur?: number;
 }
@@ -177,8 +178,16 @@ export function computeDefenceCostBreakdown(params: {
   const deploymentCostEur = params.kind === 'mobile_barrier'
     ? params.lengthM * model.deploymentCostPerMEur * Math.max(0, params.deploymentCount)
     : 0;
-  const lifecycleCostEur = capexEur + annualOpexEur * params.horizonYears + deploymentCostEur;
-  const npvCostEur = capexEur + annualOpexEur * computeAnnuityFactor(params.horizonYears, params.discountRate) + deploymentCostEur;
+  let replacementNpvEur = 0;
+  let replacementNominalEur = 0;
+  if (model.designLifeYears > 0 && params.horizonYears > model.designLifeYears) {
+    for (let yr = model.designLifeYears; yr < params.horizonYears; yr += model.designLifeYears) {
+      replacementNominalEur += capexEur;
+      replacementNpvEur += capexEur / Math.pow(1 + Math.max(0, params.discountRate), yr);
+    }
+  }
+  const lifecycleCostEur = capexEur + replacementNominalEur + annualOpexEur * params.horizonYears + deploymentCostEur;
+  const npvCostEur = capexEur + replacementNpvEur + annualOpexEur * computeAnnuityFactor(params.horizonYears, params.discountRate) + deploymentCostEur;
 
   return {
     capexEur, annualOpexEur, deploymentCostEur, lifecycleCostEur, npvCostEur,

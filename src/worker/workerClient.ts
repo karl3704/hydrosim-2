@@ -1,8 +1,10 @@
 import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type Season } from '../core/state/vegetationSpecs';
+import { type RoiReturnPeriodMode } from '../core/v2/damage';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
 import { collectReusableTransferables, stripOneShotTerrainBuffers } from './framePacker';
 import {
+  type DamageBaselineRecord,
   type EditorBrushCommand,
   type RenderFrameTransfer,
   type WorkerCommand,
@@ -88,6 +90,10 @@ export class SimWorkerClient {
 
   setSnowInit(snowInitMm: number): void {
     this.send({ type: 'SET_SNOW_INIT', snowInitMm });
+  }
+
+  setRoiConfig(baseline: DamageBaselineRecord | null, returnPeriodMode: RoiReturnPeriodMode): void {
+    this.send({ type: 'SET_ROI_CONFIG', baseline, returnPeriodMode });
   }
 
   applyBrush(brush: EditorBrushCommand): void {

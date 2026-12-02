@@ -60,7 +60,8 @@ export interface SimStateArena {
 | `vegetation/*` | `vegType, lai, layerDz, layerPorosity` | `canopyStorage, layerTheta, manningN` |
 | `hydro/boundaries` | `z, h, qx, qy` | `h, qx, qy, MassBalanceLedger` |
 | `hydro/gauges` | `scratchFluxH` *(face fluxes)* | `GaugeReading[]` |
-| `v2/buildings` | `h, qx, qy, buildingId` | `h, barrierX/Y, BuildingRecord[]` |
+| `v2/buildings` | `z, h, qx, qy, buildingId` | `z (collapse pit via faceComposer), h, barrierX/Y (via faceComposer), BuildingState[]` |
+| `v2/defences` | `z, landuseId, vegType, canopyStorage` | `z, barrierX/Y (via faceComposer), landuseId, vegType, vegAge, lai, manningN, h` |
 
 ---
 
@@ -128,6 +129,9 @@ export type WorkerCommand =
   | { type: 'SET_SEASON'; season: Season }
   | { type: 'APPLY_BRUSH'; brush: EditorBrushCommand }
   | { type: 'SET_HYETOGRAPH'; hyetograph: StormHyetograph }
+  | { type: 'SET_BUDGET_CAP'; budgetCapEur: number | null }
+  | { type: 'SET_SNOW_INIT'; snowInitMm: number }
+  | { type: 'SET_ROI_CONFIG'; baseline: DamageBaselineRecord | null; returnPeriodMode: RoiReturnPeriodMode }
   | { type: 'RETURN_FRAME_BUFFER'; buffers: RenderFrameTransfer }; // Ping-pong return!
 
 export interface RenderFrameTransfer {
@@ -143,6 +147,8 @@ export interface RenderFrameTransfer {
   readonly velX: Float32Array;               // Transferred [cellCount]
   readonly velY: Float32Array;               // Transferred [cellCount]
   readonly surfaceMoisture: Float32Array;    // θ_0 / φ_0 [0..1], Transferred [cellCount]
+  readonly snowSwe: Float32Array;            // Transferred [cellCount] (copy skipped when snow-free)
+  readonly hasSnow?: boolean;                // Tracks whether snowSwe contains non-zero values
   readonly edgeCurtainRgba: Uint8Array;      // 4-border geology & saturation texture [cols * rows * 4]
   readonly elevation?: Float32Array;         // One-shot: included ONLY when terrainRevision changed
   readonly landuse?: Uint8Array;             // One-shot: included ONLY when terrainRevision changed
@@ -171,7 +177,9 @@ Used uniformly for **1-click Presets**, **Teacher Save/Load JSON**, and **v3 Ope
 - `soilTemplates: SoilLayerTemplate[]` + compact base64/RLE-encoded raster overrides (elevation, landuse, soil overrides, barriers)
 - `boundaries: BoundarySpec[]`, `gauges: GaugeStationSpec[]`, `hyetograph: StormHyetograph`
 - `waterTableInit: { enabled: boolean; depthBelowSurfaceM: number }`
-- `v2Data?: { buildings: BuildingRecord[]; defences: DefenceRecord[]; snowInitMm?: number }` *(where `DefenceRecord.faces?: { axis: 'x' | 'y'; x: number; y: number; crestM: number }[]` preserves exact per-face axis and crest heights)*
+- `v2Data?: { buildings: BuildingRecordV1[]; defences: DefenceRecordV1[]; snowInitMm?: number; snowRefElevationM?: number }`
+  - `DefenceRecordV1` supports all 5 v2 defence kinds (`'floodwall' | 'levee' | 'mobile_barrier' | 'retention_basin' | 'afforestation'`, plus legacy `'pump'`): optional per-face `faces?: { axis: 'x' | 'y'; x: number; y: number; crestM?: number }[]`, `heightAboveBedM`, `deployed`, `deploymentCount`, `cells`, `excavationDepthM`, `weirFaces`, `vegType`, `vegAgeYears`, and `capexOverrideEur` / `annualOpexOverrideEur`. On export, baseline pre-excavation elevation and pre-afforestation vegetation are written so re-hydration via `applyDefence` never double-excavates or loses measure state.
+  - `V2TelemetrySnapshot` carries Worker-computed `buildings`, `defences`, `defenceLedger`, throttled `damage` (4 Hz during playback, immediate on edits/steps), `roiComparison` (time-/scenario-matched annualized or single-event ROI), and snowpack stats.
 - `provenance?: { source: 'procedural' | 'open-data' | 'local-lidar'; crs?: string; manualEditsApplied: boolean }`
 
 ---

@@ -5,7 +5,7 @@ import { NO_BARRIER, type GridConfig } from '../../core/state/arena';
 import { type SoilLayerTemplate } from '../../core/state/soilProfiles';
 import { type Season } from '../../core/state/vegetationSpecs';
 import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from '../../io/rasterEncoding';
-import { type BuildingRecordV1, type ScenarioFileV1 } from '../../io/scenarioTypes';
+import { type BuildingRecordV1, type DefenceRecordV1, type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { type InstancedOverlayConfig } from '../../renderer/instancedLayers';
 import {
   type BarrierSegmentSpec,
@@ -15,6 +15,15 @@ import {
 import { type BuildingVisualSpec, type RetentionBasinVisualSpec } from '../../renderer/v2Placements';
 import { iterateBrushDiskCells } from '../../worker/brushApplier';
 import { type EditorBrushCommand, type RenderFrameTransfer, type V2TelemetrySnapshot } from '../../worker/protocol';
+import { cloneDefenceRecord, defenceSpecToRecord, isLegacyEditorBarrierId } from './defenceRecordHelpers';
+
+export { cloneDefenceRecord, defenceSpecToRecord, isLegacyEditorBarrierId };
+
+export interface PreDefenceVegCell {
+  readonly landuse: number;
+  readonly vegType: number;
+  readonly vegAge: number;
+}
 
 export interface EditableScenarioBuffer {
   readonly grid: GridConfig;
@@ -29,6 +38,8 @@ export interface EditableScenarioBuffer {
   readonly boundaries: BoundarySpec[];
   readonly gauges: GaugeStationSpec[];
   readonly buildings: BuildingRecordV1[];
+  readonly defences: DefenceRecordV1[];
+  readonly preAfforestationVeg: Map<number, PreDefenceVegCell>;
   snowInitMm: number;
   hyetograph: StormHyetograph;
   manualEditsApplied: boolean;
@@ -50,9 +61,7 @@ function inferDefaultBarrierKind(scenario: ScenarioFileV1): BarrierVisualKind {
 }
 
 function soilColumnSignature(layers: readonly SoilLayerTemplate[]): string {
-  return layers
-    .map((l) => `${l.materialId}:${l.thicknessM}:${l.initialSaturation ?? ''}:${l.porosity ?? ''}:${l.ks ?? ''}`)
-    .join('|');
+  return layers.map((l) => `${l.materialId}:${l.thicknessM}:${l.initialSaturation ?? ''}:${l.porosity ?? ''}:${l.ks ?? ''}`).join('|');
 }
 
 /** Decodes a ScenarioFileV1 into an editable main-thread mirror for InstancedLayers & JSON export. */
@@ -74,21 +83,23 @@ export function createEditableScenarioBuffer(scenario: ScenarioFileV1): Editable
     if (def.kind !== 'levee' && def.kind !== 'floodwall' && def.kind !== 'mobile_barrier') continue;
     if (def.faces && def.faces.length > 0) {
       for (const f of def.faces) defenceKindByFace.set(barrierKey(f.axis, f.x, f.y), def.kind);
-    } else {
+    } else if (def.cells) {
       for (const [dx, dy] of def.cells) defenceKindByCoord.set(`${dx}:${dy}`, def.kind);
     }
   }
   const barriers = new Map<string, BarrierSegmentSpec>();
   for (const b of rasters.barriersX ?? []) {
     const key = barrierKey('x', b.x, b.y);
-    const kind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
-    barriers.set(key, { axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind });
+    barriers.set(key, { axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind: defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind });
   }
   for (const b of rasters.barriersY ?? []) {
     const key = barrierKey('y', b.x, b.y);
-    const kind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
-    barriers.set(key, { axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind });
+    barriers.set(key, { axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind: defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind });
   }
+
+  const defences = (scenario.v2Data?.defences ?? [])
+    .filter((d) => !isLegacyEditorBarrierId(d.id))
+    .map(cloneDefenceRecord);
 
   return {
     grid: { ...scenario.grid }, elevation, landuse, vegType, vegAge,
@@ -98,6 +109,7 @@ export function createEditableScenarioBuffer(scenario: ScenarioFileV1): Editable
     boundaries: scenario.boundaries.map((b) => ({ ...b, ...(b.series ? { series: b.series.map((pt) => ({ ...pt })) } : {}) })),
     gauges: scenario.gauges.map((g) => ({ ...g, cellsA: [g.cellsA[0], g.cellsA[1]] as const, cellsB: [g.cellsB[0], g.cellsB[1]] as const })),
     buildings: (scenario.v2Data?.buildings ?? []).map((b) => ({ ...b, footprintCells: b.footprintCells.map(([x, y]) => [x, y] as const) })),
+    defences, preAfforestationVeg: new Map(),
     snowInitMm: scenario.v2Data?.snowInitMm ?? 0,
     hyetograph: { segments: scenario.hyetograph.segments.map((s) => ({ ...s })) },
     manualEditsApplied: scenario.provenance?.manualEditsApplied ?? false,
@@ -125,125 +137,126 @@ function findOrRegisterSoilProfileIndex(buf: EditableScenarioBuffer, layers: rea
 
 /** Mirrors an EditorBrushCommand into the main-thread buffer for immediate 3D overlay sync & JSON export. */
 export function applyBrushToScenarioBuffer(
-  buf: EditableScenarioBuffer,
-  brush: EditorBrushCommand,
-  barrierKind: BarrierVisualKind = 'floodwall',
+  buf: EditableScenarioBuffer, brush: EditorBrushCommand, barrierKind: BarrierVisualKind = 'floodwall',
 ): BufferBrushSyncFlags {
   const { nx, ny } = buf.grid;
   buf.manualEditsApplied = true;
-
   switch (brush.kind) {
-    case 'raise_lower':
-    case 'smooth':
-    case 'carve_river':
+    case 'raise_lower': case 'smooth': case 'carve_river':
       buf.terrainDirty = true;
       return { overlayDirty: false, scenarioMetaDirty: false };
-
     case 'paint_soil': {
       const pIdx = findOrRegisterSoilProfileIndex(buf, brush.layers);
-      iterateBrushDiskCells(nx, ny, brush.centerX, brush.centerY, brush.radiusCells, (_x, _y, idx) => {
-        buf.soilProfileIndex[idx] = pIdx;
-      });
+      iterateBrushDiskCells(nx, ny, brush.centerX, brush.centerY, brush.radiusCells, (_x, _y, idx) => { buf.soilProfileIndex[idx] = pIdx; });
       buf.soilDirty = true;
       return { overlayDirty: false, scenarioMetaDirty: false };
     }
-
     case 'paint_landuse': {
       const lu = brush.landuseId & 0xff;
       const age = Math.max(0, brush.vegAgeYears);
       iterateBrushDiskCells(nx, ny, brush.centerX, brush.centerY, brush.radiusCells, (_x, _y, idx) => {
         buf.landuse[idx] = lu; buf.vegType[idx] = brush.vegType; buf.vegAge[idx] = age;
+        if (buf.preAfforestationVeg.has(idx)) buf.preAfforestationVeg.set(idx, { landuse: lu, vegType: brush.vegType, vegAge: age });
       });
       buf.landuseDirty = true;
       return { overlayDirty: true, scenarioMetaDirty: false };
     }
-
-    case 'place_source':
-      buf.boundaries.push(brush.boundary);
-      return { overlayDirty: false, scenarioMetaDirty: true };
-
-    case 'place_gauge':
-      buf.gauges.push(brush.gauge);
-      return { overlayDirty: true, scenarioMetaDirty: true };
-
+    case 'place_source': buf.boundaries.push(brush.boundary); return { overlayDirty: false, scenarioMetaDirty: true };
+    case 'place_gauge': buf.gauges.push(brush.gauge); return { overlayDirty: true, scenarioMetaDirty: true };
     case 'draw_barrier': {
       const key = barrierKey(brush.axis, brush.x, brush.y);
       if (brush.crestM <= NO_BARRIER) buf.barriers.delete(key);
       else buf.barriers.set(key, { axis: brush.axis, x: brush.x, y: brush.y, crestM: Math.fround(brush.crestM), kind: barrierKind });
       return { overlayDirty: true, scenarioMetaDirty: true };
     }
-
     case 'place_building': {
       const next: BuildingRecordV1 = {
-        id: brush.buildingId,
-        footprintCells: brush.cells.map(([x, y]) => [x, y] as const),
-        floorElevationM: brush.floorElevationM ?? 0,
-        stories: brush.stories ?? 2,
-        occupancy: brush.occupancy ?? 'residential',
+        id: brush.buildingId, footprintCells: brush.cells.map(([x, y]) => [x, y] as const),
+        floorElevationM: brush.floorElevationM ?? 0, stories: brush.stories ?? 2, occupancy: brush.occupancy ?? 'residential',
       };
       const idx = buf.buildings.findIndex((b) => b.id === brush.buildingId);
-      if (idx >= 0) buf.buildings[idx] = next;
-      else buf.buildings.push(next);
+      if (idx >= 0) buf.buildings[idx] = next; else buf.buildings.push(next);
       return { overlayDirty: true, scenarioMetaDirty: true };
     }
-
     case 'remove_building': {
       const idx = buf.buildings.findIndex((b) => b.id === brush.buildingId);
       if (idx >= 0) buf.buildings.splice(idx, 1);
       return { overlayDirty: true, scenarioMetaDirty: true };
     }
-
-    case 'apply_defence':
-      if (brush.defence.kind === 'retention_basin') buf.terrainDirty = true;
+    case 'apply_defence': {
+      const rec = defenceSpecToRecord(brush.defence);
+      const idx = buf.defences.findIndex((d) => d.id === rec.id);
+      if (idx >= 0) buf.defences[idx] = rec; else buf.defences.push(rec);
       if (brush.defence.kind === 'afforestation') {
-        const age = Math.max(0, brush.defence.vegAgeYears ?? 25);
+        const age = Math.max(0, brush.defence.vegAgeYears ?? 15);
         const vt = brush.defence.vegType ?? 5;
         for (const [cx, cy] of brush.defence.cells) {
           if (cx >= 0 && cx < nx && cy >= 0 && cy < ny) {
-            const i = cy * nx + cx; buf.landuse[i] = vt; buf.vegType[i] = vt; buf.vegAge[i] = age;
+            const i = cy * nx + cx;
+            if (!buf.preAfforestationVeg.has(i)) {
+              buf.preAfforestationVeg.set(i, { landuse: buf.landuse[i]!, vegType: buf.vegType[i]!, vegAge: buf.vegAge[i]! });
+            }
+            buf.landuse[i] = vt; buf.vegType[i] = vt; buf.vegAge[i] = age;
           }
         }
-        buf.landuseDirty = true;
       }
       return { overlayDirty: true, scenarioMetaDirty: true };
-
-    case 'remove_defence':
-    case 'toggle_mobile_barrier':
-      buf.terrainDirty = true;
+    }
+    case 'remove_defence': {
+      const idx = buf.defences.findIndex((d) => d.id === brush.defenceId);
+      if (idx >= 0) {
+        const removed = buf.defences.splice(idx, 1)[0]!;
+        if (removed.kind === 'afforestation') {
+          for (const [cellIdx, prev] of buf.preAfforestationVeg) {
+            buf.landuse[cellIdx] = prev.landuse; buf.vegType[cellIdx] = prev.vegType; buf.vegAge[cellIdx] = prev.vegAge;
+          }
+          for (const d of buf.defences) {
+            if (d.kind !== 'afforestation' || !d.cells) continue;
+            const vt = d.vegType ?? 5; const age = d.vegAgeYears ?? 15;
+            for (const [cx, cy] of d.cells) {
+              const i = cy * nx + cx; buf.landuse[i] = vt; buf.vegType[i] = vt; buf.vegAge[i] = age;
+            }
+          }
+        }
+      }
       return { overlayDirty: true, scenarioMetaDirty: true };
+    }
+    case 'toggle_mobile_barrier': {
+      const idx = buf.defences.findIndex((d) => d.id === brush.defenceId);
+      if (idx >= 0) {
+        const cur = buf.defences[idx]!;
+        const prevDep = cur.deployed ?? true;
+        const prevCount = cur.deploymentCount ?? (prevDep ? 1 : 0);
+        buf.defences[idx] = { ...cur, deployed: brush.deployed, deploymentCount: !prevDep && brush.deployed ? prevCount + 1 : prevCount };
+      }
+      return { overlayDirty: true, scenarioMetaDirty: true };
+    }
   }
 }
 
 /** Produces an InstancedOverlayConfig synchronized with live manual edits & Worker v2 state. */
 export function buildInstancedOverlayFromBuffer(
-  buf: EditableScenarioBuffer,
-  season: Season,
-  v2?: V2TelemetrySnapshot | null,
+  buf: EditableScenarioBuffer, season: Season, v2?: V2TelemetrySnapshot | null,
 ): InstancedOverlayConfig {
   const gauges: GaugeMarkerSpec[] = buf.gauges.map((g) => ({ id: g.id, labelKey: g.labelKey, cellsA: g.cellsA, cellsB: g.cellsB }));
   const mergedBarriers = new Map<string, BarrierSegmentSpec>(buf.barriers);
   const retentionBasins: RetentionBasinVisualSpec[] = [];
+  const defList = v2 ? v2.defences : buf.defences;
 
-  for (const def of v2?.defences ?? []) {
+  for (const def of defList) {
     if (def.kind === 'floodwall' || def.kind === 'levee' || def.kind === 'mobile_barrier') {
-      const kind: BarrierVisualKind =
-        def.kind === 'mobile_barrier' ? (def.deployed ? 'mobile_barrier' : 'mobile_barrier_retracted') : def.kind;
-      for (const f of def.faces) {
+      const deployed = def.deployed ?? true;
+      const kind: BarrierVisualKind = def.kind === 'mobile_barrier' ? (deployed ? 'mobile_barrier' : 'mobile_barrier_retracted') : def.kind;
+      for (const f of def.faces ?? []) {
         mergedBarriers.set(barrierKey(f.axis, f.x, f.y), { axis: f.axis, x: f.x, y: f.y, crestM: f.crestM ?? 0, kind });
       }
-    } else if (def.kind === 'retention_basin' && def.cells.length > 0) {
-      retentionBasins.push({ id: def.id, cells: def.cells, excavationDepthM: def.excavationDepthM });
+    } else if (def.kind === 'retention_basin' && def.cells && def.cells.length > 0) {
+      retentionBasins.push({ id: def.id, cells: def.cells, excavationDepthM: def.excavationDepthM ?? 1 });
     }
   }
 
   const buildings: BuildingVisualSpec[] = v2
-    ? v2.buildings.map((b) => ({
-        id: b.id, footprintCells: b.footprintCells, floorElevationM: b.floorElevationM,
-        stories: b.stories, occupancy: b.occupancy, structuralState: b.structuralState,
-      }))
-    : buf.buildings.map((b) => ({
-        id: b.id, footprintCells: b.footprintCells, floorElevationM: b.floorElevationM,
-        stories: b.stories, occupancy: b.occupancy, structuralState: 'intact',
-      }));
+    ? v2.buildings.map((b) => ({ id: b.id, footprintCells: b.footprintCells, floorElevationM: b.floorElevationM, stories: b.stories, occupancy: b.occupancy, structuralState: b.structuralState }))
+    : buf.buildings.map((b) => ({ id: b.id, footprintCells: b.footprintCells, floorElevationM: b.floorElevationM, stories: b.stories, occupancy: b.occupancy, structuralState: 'intact' }));
   return { season, vegType: buf.vegType, vegAge: buf.vegAge, barriers: Array.from(mergedBarriers.values()), gauges, buildings, retentionBasins };
 }

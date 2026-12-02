@@ -24,18 +24,38 @@ export function nextDefenceId(prefix: string, existingIds?: readonly string[]): 
   return `${prefix}-${n}`;
 }
 
-/** Builds a v2 `place_building` brush command centered on the clicked cell. */
-export function buildPlaceBuildingCommand(
+export interface BuildingFootprintLike {
+  readonly id: number;
+  readonly footprintCells: readonly (readonly [number, number])[];
+}
+
+export interface PlaceBuildingBuildResult {
+  readonly command: EditorBrushCommand | null;
+  readonly conflictBuildingId: number | null;
+}
+
+/** Builds a v2 `place_building` command after checking cell occupancy against existing buildings (P0-2). */
+export function buildPlaceBuildingOutcome(
   grid: GridConfig,
   config: EditorBrushConfig,
   cell: readonly [number, number],
   elevation?: Float32Array | null,
+  existingBuildings?: readonly BuildingFootprintLike[],
   existingBuildingIds?: readonly number[],
-): EditorBrushCommand {
+): PlaceBuildingBuildResult {
   const size = clampInt(config.buildingFootprintSize, 1, 3);
   const half = Math.floor((size - 1) / 2);
   const startX = clampInt(cell[0] - half, 0, Math.max(0, grid.nx - size));
   const startY = clampInt(cell[1] - half, 0, Math.max(0, grid.ny - size));
+
+  const occupied = new Map<number, number>();
+  for (const b of existingBuildings ?? []) {
+    for (const [bx, by] of b.footprintCells) {
+      if (bx >= 0 && bx < grid.nx && by >= 0 && by < grid.ny) {
+        occupied.set(cellIndex(grid.nx, bx, by), b.id);
+      }
+    }
+  }
 
   const cells: Array<readonly [number, number]> = [];
   let zSum = 0;
@@ -44,20 +64,41 @@ export function buildPlaceBuildingCommand(
     for (let dx = 0; dx < size; dx++) {
       const gx = startX + dx;
       const gy = startY + dy;
+      const flat = cellIndex(grid.nx, gx, gy);
+      const conflictId = occupied.get(flat);
+      if (conflictId !== undefined) {
+        return { command: null, conflictBuildingId: conflictId };
+      }
       cells.push([gx, gy] as const);
-      if (hasElev) zSum += elevation[cellIndex(grid.nx, gx, gy)] ?? 0;
+      if (hasElev) zSum += elevation[flat] ?? 0;
     }
   }
   const floorElevationM = hasElev && cells.length > 0 ? Math.round((zSum / cells.length) * 100) / 100 : undefined;
+  const ids = existingBuildingIds ?? existingBuildings?.map((b) => b.id);
 
   return {
-    kind: 'place_building',
-    buildingId: nextBuildingId(existingBuildingIds),
-    cells,
-    occupancy: config.buildingOccupancy,
-    stories: clampInt(config.buildingStories, 1, 10),
-    ...(floorElevationM !== undefined ? { floorElevationM } : {}),
+    command: {
+      kind: 'place_building',
+      buildingId: nextBuildingId(ids),
+      cells,
+      occupancy: config.buildingOccupancy,
+      stories: clampInt(config.buildingStories, 1, 10),
+      ...(floorElevationM !== undefined ? { floorElevationM } : {}),
+    },
+    conflictBuildingId: null,
   };
+}
+
+/** Builds a v2 `place_building` brush command centered on the clicked cell. */
+export function buildPlaceBuildingCommand(
+  grid: GridConfig,
+  config: EditorBrushConfig,
+  cell: readonly [number, number],
+  elevation?: Float32Array | null,
+  existingBuildingIds?: readonly number[],
+): EditorBrushCommand {
+  const res = buildPlaceBuildingOutcome(grid, config, cell, elevation, undefined, existingBuildingIds);
+  return res.command!;
 }
 
 /** Rasterizes a continuous chain of barrier faces between two clicked map cells. */

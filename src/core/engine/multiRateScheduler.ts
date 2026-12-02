@@ -17,7 +17,7 @@ import { stepInfiltration, type InfiltrationParams, type SubsurfaceCarryState } 
 import { stepLateralFlow, type LateralFlowParams, type LateralFlowWorkspace } from '../subsurface/lateralFlow';
 import { stepPercolation, type PercolationParams } from '../subsurface/percolation';
 import { getTotalCellarVolumeM3, type BuildingSpec, type BuildingSystem } from '../v2/buildings';
-import { hasActiveSnowMelt, stepSnow, type SnowCarryState, type SnowParams } from '../v2/snow';
+import { hasActiveSnowMelt, resolveSnowParams, stepSnow, type SnowCarryState, type SnowParams } from '../v2/snow';
 import { stepEvapotranspiration, type EvapotranspirationParams } from '../vegetation/evapotranspiration';
 import { stepInterceptionAndRainfall, type CanopyCarryState, type Season } from '../vegetation/interception';
 
@@ -68,6 +68,7 @@ export interface SimStepResult {
   readonly rainMmPerHr: number;
   readonly dryFastForward: boolean;
   readonly gauges: ReadonlyArray<GaugeReading>;
+  readonly terrainChanged?: boolean;
 }
 
 export interface SimHydroDiagnostics {
@@ -224,6 +225,7 @@ export function runSlowFlush(
   enableLateral: boolean, enableEt: boolean, ledger: MassBalanceLedger,
   subsurfaceCarry: SubsurfaceCarryState, canopyCarry: CanopyCarryState, lateralWorkspace: LateralFlowWorkspace,
   lateralFlowParams?: Partial<LateralFlowParams>, etParams?: Partial<EvapotranspirationParams>,
+  snowParams?: Partial<SnowParams>,
 ): number {
   let exfiltratedM3 = 0;
   if (enableLateral) {
@@ -233,7 +235,14 @@ export function runSlowFlush(
     exfiltratedM3 += lat.exfiltratedVolumeM3;
   }
   if (enableEt) {
-    stepEvapotranspiration(arena, dtSlowSec, meanTempC, season, {
+    let etTempC = meanTempC;
+    if (snowParams?.refElevationM !== undefined && arena.cellCount > 0) {
+      const sp = resolveSnowParams(snowParams);
+      let zSum = 0;
+      for (let i = 0; i < arena.cellCount; i++) zSum += arena.z[i] ?? 0;
+      etTempC = meanTempC - sp.lapseRateCPerM * (zSum / arena.cellCount - sp.refElevationM);
+    }
+    stepEvapotranspiration(arena, dtSlowSec, etTempC, season, {
       params: etParams, ledger, subsurfaceCarry, canopyCarry, reconcileLedger: false,
     });
   }

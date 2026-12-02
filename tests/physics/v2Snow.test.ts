@@ -18,6 +18,7 @@ import { CpuTsBackend } from '../../src/core/swe/stepSwe';
 import {
   DEFAULT_LAPSE_RATE_C_PER_M,
   DEFAULT_ROS_MELT_COEFF_PER_C,
+  DEFAULT_ROS_RAIN_HALF_SAT_MM_HR,
   DEFAULT_SNOW_PARAMS,
   computeCellTempC,
   computePotentialMeltDepthM,
@@ -44,8 +45,11 @@ describe('Gate 4/5 (v2): Snowpack Lapse Accumulation, Rain-on-Snow Melt & Comple
     expect(computeSnowfallFraction(-0.1)).toBe(1);
     expect(computeSnowfallFraction(0)).toBe(1);
     expect(computeSnowfallFraction(0.1)).toBe(0);
+    const rainFactor50 = 50 / (50 + DEFAULT_ROS_RAIN_HALF_SAT_MM_HR);
     expect(computePotentialMeltDepthM(10, 0.05, 3600)).toBeCloseTo(
-      DEFAULT_SNOW_PARAMS.ddfMPerSecC * 10 * 3600 + DEFAULT_ROS_MELT_COEFF_PER_C * 0.05 * 10,
+      DEFAULT_SNOW_PARAMS.ddfMPerSecC * 10 * 3600 +
+        DEFAULT_ROS_MELT_COEFF_PER_C * 0.05 * 10 +
+        DEFAULT_SNOW_PARAMS.rosTurbulentDdfMPerSecC * rainFactor50 * 10 * 3600,
       12,
     );
 

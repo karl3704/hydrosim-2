@@ -48,7 +48,7 @@ export default defineConfig(({ mode }) => {
       outDir: isOffline ? 'dist-offline' : 'dist',
       emptyOutDir: true,
       target: 'es2022',
-      sourcemap: !isOffline,
+      sourcemap: false,
     },
     worker: {
       format: isOffline ? 'iife' : 'es',

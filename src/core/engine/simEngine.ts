@@ -14,7 +14,8 @@ import { createLateralFlowWorkspace, type LateralFlowWorkspace } from '../subsur
 import { createFaceFluxOut, type FaceFluxOut } from '../swe/hllFlux';
 import { CpuTsBackend, stepSwe } from '../swe/stepSwe';
 import {
-  clearBuildingSystem, createBuildingSystem, getTotalCellarVolumeM3, stepBuildings,
+  addBuildingToSystem, clearBuildingSystem, createBuildingSystem, getTotalCellarVolumeM3,
+  removeBuildingFromSystem, stepBuildings, validateBuildingSpecs,
   type BuildingSpec, type BuildingState, type BuildingSystem,
 } from '../v2/buildings';
 import { createSnowCarryState, resetSnowCarryState, type SnowCarryState } from '../v2/snow';
@@ -85,10 +86,38 @@ export class SimEngine {
   getSeason(): Season { return this.season; }
   getGaugeStats(): readonly GaugeHydrographStats[] { return this.gaugeStats; }
   getBuildings(): readonly BuildingState[] { return this.buildingSystem?.buildings ?? []; }
+  getDepthCarry(): { readonly hCarry: Float32Array; readonly hPrev: Float32Array } {
+    return { hCarry: this.subsurfaceCarry.hCarry, hPrev: this.subsurfaceCarry.hPrev };
+  }
 
+  /** Transactionally replaces all buildings (validates before mutating existing state). */
   setBuildings(specs: readonly BuildingSpec[]): void {
+    if (specs.length > 0) {
+      validateBuildingSpecs(this.arena, specs, { ignoreExistingArenaBuildings: true });
+    }
     if (this.buildingSystem) clearBuildingSystem(this.arena, this.buildingSystem);
     this.buildingSystem = specs.length > 0 ? createBuildingSystem(this.arena, specs) : null;
+  }
+
+  /** Incrementally adds one building without disturbing existing buildings or cellar volumes (P0-1/P0-2). */
+  addBuilding(spec: BuildingSpec): BuildingState {
+    if (!this.buildingSystem) this.buildingSystem = createBuildingSystem(this.arena, []);
+    const state = addBuildingToSystem(this.arena, this.buildingSystem, spec);
+    if (state.initialCellarVolumeM3 > 0) this.resetMassLedger();
+    else reconcileEngineMassBalance(this.ledger, this.arena, this.buildingSystem);
+    return state;
+  }
+
+  /** Incrementally removes one building, conservatively releasing its cellar water into surface h. */
+  removeBuilding(buildingId: number): boolean {
+    if (!this.buildingSystem) return false;
+    const res = removeBuildingFromSystem(this.arena, this.buildingSystem, buildingId, {
+      hCarry: this.subsurfaceCarry.hCarry, hPrev: this.subsurfaceCarry.hPrev,
+    });
+    if (!res.removed) return false;
+    this.cumCellarReleaseM3 += res.releasedCellarM3;
+    reconcileEngineMassBalance(this.ledger, this.arena, this.buildingSystem);
+    return true;
   }
 
   setHyetograph(hyetograph: StormHyetograph): void {
@@ -139,7 +168,7 @@ export class SimEngine {
       this.arena, this.slowAccumSec, meanTempC, this.season,
       (this.cfg.enableSubsurface ?? true) && (this.cfg.enableLateralFlow ?? true), this.cfg.enableEt ?? true,
       this.ledger, this.subsurfaceCarry, this.canopyCarry, this.lateralWorkspace,
-      this.cfg.lateralFlowParams, this.cfg.etParams,
+      this.cfg.lateralFlowParams, this.cfg.etParams, this.cfg.snowParams,
     );
     this.slowAccumSec = 0; this.slowTempWeightedSum = 0;
   }
@@ -154,7 +183,7 @@ export class SimEngine {
       forceAllTiles: this.cfg.sweOptions?.forceAllTiles, enableSnow, snowParams: this.cfg.snowParams,
     });
 
-    let dtUsed = plan.dtCap; let maxVel = 0; let outflowM3 = 0;
+    let dtUsed = plan.dtCap; let maxVel = 0; let outflowM3 = 0; let terrainChanged = false;
     if (!plan.dryFastForward) {
       if (this.cfg.backend) {
         const res = this.cfg.backend.stepSwe(this.arena, plan.dtCap);
@@ -173,6 +202,7 @@ export class SimEngine {
           simTimeSec: t0 + dtUsed, hCarry: this.subsurfaceCarry.hCarry, hPrev: this.subsurfaceCarry.hPrev,
         });
         this.cumCellarSeepageM3 += bRes.seepedVolumeM3; this.cumCellarReleaseM3 += bRes.releasedVolumeM3;
+        if (bRes.terrainChanged) terrainChanged = true;
       }
     } else {
       this.cfg.backend?.setSimTimeSec?.(t0 + dtUsed);
@@ -203,6 +233,7 @@ export class SimEngine {
     return {
       dtUsedSec: dtUsed, simTimeSec: this.simTimeSec, maxVel,
       rainMmPerHr: this.lastRainMmPerHr, dryFastForward: plan.dryFastForward, gauges: this.lastGaugeReadings,
+      ...(terrainChanged ? { terrainChanged: true } : {}),
     };
   }
 

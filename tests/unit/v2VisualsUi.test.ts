@@ -163,7 +163,8 @@ describe('SimController v2 buildings, defences budget/ROI, snowpack & honest unc
     expect(formatEurCompact(42_000)).toBe('€42k');
     expect(formatEurBand({ low: 80_000, median: 120_000, high: 165_000 })).toBe('€80k – €165k');
     expect(formatEurBand({ low: 0, median: 0, high: 0 })).toBe('€0');
-    expect(formatBcrBand({ low: 1.25, median: 1.8, high: 2.4 })).toBe('1.25 – 2.40×');
+    expect(formatBcrBand({ low: 1.25, median: 1.8, high: 2.4 })).toBe('1.3 – 2.4×');
+    expect(formatBcrBand({ low: 1.25, median: 1.8, high: 2.4 }, 'de')).toBe('1,3 – 2,4×');
     expect(formatSnowMm(120)).toBe('120 mm');
 
     const { client } = createInProcessWorkerPair();

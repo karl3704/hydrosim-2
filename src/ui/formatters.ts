@@ -1,14 +1,22 @@
 import { type Season } from '../core/state/vegetationSpecs';
 import { type UncertaintyBandEur } from '../core/v2/defences';
+import { type Locale } from '../i18n/i18n';
 import { type QualityPresetId } from '../renderer/rendererContracts';
 
 export const MASS_ERROR_LIMIT = 1e-6;
 export const MIN_UI_SPEED_MULTIPLIER = 1;
 export const MAX_UI_SPEED_MULTIPLIER = 3600;
+/** Shared upper limit [mm] for the UI snowpack slider and SimController clamp (P2-5). */
+export const MAX_UI_SNOW_INIT_MM = 500;
 
 export const SPEED_PRESETS: readonly number[] = [1, 5, 10, 60, 300, 900, 3600] as const;
 export const QUALITY_PRESET_IDS: readonly QualityPresetId[] = ['pi5', 'balanced', 'high'] as const;
 export const SEASON_IDS: readonly Season[] = ['spring', 'summer', 'autumn', 'winter'] as const;
+
+function fmtFixed(value: number, digits: number, locale: Locale = 'en'): string {
+  const s = value.toFixed(digits);
+  return locale === 'de' ? s.replace('.', ',') : s;
+}
 
 export function clampUiSpeedMultiplier(value: number): number {
   if (!Number.isFinite(value)) return MIN_UI_SPEED_MULTIPLIER;
@@ -40,42 +48,42 @@ export function formatScientific(value: number, digits = 2): string {
 }
 
 /** Formats volumetric storage or cumulative fluxes in m³ with adaptive precision. */
-export function formatVolumeM3(volumeM3: number): string {
+export function formatVolumeM3(volumeM3: number, locale: Locale = 'en'): string {
   if (!Number.isFinite(volumeM3)) return '—';
   const abs = Math.abs(volumeM3);
-  if (abs >= 1_000_000) return `${(volumeM3 / 1_000_000).toFixed(2)}M m³`;
-  if (abs >= 10_000) return `${(volumeM3 / 1_000).toFixed(1)}k m³`;
-  if (abs >= 100) return `${volumeM3.toFixed(0)} m³`;
-  return `${volumeM3.toFixed(1)} m³`;
+  if (abs >= 1_000_000) return `${fmtFixed(volumeM3 / 1_000_000, 2, locale)}M m³`;
+  if (abs >= 10_000) return `${fmtFixed(volumeM3 / 1_000, 1, locale)}k m³`;
+  if (abs >= 100) return `${fmtFixed(volumeM3, 0, locale)} m³`;
+  return `${fmtFixed(volumeM3, 1, locale)} m³`;
 }
 
 /** Formats discharge Q [m³/s] cleanly for virtual gauging stations and total outflow. */
-export function formatDischarge(m3s: number): string {
+export function formatDischarge(m3s: number, locale: Locale = 'en'): string {
   if (!Number.isFinite(m3s)) return '—';
   const abs = Math.abs(m3s);
-  if (abs >= 100) return `${m3s.toFixed(1)} m³/s`;
-  if (abs >= 1) return `${m3s.toFixed(2)} m³/s`;
-  return `${m3s.toFixed(3)} m³/s`;
+  if (abs >= 100) return `${fmtFixed(m3s, 1, locale)} m³/s`;
+  if (abs >= 1) return `${fmtFixed(m3s, 2, locale)} m³/s`;
+  return `${fmtFixed(m3s, 3, locale)} m³/s`;
 }
 
 /** Formats water depth [m] cleanly. */
-export function formatDepthM(depthM: number): string {
+export function formatDepthM(depthM: number, locale: Locale = 'en'): string {
   if (!Number.isFinite(depthM)) return '—';
-  return `${depthM.toFixed(2)} m`;
+  return `${fmtFixed(depthM, 2, locale)} m`;
 }
 
 /** Formats rainfall rate [mm/h]. */
-export function formatRainRate(mmPerHr: number): string {
+export function formatRainRate(mmPerHr: number, locale: Locale = 'en'): string {
   if (!Number.isFinite(mmPerHr)) return '—';
-  return `${mmPerHr.toFixed(1)} mm/h`;
+  return `${fmtFixed(mmPerHr, 1, locale)} mm/h`;
 }
 
 /** Formats timestep dt [s] with adaptive ms/s units. */
-export function formatDtSec(dtSec: number): string {
+export function formatDtSec(dtSec: number, locale: Locale = 'en'): string {
   if (!Number.isFinite(dtSec) || dtSec <= 0) return '—';
-  if (dtSec < 0.1) return `${(dtSec * 1000).toFixed(1)} ms`;
-  if (dtSec < 10) return `${dtSec.toFixed(2)} s`;
-  return `${dtSec.toFixed(1)} s`;
+  if (dtSec < 0.1) return `${fmtFixed(dtSec * 1000, 1, locale)} ms`;
+  if (dtSec < 10) return `${fmtFixed(dtSec, 2, locale)} s`;
+  return `${fmtFixed(dtSec, 1, locale)} s`;
 }
 
 /** Formats durations (lag time, limb durations, chart X-axis ticks) compactly. */
@@ -92,14 +100,14 @@ export function formatDurationCompact(totalSec: number | null): string {
   return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
 }
 
-/** Formats Euro amounts cleanly with adaptive k/M suffixes (used for defence budgets & uncertainty bounds). */
-export function formatEurCompact(eur: number): string {
+/** Formats Euro amounts cleanly with adaptive k/M suffixes (locale-aware decimal separator). */
+export function formatEurCompact(eur: number, locale: Locale = 'en'): string {
   if (!Number.isFinite(eur)) return '—';
   const sign = eur < 0 ? '−' : '';
   const abs = Math.abs(eur);
-  if (abs >= 1_000_000) return `${sign}€${(abs / 1_000_000).toFixed(2)}M`;
-  if (abs >= 10_000) return `${sign}€${(abs / 1_000).toFixed(0)}k`;
-  if (abs >= 1_000) return `${sign}€${(abs / 1_000).toFixed(1)}k`;
+  if (abs >= 1_000_000) return `${sign}€${fmtFixed(abs / 1_000_000, 2, locale)}M`;
+  if (abs >= 10_000) return `${sign}€${fmtFixed(abs / 1_000, 0, locale)}k`;
+  if (abs >= 1_000) return `${sign}€${fmtFixed(abs / 1_000, 1, locale)}k`;
   return `${sign}€${Math.round(abs)}`;
 }
 
@@ -107,20 +115,30 @@ export function formatEurCompact(eur: number): string {
  * Formats an EU-JRC damage uncertainty band strictly as a [low – high] range.
  * Never returns a bare point scalar without bounds when median > 0.
  */
-export function formatEurBand(band: UncertaintyBandEur): string {
+export function formatEurBand(band: UncertaintyBandEur, locale: Locale = 'en'): string {
   if (!Number.isFinite(band.low) || !Number.isFinite(band.high)) return '—';
   if (band.high <= 0 && band.low >= 0) return '€0';
-  return `${formatEurCompact(band.low)} – ${formatEurCompact(band.high)}`;
+  return `${formatEurCompact(band.low, locale)} – ${formatEurCompact(band.high, locale)}`;
 }
 
-/** Formats a Benefit-Cost Ratio (BCR) uncertainty band as `low – high×`. */
-export function formatBcrBand(band: { readonly low: number; readonly median: number; readonly high: number }): string {
+/** Formats a Benefit-Cost Ratio (BCR) uncertainty band honestly to 1 decimal place (`low – high×`, P2-6). */
+export function formatBcrBand(
+  band: { readonly low: number; readonly median: number; readonly high: number },
+  locale: Locale = 'en',
+): string {
   if (!Number.isFinite(band.low) || !Number.isFinite(band.high)) return '—';
-  return `${band.low.toFixed(2)} – ${band.high.toFixed(2)}×`;
+  return `${fmtFixed(band.low, 1, locale)} – ${fmtFixed(band.high, 1, locale)}×`;
 }
 
 /** Formats snow water equivalent [mm]. */
-export function formatSnowMm(mm: number): string {
+export function formatSnowMm(mm: number, locale: Locale = 'en'): string {
   if (!Number.isFinite(mm) || mm <= 0) return '0 mm';
-  return mm >= 10 ? `${mm.toFixed(0)} mm` : `${mm.toFixed(1)} mm`;
+  return mm >= 10 ? `${fmtFixed(mm, 0, locale)} mm` : `${fmtFixed(mm, 1, locale)} mm`;
+}
+
+/** Formats area [m² or ha] cleanly with locale-aware decimal separator. */
+export function formatAreaM2(areaM2: number, locale: Locale = 'en'): string {
+  if (!Number.isFinite(areaM2) || areaM2 <= 0) return '0 m²';
+  if (areaM2 >= 10_000) return `${fmtFixed(areaM2 / 10_000, 2, locale)} ha`;
+  return `${Math.round(areaM2)} m²`;
 }

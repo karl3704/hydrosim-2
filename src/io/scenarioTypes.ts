@@ -65,22 +65,39 @@ export interface DefenceFaceRecordV1 {
   readonly axis: 'x' | 'y';
   readonly x: number;
   readonly y: number;
-  readonly crestM: number;
+  readonly crestM?: number;
 }
 
 export interface DefenceRecordV1 {
   readonly id: string;
-  readonly kind: 'floodwall' | 'levee' | 'mobile_barrier' | 'pump';
-  readonly crestM: number;
-  readonly cells: readonly (readonly [number, number])[];
-  /** Optional per-face axis and crest elevation for lossless barrier roundtrip. */
+  readonly kind: 'floodwall' | 'levee' | 'mobile_barrier' | 'retention_basin' | 'afforestation' | 'pump';
+  readonly crestM?: number;
+  readonly heightAboveBedM?: number;
+  readonly deployed?: boolean;
+  readonly deploymentCount?: number;
+  readonly cells?: readonly (readonly [number, number])[];
+  /** Per-face axis and crest elevation for lossless barrier roundtrip. */
   readonly faces?: readonly DefenceFaceRecordV1[];
+  /** Optional perimeter weir faces for retention basins. */
+  readonly weirFaces?: readonly DefenceFaceRecordV1[];
+  /** Excavation depth [m] for retention_basin measures. */
+  readonly excavationDepthM?: number;
+  /** Target VegTypeId (0..7) for afforestation measures. */
+  readonly vegType?: number;
+  /** Target vegetation stand age [years] for afforestation measures. */
+  readonly vegAgeYears?: number;
+  /** Optional CapEx override [EUR]. */
+  readonly capexOverrideEur?: number;
+  /** Optional annual OpEx override [EUR/yr]. */
+  readonly annualOpexOverrideEur?: number;
 }
 
 export interface ScenarioV2Data {
   readonly buildings: readonly BuildingRecordV1[];
   readonly defences: readonly DefenceRecordV1[];
   readonly snowInitMm?: number;
+  /** Reference elevation [m] at which hyetograph air temperature is defined (defaults to 0 m). */
+  readonly snowRefElevationM?: number;
 }
 
 export interface ScenarioProvenance {

@@ -5,11 +5,16 @@ import { markCellActive } from '../core/state/tileMask';
 import { applyVegetationToCell } from '../core/vegetation/interception';
 import {
   applyDefence,
-  createDefenceSystem,
   removeDefence,
   setMobileBarrierDeployed,
+  updateDefenceBaseVegetationCell,
   type DefenceSystem,
 } from '../core/v2/defences';
+import {
+  applyTerrainDeltaToBaseElevation,
+  setBaseBarrierFace,
+  setEditedLiveElevation,
+} from '../core/v2/faceComposer';
 import { type EditorBrushCommand } from './protocol';
 
 export interface BrushApplyResult {
@@ -74,7 +79,7 @@ export function applyEditorBrush(
   switch (brush.kind) {
     case 'raise_lower': {
       iterateBrushDisk(arena, brush.centerX, brush.centerY, brush.radiusCells, (x, y, idx, falloff) => {
-        arena.z[idx] = Math.fround(arena.z[idx]! + brush.deltaM * falloff);
+        applyTerrainDeltaToBaseElevation(arena, idx, brush.deltaM * falloff);
         markCellActive(arena, x, y, 'cardinal');
       });
       return { terrainChanged: true, massResetNeeded: false };
@@ -82,7 +87,7 @@ export function applyEditorBrush(
     case 'carve_river': {
       const depth = Math.abs(brush.depthM);
       iterateBrushDisk(arena, brush.centerX, brush.centerY, brush.radiusCells, (x, y, idx, falloff) => {
-        arena.z[idx] = Math.fround(arena.z[idx]! - depth * falloff);
+        applyTerrainDeltaToBaseElevation(arena, idx, -depth * falloff);
         markCellActive(arena, x, y, 'cardinal');
       });
       return { terrainChanged: true, massResetNeeded: false };
@@ -101,7 +106,7 @@ export function applyEditorBrush(
         edits.push({ idx, x, y, val: Math.fround(arena.z[idx]! + (avg - arena.z[idx]!) * strength * falloff) });
       });
       for (const e of edits) {
-        arena.z[e.idx] = e.val;
+        setEditedLiveElevation(arena, e.idx, e.val);
         markCellActive(arena, e.x, e.y, 'cardinal');
       }
       return { terrainChanged: true, massResetNeeded: false };
@@ -119,6 +124,7 @@ export function applyEditorBrush(
       iterateBrushDisk(arena, brush.centerX, brush.centerY, brush.radiusCells, (x, y, idx) => {
         arena.landuseId[idx] = brush.landuseId & 0xff;
         applyVegetationToCell(arena, idx, brush.vegType, brush.vegAgeYears, season, true);
+        updateDefenceBaseVegetationCell(arena, defenceSystem, idx);
         markCellActive(arena, x, y, 'cardinal');
       });
       return { terrainChanged: true, massResetNeeded: false };
@@ -126,45 +132,29 @@ export function applyEditorBrush(
     case 'draw_barrier': {
       if (brush.axis === 'x') {
         if (brush.x >= 0 && brush.x <= nx && brush.y >= 0 && brush.y < ny) {
-          arena.barrierX[barrierXIndex(nx, brush.x, brush.y)] = Math.fround(brush.crestM);
-          if (brush.x > 0) markCellActive(arena, brush.x - 1, brush.y, 'cardinal');
-          if (brush.x < nx) markCellActive(arena, brush.x, brush.y, 'cardinal');
+          setBaseBarrierFace(arena, 'x', barrierXIndex(nx, brush.x, brush.y), Math.fround(brush.crestM));
         }
       } else if (brush.x >= 0 && brush.x < nx && brush.y >= 0 && brush.y <= ny) {
-        arena.barrierY[barrierYIndex(nx, brush.x, brush.y)] = Math.fround(brush.crestM);
-        if (brush.y > 0) markCellActive(arena, brush.x, brush.y - 1, 'cardinal');
-        if (brush.y < ny) markCellActive(arena, brush.x, brush.y, 'cardinal');
+        setBaseBarrierFace(arena, 'y', barrierYIndex(nx, brush.x, brush.y), Math.fround(brush.crestM));
       }
       return { terrainChanged: true, massResetNeeded: false };
     }
-    case 'place_building': {
-      for (const [x, y] of brush.cells) {
-        if (x >= 0 && x < nx && y >= 0 && y < ny) {
-          arena.buildingId[cellIndex(nx, x, y)] = brush.buildingId;
-          markCellActive(arena, x, y, 'cardinal');
-        }
-      }
-      return { terrainChanged: true, massResetNeeded: false };
-    }
-    case 'remove_building': {
-      for (let i = 0; i < arena.cellCount; i++) {
-        if (arena.buildingId[i] === brush.buildingId) arena.buildingId[i] = -1;
-      }
-      return { terrainChanged: true, massResetNeeded: false };
-    }
+    case 'place_building':
+    case 'remove_building':
+      throw new RangeError(`Brush "${brush.kind}" must be routed through V2WorkerState / SimEngine building API.`);
     case 'apply_defence': {
-      const target = defenceSystem ?? createDefenceSystem(arena);
-      applyDefence(arena, target, brush.defence, engine.getSeason());
+      if (!defenceSystem) throw new RangeError('Cannot apply defence without an active DefenceSystem.');
+      applyDefence(arena, defenceSystem, brush.defence, engine.getSeason(), engine.getDepthCarry());
       return { terrainChanged: true, massResetNeeded: false };
     }
     case 'remove_defence': {
       if (!defenceSystem) throw new RangeError('Cannot remove defence without an active DefenceSystem.');
-      const removed = removeDefence(arena, defenceSystem, brush.defenceId, engine.getSeason());
+      const removed = removeDefence(arena, defenceSystem, brush.defenceId, engine.getSeason(), engine.getDepthCarry());
       return { terrainChanged: removed, massResetNeeded: false };
     }
     case 'toggle_mobile_barrier': {
       if (!defenceSystem) throw new RangeError('Cannot toggle mobile barrier without an active DefenceSystem.');
-      setMobileBarrierDeployed(arena, defenceSystem, brush.defenceId, brush.deployed, engine.getSeason());
+      setMobileBarrierDeployed(arena, defenceSystem, brush.defenceId, brush.deployed, engine.getSeason(), engine.getDepthCarry());
       return { terrainChanged: true, massResetNeeded: false };
     }
     case 'place_source':

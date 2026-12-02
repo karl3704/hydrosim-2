@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { type Translator } from '../../i18n/i18n';
+import { useEffect, useState } from 'react';
+import { type Locale, type Translator } from '../../i18n/i18n';
 import { type V2TelemetrySnapshot } from '../../worker/protocol';
-import { formatSnowMm } from '../formatters';
+import { MAX_UI_SNOW_INIT_MM, formatAreaM2, formatSnowMm } from '../formatters';
 
 export interface V2SnowSectionProps {
+  readonly locale: Locale;
   readonly t: Translator;
   readonly v2: V2TelemetrySnapshot | null;
   readonly snowInitMm: number;
@@ -13,8 +14,13 @@ export interface V2SnowSectionProps {
 
 /** Calm Swiss-cartography snowpack & Rain-on-Snow classroom control section. */
 export function V2SnowSection(props: V2SnowSectionProps) {
-  const { t, v2, snowInitMm, disabled, onChangeSnowInitMm } = props;
+  const { locale, t, v2, snowInitMm, disabled, onChangeSnowInitMm } = props;
   const [snowDraftMm, setSnowDraftMm] = useState<number>(snowInitMm);
+
+  // Resync slider draft whenever preset/import updates snowInitMm (P2-5).
+  useEffect(() => {
+    setSnowDraftMm(snowInitMm);
+  }, [snowInitMm]);
 
   return (
     <section className="hs-section" aria-label={t('v2.snow.title')}>
@@ -23,15 +29,15 @@ export function V2SnowSection(props: V2SnowSectionProps) {
       <label className="hs-slider-field">
         <div className="hs-field-row">
           <span>{t('v2.snow.initLabel')}</span>
-          <span className="hs-field-value">{formatSnowMm(snowDraftMm)}</span>
+          <span className="hs-field-value">{formatSnowMm(snowDraftMm, locale)}</span>
         </div>
         <input
           type="range"
           min={0}
-          max={300}
+          max={MAX_UI_SNOW_INIT_MM}
           step={10}
           disabled={disabled}
-          value={snowDraftMm}
+          value={Math.min(MAX_UI_SNOW_INIT_MM, snowDraftMm)}
           onChange={(ev) => setSnowDraftMm(Number(ev.target.value))}
         />
       </label>
@@ -59,12 +65,16 @@ export function V2SnowSection(props: V2SnowSectionProps) {
       {v2 && v2.maxSnowSweMm > 0 ? (
         <div className="hs-v2-kv-stack">
           <div className="hs-kv-row">
+            <span>{t('v2.snow.area')}</span>
+            <span>{formatAreaM2(v2.snowCoveredAreaM2, locale)}</span>
+          </div>
+          <div className="hs-kv-row">
             <span>{t('v2.snow.mean')}</span>
-            <span>{formatSnowMm(v2.meanSnowSweMm)}</span>
+            <span>{formatSnowMm(v2.meanSnowSweMm, locale)}</span>
           </div>
           <div className="hs-kv-row">
             <span>{t('v2.snow.peak')}</span>
-            <strong>{formatSnowMm(v2.maxSnowSweMm)}</strong>
+            <strong>{formatSnowMm(v2.maxSnowSweMm, locale)}</strong>
           </div>
         </div>
       ) : null}

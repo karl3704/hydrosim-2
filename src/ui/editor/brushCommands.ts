@@ -8,7 +8,11 @@ import {
   adaptSoilLayersToCount,
   type EditorBrushConfig,
 } from './editorTypes';
-import { buildPlaceBuildingCommand, buildPlaceDefenceOutcome } from './v2BrushBuilders';
+import {
+  buildPlaceBuildingOutcome,
+  buildPlaceDefenceOutcome,
+  type BuildingFootprintLike,
+} from './v2BrushBuilders';
 
 export interface BuildBrushContext {
   readonly grid: GridConfig;
@@ -19,6 +23,7 @@ export interface BuildBrushContext {
   readonly existingGaugeCount: number;
   readonly existingGaugeIds?: readonly string[];
   readonly existingBuildingIds?: readonly number[];
+  readonly existingBuildings?: readonly BuildingFootprintLike[];
   readonly existingDefenceIds?: readonly string[];
   readonly invert?: boolean;
 }
@@ -27,6 +32,7 @@ export interface BuildBrushOutcome {
   readonly commands: readonly EditorBrushCommand[];
   readonly nextGaugePendingStart: readonly [number, number] | null;
   readonly nextDefencePendingStart?: readonly [number, number] | null;
+  readonly rejectionReason?: string;
 }
 
 const clampInt = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, Math.round(v)));
@@ -230,12 +236,24 @@ export function buildBrushCommandsForCell(ctx: BuildBrushContext): BuildBrushOut
     }
     case 'draw_barrier':
       return { commands: buildBarrierCommandsForStroke(grid, config, [cx, cy], prevCell, elevation), nextGaugePendingStart: null };
-    case 'place_building':
+    case 'place_building': {
+      const bRes = buildPlaceBuildingOutcome(
+        grid, config, [cx, cy], elevation, ctx.existingBuildings, ctx.existingBuildingIds,
+      );
+      if (!bRes.command) {
+        return {
+          commands: [],
+          nextGaugePendingStart: null,
+          nextDefencePendingStart: null,
+          rejectionReason: `Cell (${cx}, ${cy}) overlaps existing building #${bRes.conflictBuildingId}.`,
+        };
+      }
       return {
-        commands: [buildPlaceBuildingCommand(grid, config, [cx, cy], elevation, ctx.existingBuildingIds)],
+        commands: [bRes.command],
         nextGaugePendingStart: null,
         nextDefencePendingStart: null,
       };
+    }
     case 'place_defence': {
       const defOutcome = buildPlaceDefenceOutcome(grid, config, [cx, cy], ctx.existingDefenceIds);
       return {

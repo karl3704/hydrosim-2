@@ -172,7 +172,8 @@ export function App() {
           simTimeSec={simState.telemetry?.simTimeSec ?? 0}
           boundaryCount={simState.boundaryCount} barrierCount={simState.barrierCount}
           hasManualEdits={simState.hasManualEdits} v2={simState.v2}
-          baselineDamageEur={simState.baselineDamageEur} budgetCapEur={simState.budgetCapEur}
+          baselineRecord={simState.baselineRecord} roiReturnPeriodMode={simState.roiReturnPeriodMode}
+          budgetCapEur={simState.budgetCapEur}
           snowInitMm={simState.snowInitMm} onSelectPreset={handleSelectPreset}
           onSelectQuality={(q) => controllerRef.current?.setQuality(q)}
           onSelectSeason={(s) => controllerRef.current?.setSeason(s)}
@@ -189,6 +190,7 @@ export function App() {
           onRemoveBuilding={(id) => controllerRef.current?.removeBuilding(id)}
           onCaptureBaseline={() => controllerRef.current?.captureDamageBaseline()}
           onClearBaseline={() => controllerRef.current?.clearDamageBaseline()}
+          onChangeRoiReturnPeriod={(mode) => controllerRef.current?.setRoiReturnPeriod(mode)}
         />
 
         <main ref={viewportRef} className="hs-viewport" aria-label={t('app.subtitle')}>

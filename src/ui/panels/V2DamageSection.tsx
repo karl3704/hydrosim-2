@@ -1,18 +1,13 @@
 import { type TranslationKey } from '../../i18n/en';
-import { type Translator } from '../../i18n/i18n';
+import { type Locale, type Translator } from '../../i18n/i18n';
 import { type V2BuildingSnapshot, type V2TelemetrySnapshot } from '../../worker/protocol';
-import { formatEurBand, formatEurCompact } from '../formatters';
+import { formatAreaM2, formatEurBand, formatEurCompact } from '../formatters';
 
 export interface V2DamageSectionProps {
+  readonly locale: Locale;
   readonly t: Translator;
   readonly v2: V2TelemetrySnapshot | null;
   readonly onRemoveBuilding: (buildingId: number) => void;
-}
-
-function formatAreaM2(areaM2: number): string {
-  if (!Number.isFinite(areaM2) || areaM2 <= 0) return '0 m²';
-  if (areaM2 >= 10_000) return `${(areaM2 / 10_000).toFixed(2)} ha`;
-  return `${Math.round(areaM2)} m²`;
 }
 
 function buildingTagClass(state: V2BuildingSnapshot['structuralState']): string {
@@ -26,7 +21,7 @@ function buildingTagClass(state: V2BuildingSnapshot['structuralState']): string 
  * with progressive disclosure for building/landuse breakdown and live structural states.
  */
 export function V2DamageSection(props: V2DamageSectionProps) {
-  const { t, v2, onRemoveBuilding } = props;
+  const { locale, t, v2, onRemoveBuilding } = props;
   const damage = v2?.damage ?? null;
   const buildings = v2?.buildings ?? [];
   const totalBand = damage?.totalDamageEur ?? { low: 0, median: 0, high: 0 };
@@ -48,14 +43,14 @@ export function V2DamageSection(props: V2DamageSectionProps) {
           <div className="hs-field-row">
             <span className="hs-group-label">{t('v2.damage.rangeLabel')}</span>
           </div>
-          <div className="hs-band-headline">{formatEurBand(totalBand)}</div>
+          <div className="hs-band-headline">{formatEurBand(totalBand, locale)}</div>
           <div className="hs-band-track" aria-hidden="true">
             <div className="hs-band-span" style={{ left: `${lowPct}%`, width: `${Math.max(4, 100 - lowPct)}%` }} />
             <div className="hs-band-median-tick" style={{ left: `${medPct}%` }} />
           </div>
           <div className="hs-band-sub">
-            <span>{t('v2.damage.medianLabel', { value: formatEurCompact(totalBand.median) })}</span>
-            <span>{formatAreaM2(damage?.floodedAreaM2 ?? 0)}</span>
+            <span>{t('v2.damage.medianLabel', { value: formatEurCompact(totalBand.median, locale) })}</span>
+            <span>{formatAreaM2(damage?.floodedAreaM2 ?? 0, locale)}</span>
           </div>
         </div>
       ) : (
@@ -74,15 +69,15 @@ export function V2DamageSection(props: V2DamageSectionProps) {
             <div className="hs-v2-kv-stack">
               <div className="hs-kv-row">
                 <span>{t('v2.damage.buildingsRow')}</span>
-                <strong>{formatEurBand(damage.buildingDamageEur)}</strong>
+                <strong>{formatEurBand(damage.buildingDamageEur, locale)}</strong>
               </div>
               <div className="hs-kv-row">
                 <span>{t('v2.damage.landuseRow')}</span>
-                <strong>{formatEurBand(damage.landuseDamageEur)}</strong>
+                <strong>{formatEurBand(damage.landuseDamageEur, locale)}</strong>
               </div>
               <div className="hs-kv-row">
                 <span>{t('v2.damage.floodedArea')}</span>
-                <span>{formatAreaM2(damage.floodedAreaM2)}</span>
+                <span>{formatAreaM2(damage.floodedAreaM2, locale)}</span>
               </div>
             </div>
           ) : null}
