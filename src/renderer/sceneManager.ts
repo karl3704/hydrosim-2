@@ -1,23 +1,15 @@
 import * as THREE from 'three';
 import { CameraRig } from './cameraRig';
+import { GeologyCurtain } from './geologyCurtain';
 import {
-  getQualityPreset,
-  type QualityPresetConfig,
-  type QualityPresetId,
-  type RendererBridge,
-  type RendererLayerPlugin,
-  type RenderFrameTransfer,
+  getQualityPreset, type QualityPresetConfig, type QualityPresetId,
+  type RendererBridge, type RendererLayerPlugin, type RenderFrameTransfer,
 } from './rendererContracts';
 import { TerrainMesh, type TerrainLodSummary } from './terrainMesh';
+import { WaterSurface } from './waterSurface';
 import {
-  applyQualitySettingsToRenderer,
-  createWebGl2Renderer,
-  isDetachedRenderFrame,
-  SCENE_GROUND_HEX,
-  SCENE_SKY_AMBIENT_HEX,
-  SCENE_SKY_HEX,
-  SCENE_SUN_DIR,
-  SCENE_SUN_HEX,
+  applyQualitySettingsToRenderer, createWebGl2Renderer, isDetachedRenderFrame,
+  SCENE_GROUND_HEX, SCENE_SKY_AMBIENT_HEX, SCENE_SKY_HEX, SCENE_SUN_DIR, SCENE_SUN_HEX,
 } from './webglContext';
 
 export interface SceneManagerOptions {
@@ -36,6 +28,8 @@ export class SceneManager implements RendererBridge {
   readonly scene = new THREE.Scene();
   readonly cameraRig = new CameraRig();
   readonly terrainMesh = new TerrainMesh();
+  readonly geologyCurtain = new GeologyCurtain();
+  readonly waterSurface = new WaterSurface();
 
   private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
@@ -76,9 +70,11 @@ export class SceneManager implements RendererBridge {
     this.hemiLight = new THREE.HemisphereLight(SCENE_SKY_HEX, SCENE_GROUND_HEX, 0.72);
     this.sunLight = new THREE.DirectionalLight(SCENE_SUN_HEX, 1.35);
     this.sunLight.position.copy(SCENE_SUN_DIR).multiplyScalar(600);
-    this.scene.add(this.hemiLight, this.sunLight, this.terrainMesh.group);
+    this.scene.add(this.hemiLight, this.sunLight, this.terrainMesh.group, this.geologyCurtain.group, this.waterSurface.group);
 
     this.terrainMesh.setQualityPreset(this.quality);
+    this.registerPlugin(this.geologyCurtain);
+    this.registerPlugin(this.waterSurface);
   }
 
   mount(canvas: HTMLCanvasElement): void {
@@ -164,6 +160,8 @@ export class SceneManager implements RendererBridge {
   }
 
   registerPlugin(plugin: RendererLayerPlugin): void {
+    const existing = this.plugins.get(plugin.id);
+    if (existing && existing !== plugin) existing.dispose();
     this.plugins.set(plugin.id, plugin);
     plugin.setQualityPreset?.(this.quality);
   }
@@ -195,15 +193,14 @@ export class SceneManager implements RendererBridge {
     const fogNear = maxSpan * 1.15;
     const fogFar = maxSpan * 4.0;
     this.scene.fog = new THREE.Fog(SCENE_SKY_HEX, fogNear, fogFar);
-    this.terrainMesh.setLighting({
-      sunDirection: SCENE_SUN_DIR,
-      sunColor: new THREE.Color(SCENE_SUN_HEX),
-      skyColor: new THREE.Color(SCENE_SKY_AMBIENT_HEX),
-      groundColor: new THREE.Color(SCENE_GROUND_HEX),
-      fogColor: new THREE.Color(SCENE_SKY_HEX),
-      fogNear,
-      fogFar,
-    });
+    const lighting = {
+      sunDirection: SCENE_SUN_DIR, sunColor: new THREE.Color(SCENE_SUN_HEX),
+      skyColor: new THREE.Color(SCENE_SKY_AMBIENT_HEX), groundColor: new THREE.Color(SCENE_GROUND_HEX),
+      fogColor: new THREE.Color(SCENE_SKY_HEX), fogNear, fogFar,
+    };
+    this.terrainMesh.setLighting(lighting);
+    this.geologyCurtain.setLighting(lighting);
+    this.waterSurface.setLighting(lighting);
   }
 
   private startRenderLoop(): void {
