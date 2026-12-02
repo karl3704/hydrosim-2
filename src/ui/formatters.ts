@@ -76,3 +76,17 @@ export function formatDtSec(dtSec: number): string {
   if (dtSec < 10) return `${dtSec.toFixed(2)} s`;
   return `${dtSec.toFixed(1)} s`;
 }
+
+/** Formats durations (lag time, limb durations, chart X-axis ticks) compactly. */
+export function formatDurationCompact(totalSec: number | null): string {
+  if (totalSec === null || !Number.isFinite(totalSec) || totalSec < 0) return '—';
+  const rounded = Math.round(totalSec);
+  if (rounded < 60) return `${rounded}s`;
+  const days = Math.floor(rounded / 86_400);
+  const hours = Math.floor((rounded % 86_400) / 3_600);
+  const mins = Math.floor((rounded % 3_600) / 60);
+  const secs = rounded % 60;
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+}

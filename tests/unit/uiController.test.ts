@@ -8,6 +8,7 @@ import {
   formatDepthM,
   formatDischarge,
   formatDtSec,
+  formatDurationCompact,
   formatScientific,
   formatSimTime,
   formatVolumeM3,
@@ -71,6 +72,11 @@ describe('UI formatters & scenario overlay helpers', () => {
     expect(formatDepthM(1.234)).toBe('1.23 m');
     expect(formatDtSec(0.05)).toBe('50.0 ms');
     expect(formatDtSec(2.5)).toBe('2.50 s');
+    expect(formatDurationCompact(null)).toBe('—');
+    expect(formatDurationCompact(45)).toBe('45s');
+    expect(formatDurationCompact(150)).toBe('2m 30s');
+    expect(formatDurationCompact(7500)).toBe('2h 5m');
+    expect(formatDurationCompact(93_600)).toBe('1d 2h');
 
     expect(isMassErrorHealthy(0)).toBe(true);
     expect(isMassErrorHealthy(9.9e-7)).toBe(true);
@@ -114,6 +120,8 @@ describe('SimController integration with WorkerClient & SceneManager', () => {
     expect(sAfterSteps.frameCount).toBe(13);
     expect(sAfterSteps.telemetry!.simTimeSec).toBeGreaterThan(0);
     expect(sAfterSteps.telemetry!.massBalance.relativeError).toBeLessThan(1e-6);
+    expect(sAfterSteps.hydrograph.samples.length).toBeGreaterThan(1);
+    expect(sAfterSteps.hydrograph.lastTimeSec).toBeCloseTo(sAfterSteps.telemetry!.simTimeSec, 6);
 
     const poolStats = runtime.getPoolStats()!;
     expect(poolStats.inFlightCount).toBe(1); // Only the currently held SceneManager frame
@@ -151,6 +159,8 @@ describe('SimController integration with WorkerClient & SceneManager', () => {
     expect(controller.getState().telemetry!.simTimeSec).toBeGreaterThan(0);
     controller.resetScenario();
     expect(controller.getState().telemetry!.simTimeSec).toBe(0);
+    expect(controller.getState().hydrograph.samples.length).toBe(1);
+    expect(controller.getState().hydrograph.lastTimeSec).toBe(0);
     expect(controller.getState().running).toBe(false);
 
     controller.dispose();

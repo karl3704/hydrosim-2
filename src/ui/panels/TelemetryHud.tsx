@@ -12,6 +12,8 @@ import {
   isMassErrorHealthy,
 } from '../formatters';
 import { type EditorToolId } from '../editor/editorTypes';
+import { Hydrograph } from '../charts/Hydrograph';
+import { type HydrographBufferState } from '../charts/hydrographSeries';
 import { type ControllerNotice, type GaugePeakRecord } from '../simControllerState';
 
 export interface TelemetryHudProps {
@@ -23,6 +25,7 @@ export interface TelemetryHudProps {
   readonly telemetry: TelemetrySnapshot | null;
   readonly gaugeSpecs: readonly GaugeStationSpec[];
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
+  readonly hydrograph: HydrographBufferState;
   readonly hoveredCell: readonly [number, number] | null;
   readonly activeEditorTool: EditorToolId;
   readonly notice: ControllerNotice | null;
@@ -58,6 +61,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
     telemetry,
     gaugeSpecs,
     gaugePeaks,
+    hydrograph,
     hoveredCell,
     activeEditorTool,
     notice,
@@ -135,6 +139,8 @@ export function TelemetryHud(props: TelemetryHudProps) {
       </div>
 
       <div className="hs-hud-bottom">
+        <Hydrograph locale={locale} t={t} buffer={hydrograph} gaugeSpecs={gaugeSpecs} />
+
         <section className="hs-hud-card hs-hud-panel" aria-label={t('hud.mass.title')}>
           <div className="hs-hud-panel-head">
             <span>{t('hud.mass.title')}</span>

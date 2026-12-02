@@ -20,9 +20,10 @@ import {
   type EditableScenarioBuffer,
 } from './editor/scenarioSync';
 import { clampUiSpeedMultiplier } from './formatters';
+import { createHydrographBuffer } from './charts/hydrographSeries';
 import { shouldWarnRamBudget } from './scenarioOverlay';
 import {
-  createInitialUiState, mergeGaugePeaks,
+  buildTelemetryPatch, createInitialUiState,
   type ControllerNotice, type GaugePeakRecord, type SceneControllerTarget,
   type SimUiState, type SimUiStateListener,
 } from './simControllerState';
@@ -147,7 +148,7 @@ export class SimController {
       return;
     }
     this.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(this.scenarioBuf, base.season));
-    this.updateState({ loading: true, running: false, season: base.season, gaugePeaks: {}, notice: null });
+    this.updateState({ loading: true, running: false, season: base.season, gaugePeaks: {}, hydrograph: createHydrographBuffer(), notice: null });
     this.worker.resetScenario();
   }
 
@@ -201,7 +202,7 @@ export class SimController {
     this.returnHeldRendererFrame();
     this.updateState({
       activeScenario: scenario, activePresetId: presetId, loading: true, running: false,
-      season: scenario.season, gaugePeaks: {}, hoveredCell: null,
+      season: scenario.season, gaugePeaks: {}, hydrograph: createHydrographBuffer(), hoveredCell: null,
       editor: { ...this.state.editor, soilLayers: adaptSoilLayersToCount(scenario.soilTemplates, scenario.grid.nLayers), gaugePendingStart: null },
       hyetograph: buf.hyetograph, boundaryCount: buf.boundaries.length, barrierCount: buf.barriers.size,
       hasManualEdits: buf.manualEditsApplied, ramWarning: shouldWarnRamBudget(scenario.grid), notice,
@@ -217,17 +218,14 @@ export class SimController {
   private handleWorkerEvent(event: WorkerEvent): void {
     if (this.disposed) return;
     if (event.type === 'SCENARIO_LOADED') {
-      this.updateState({ loading: false, running: false, terrainRevision: event.terrainRevision, telemetry: event.telemetry, gaugePeaks: mergeGaugePeaks({}, event.telemetry) });
+      this.updateState({ loading: false, running: false, terrainRevision: event.terrainRevision, ...buildTelemetryPatch(this.state, event.telemetry, true) });
     } else if (event.type === 'FRAME') {
       if (this.scenarioBuf) syncBufferFromFrame(this.scenarioBuf, event.frame);
       const previous = this.renderer.applyFrame(event.frame);
       if (previous !== null) this.worker.returnFrameBuffer(previous);
-      this.updateState({
-        loading: false, terrainRevision: event.frame.terrainRevision, frameCount: this.state.frameCount + 1,
-        telemetry: event.telemetry, gaugePeaks: mergeGaugePeaks(this.state.gaugePeaks, event.telemetry),
-      });
+      this.updateState({ loading: false, terrainRevision: event.frame.terrainRevision, frameCount: this.state.frameCount + 1, ...buildTelemetryPatch(this.state, event.telemetry) });
     } else if (event.type === 'TELEMETRY') {
-      this.updateState({ telemetry: event.telemetry, gaugePeaks: mergeGaugePeaks(this.state.gaugePeaks, event.telemetry) });
+      this.updateState(buildTelemetryPatch(this.state, event.telemetry));
     } else if (event.type === 'RUN_STATE') {
       this.updateState({ running: event.running, speedMultiplier: clampUiSpeedMultiplier(event.speedMultiplier) });
     } else if (event.type === 'ERROR') {

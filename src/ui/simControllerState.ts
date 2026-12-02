@@ -6,6 +6,7 @@ import { type LocalizedText, type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type PresetId } from '../presets/presetRegistry';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import { type QualityPresetId, type RendererBridge } from '../renderer/rendererContracts';
+import { createHydrographBuffer, recordHydrographTelemetry, type HydrographBufferState } from './charts/hydrographSeries';
 import {
   createDefaultEditorConfig,
   sanitizeSoilLayer,
@@ -41,6 +42,7 @@ export interface SimUiState {
   readonly quality: QualityPresetId;
   readonly telemetry: TelemetrySnapshot | null;
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
+  readonly hydrograph: HydrographBufferState;
   readonly terrainRevision: number;
   readonly frameCount: number;
   readonly hoveredCell: readonly [number, number] | null;
@@ -79,6 +81,7 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     quality: initialQuality,
     telemetry: null,
     gaugePeaks: {},
+    hydrograph: createHydrographBuffer(),
     terrainRevision: 0,
     frameCount: 0,
     hoveredCell: null,
@@ -118,4 +121,19 @@ export function mergeGaugePeaks(
     };
   }
   return next;
+}
+
+export function buildTelemetryPatch(
+  state: SimUiState,
+  telemetry: TelemetrySnapshot,
+  resetHistory = false,
+): Pick<SimUiState, 'telemetry' | 'gaugePeaks' | 'hydrograph'> {
+  return {
+    telemetry,
+    gaugePeaks: mergeGaugePeaks(resetHistory ? {} : state.gaugePeaks, telemetry),
+    hydrograph: recordHydrographTelemetry(
+      resetHistory ? createHydrographBuffer() : state.hydrograph,
+      telemetry,
+    ),
+  };
 }

@@ -224,6 +224,7 @@ export function App() {
             telemetry={simState.telemetry}
             gaugeSpecs={simState.activeScenario?.gauges ?? []}
             gaugePeaks={simState.gaugePeaks}
+            hydrograph={simState.hydrograph}
             hoveredCell={simState.hoveredCell}
             activeEditorTool={simState.editor.activeTool}
             notice={simState.notice}
