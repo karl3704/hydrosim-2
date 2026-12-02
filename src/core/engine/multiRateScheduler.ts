@@ -1,0 +1,244 @@
+import { type BoundarySpec, type ComputeBackend } from './computeBackend';
+import {
+  activateBoundaryTiles,
+  getNextBoundaryTransitionSec,
+  hasActiveBoundaryInWindow,
+  type CompiledBoundaries,
+} from '../hydro/boundaries';
+import { type GaugeReading, type GaugeStationSpec } from '../hydro/gauges';
+import {
+  getNextHyetographTransitionSec,
+  integrateHyetographInterval,
+  sampleHyetograph,
+  type CompiledHyetograph,
+  type StormHyetograph,
+} from '../hydro/hyetograph';
+import { recordMassFluxes, type MassBalanceLedger, type StorageBreakdown } from '../hydro/massBalance';
+import { type SimStateArena } from '../state/arena';
+import { activateAllTiles, countActiveTiles, rebuildActiveTiles } from '../state/tileMask';
+import {
+  stepInfiltration,
+  type InfiltrationParams,
+  type SubsurfaceCarryState,
+} from '../subsurface/infiltration';
+import {
+  stepLateralFlow,
+  type LateralFlowParams,
+  type LateralFlowWorkspace,
+} from '../subsurface/lateralFlow';
+import { stepPercolation, type PercolationParams } from '../subsurface/percolation';
+import { stepEvapotranspiration, type EvapotranspirationParams } from '../vegetation/evapotranspiration';
+import {
+  stepInterceptionAndRainfall,
+  type CanopyCarryState,
+  type Season,
+} from '../vegetation/interception';
+
+export const TRANSITION_TIME_EPS_SEC = 1e-12;
+
+export interface SimEngineConfig {
+  readonly arena: SimStateArena;
+  readonly boundaries?: readonly BoundarySpec[];
+  readonly gauges?: readonly GaugeStationSpec[];
+  readonly hyetograph?: StormHyetograph;
+  readonly season?: Season;
+  readonly defaultTempC?: number;
+  readonly backend?: ComputeBackend;
+  readonly dtSweMaxSec?: number;
+  readonly dtSubSec?: number;
+  readonly dtSlowSec?: number;
+  readonly dryFastForwardDtSec?: number;
+  readonly enableSubsurface?: boolean;
+  readonly enableLateralFlow?: boolean;
+  readonly enableVegetation?: boolean;
+  readonly enableEt?: boolean;
+  readonly syncVegetationOnInit?: boolean;
+  readonly infiltrationParams?: Partial<InfiltrationParams>;
+  readonly percolationParams?: Partial<PercolationParams>;
+  readonly lateralFlowParams?: Partial<LateralFlowParams>;
+  readonly etParams?: Partial<EvapotranspirationParams>;
+  readonly sweOptions?: { readonly cfl?: number; readonly dtMin?: number; readonly forceAllTiles?: boolean };
+}
+
+export interface TelemetrySnapshot {
+  readonly simTimeSec: number;
+  readonly dtSweSec: number;
+  readonly rainMmPerHr: number;
+  readonly totalOutflowM3s: number;
+  readonly gauges: ReadonlyArray<GaugeReading>;
+  readonly massBalance: MassBalanceLedger;
+  readonly stepMs: number;
+}
+
+export interface SimStepResult {
+  readonly dtUsedSec: number;
+  readonly simTimeSec: number;
+  readonly maxVel: number;
+  readonly rainMmPerHr: number;
+  readonly dryFastForward: boolean;
+  readonly gauges: ReadonlyArray<GaugeReading>;
+}
+
+export interface SimHydroDiagnostics {
+  readonly simTimeSec: number;
+  readonly cumInterceptionM3: number;
+  readonly cumThroughfallM3: number;
+  readonly cumInfiltrationM3: number;
+  readonly cumExfiltrationM3: number;
+  readonly storage: StorageBreakdown;
+  readonly massBalance: MassBalanceLedger;
+}
+
+export interface StepWindowPlan {
+  readonly dtCap: number;
+  readonly dryFastForward: boolean;
+}
+
+export interface StepWindowInputs {
+  readonly arena: SimStateArena;
+  readonly boundaries: CompiledBoundaries;
+  readonly hyetograph: CompiledHyetograph;
+  readonly t0: number;
+  readonly dtMaxSec: number;
+  readonly dtSweMaxSec: number;
+  readonly dryFastForwardDtSec: number;
+  readonly forceAllTiles?: boolean;
+}
+
+function clampToTransition(dtCap: number, t0: number, nextTrans: number | null): number {
+  if (nextTrans === null) return dtCap;
+  const dist = nextTrans - t0;
+  return dist > TRANSITION_TIME_EPS_SEC && dist < dtCap ? dist : dtCap;
+}
+
+/**
+ * Plans the next step duration and dry fast-forward eligibility.
+ * Dry fast-forward is strictly forbidden if ANY surface tile is wet/active, ANY rain falls
+ * inside [t0, t0 + ffCap], or ANY inflow/fixed_stage boundary is active inside [t0, t0 + ffCap].
+ */
+export function planStepWindow(input: StepWindowInputs): StepWindowPlan {
+  const { arena, boundaries, hyetograph, t0, dtMaxSec, dtSweMaxSec, dryFastForwardDtSec, forceAllTiles } = input;
+  const nextHyeto = getNextHyetographTransitionSec(hyetograph, t0);
+  const nextBoundary = getNextBoundaryTransitionSec(boundaries, t0);
+  const pt = sampleHyetograph(hyetograph, t0);
+
+  rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal', forceAllActive: forceAllTiles });
+  if (!forceAllTiles) activateBoundaryTiles(arena, boundaries, t0);
+
+  let ffCap = Math.min(dtMaxSec, dryFastForwardDtSec);
+  ffCap = clampToTransition(ffCap, t0, nextHyeto);
+  ffCap = clampToTransition(ffCap, t0, nextBoundary);
+
+  const noActiveTiles = countActiveTiles(arena.activeTiles) === 0;
+  const dryFastForward =
+    noActiveTiles &&
+    !pt.isRaining &&
+    !integrateHyetographInterval(hyetograph, t0, t0 + ffCap).hasRain &&
+    !hasActiveBoundaryInWindow(arena, boundaries, t0, t0 + ffCap);
+
+  if (dryFastForward) return { dtCap: ffCap, dryFastForward: true };
+
+  let dtCap = Math.min(dtMaxSec, dtSweMaxSec);
+  dtCap = clampToTransition(dtCap, t0, nextHyeto);
+  dtCap = clampToTransition(dtCap, t0, nextBoundary);
+  return { dtCap, dryFastForward: false };
+}
+
+export function applyDirectRainfall(
+  arena: SimStateArena,
+  rainDepthM: number,
+  carry: SubsurfaceCarryState,
+  ledger: MassBalanceLedger,
+): number {
+  const { cellCount, h } = arena;
+  const { hCarry, hPrev } = carry;
+  for (let i = 0; i < cellCount; i++) {
+    const hCur = h[i] ?? 0;
+    const hExact = (hCur === (hPrev[i] ?? 0) ? hCur + (hCarry[i] ?? 0) : hCur) + rainDepthM;
+    const hNext = Math.fround(hExact);
+    h[i] = hNext;
+    hPrev[i] = hNext;
+    hCarry[i] = hExact - hNext;
+  }
+  activateAllTiles(arena.activeTiles);
+  const rainM3 = rainDepthM * cellCount * arena.config.dx * arena.config.dx;
+  recordMassFluxes(ledger, { rainM3 });
+  return rainM3;
+}
+
+export function applyRainfallInterval(
+  arena: SimStateArena,
+  rainDepthM: number,
+  meanRainRateMs: number,
+  dtUsed: number,
+  enableVegetation: boolean,
+  ledger: MassBalanceLedger,
+  subsurfaceCarry: SubsurfaceCarryState,
+  canopyCarry: CanopyCarryState,
+): { interceptedM3: number; throughfallM3: number } {
+  if (rainDepthM <= 0) return { interceptedM3: 0, throughfallM3: 0 };
+  if (enableVegetation) {
+    const res = stepInterceptionAndRainfall(arena, meanRainRateMs, dtUsed, {
+      ledger,
+      subsurfaceCarry,
+      canopyCarry,
+      activateTilesOnThroughfall: true,
+      reconcileLedger: false,
+    });
+    return { interceptedM3: res.interceptedVolumeM3, throughfallM3: res.throughfallVolumeM3 };
+  }
+  const throughfallM3 = applyDirectRainfall(arena, rainDepthM, subsurfaceCarry, ledger);
+  return { interceptedM3: 0, throughfallM3 };
+}
+
+export function runSubsurfaceFlush(
+  arena: SimStateArena,
+  dtSubSec: number,
+  subsurfaceCarry: SubsurfaceCarryState,
+  infiltrationParams?: Partial<InfiltrationParams>,
+  percolationParams?: Partial<PercolationParams>,
+): { infiltratedM3: number; exfiltratedM3: number } {
+  const inf = stepInfiltration(arena, dtSubSec, { params: infiltrationParams, carry: subsurfaceCarry });
+  const perc = stepPercolation(arena, dtSubSec, {
+    params: percolationParams,
+    carry: subsurfaceCarry,
+    activateTilesOnExfiltration: true,
+  });
+  return { infiltratedM3: inf.infiltratedVolumeM3, exfiltratedM3: perc.exfiltratedVolumeM3 };
+}
+
+export function runSlowFlush(
+  arena: SimStateArena,
+  dtSlowSec: number,
+  meanTempC: number,
+  season: Season,
+  enableLateral: boolean,
+  enableEt: boolean,
+  ledger: MassBalanceLedger,
+  subsurfaceCarry: SubsurfaceCarryState,
+  canopyCarry: CanopyCarryState,
+  lateralWorkspace: LateralFlowWorkspace,
+  lateralFlowParams?: Partial<LateralFlowParams>,
+  etParams?: Partial<EvapotranspirationParams>,
+): number {
+  let exfiltratedM3 = 0;
+  if (enableLateral) {
+    const lat = stepLateralFlow(arena, dtSlowSec, {
+      params: lateralFlowParams,
+      carry: subsurfaceCarry,
+      workspace: lateralWorkspace,
+      activateTilesOnExfiltration: true,
+    });
+    exfiltratedM3 += lat.exfiltratedVolumeM3;
+  }
+  if (enableEt) {
+    stepEvapotranspiration(arena, dtSlowSec, meanTempC, season, {
+      params: etParams,
+      ledger,
+      subsurfaceCarry,
+      canopyCarry,
+      reconcileLedger: false,
+    });
+  }
+  return exfiltratedM3;
+}

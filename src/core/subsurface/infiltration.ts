@@ -1,6 +1,7 @@
 import { reconcileArenaMassBalance, type MassBalanceLedger } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
 import { SOIL_MATERIALS } from '../state/soilProfiles';
+import { VEGETATION_SPECS } from '../state/vegetationSpecs';
 
 export interface InfiltrationParams {
   /** Minimum cumulative infiltration floor F_min [m] preventing division by zero at t = 0. */
@@ -110,13 +111,22 @@ function resolveInfiltrationParams(override?: Partial<InfiltrationParams>): Infi
   return p;
 }
 
-/** Smooth saturating root macropore multiplier f_root(age) in [1, maxRootFactor]. */
+/** Smooth saturating root macropore multiplier f_root(age) in [1, maxRootFactor], scaled by vegetation type. */
 export function computeRootMacroporeFactor(
   vegAgeYears: number,
   params: InfiltrationParams = DEFAULT_INFILTRATION_PARAMS,
+  rootMacroporeScale = 1.0,
 ): number {
-  if (!Number.isFinite(vegAgeYears) || vegAgeYears <= 0 || params.maxRootFactor <= 1) return 1;
-  return 1 + (params.maxRootFactor - 1) * (1 - Math.exp(-vegAgeYears / params.rootMaturityYears));
+  if (
+    !Number.isFinite(vegAgeYears) ||
+    vegAgeYears <= 0 ||
+    params.maxRootFactor <= 1 ||
+    !Number.isFinite(rootMacroporeScale) ||
+    rootMacroporeScale <= 0
+  ) {
+    return 1;
+  }
+  return 1 + (params.maxRootFactor - 1) * rootMacroporeScale * (1 - Math.exp(-vegAgeYears / params.rootMaturityYears));
 }
 
 /** Dry-crust hydrophobicity factor f_crust(theta_0) in [minCrustFactor, 1.0]. */
@@ -169,7 +179,7 @@ export function stepInfiltration(
     return EMPTY_INFIL_RESULT;
   }
 
-  const { cellCount, h, layerDz, layerPorosity, layerKs, layerTheta, layerMatId, cumInfil, vegAge } = arena;
+  const { cellCount, h, qx, qy, layerDz, layerPorosity, layerKs, layerTheta, layerMatId, cumInfil, vegType, vegAge } = arena;
   const cellArea = arena.config.dx * arena.config.dx;
   const useCarry = carry !== null;
   let infiltratedDepthSum = 0;
@@ -199,7 +209,8 @@ export function stepInfiltration(
     const mat = SOIL_MATERIALS[layerMatId[i] ?? 0];
     if (!mat) continue;
 
-    const fRoot = computeRootMacroporeFactor(vegAge[i] ?? 0, params);
+    const vegSpec = VEGETATION_SPECS[vegType[i] ?? 0] ?? VEGETATION_SPECS[0]!;
+    const fRoot = computeRootMacroporeFactor(vegAge[i] ?? 0, params, vegSpec.rootMacroporeScale);
     const fCrust = computeDryCrustFactor(thetaExact, phi0, mat.residualTheta, params);
     const fCap = computeGreenAmptCapacity(
       ks0 * fRoot * fCrust, mat.suctionHeadM, hExact, phi0, thetaExact, cumInfil[i] ?? 0, params.minCumInfilM,
@@ -229,6 +240,18 @@ export function stepInfiltration(
       layerTheta[i] = tNext;
       actualInfil = addedSoil;
       hRemaining = hFinal;
+    }
+
+    const hNew = h[i] ?? 0;
+    const qxi = qx[i] ?? 0;
+    const qyi = qy[i] ?? 0;
+    if (hNew <= 0) {
+      qx[i] = 0;
+      qy[i] = 0;
+    } else if ((qxi !== 0 || qyi !== 0) && hCur > 0 && hNew < hCur) {
+      const ratio = hNew / hCur;
+      qx[i] = qxi * ratio;
+      qy[i] = qyi * ratio;
     }
 
     cumInfil[i] = (cumInfil[i] ?? 0) + actualInfil;

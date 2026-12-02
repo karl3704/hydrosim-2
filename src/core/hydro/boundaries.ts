@@ -1,199 +1,36 @@
-import {
-  type BoundarySide,
-  type BoundarySpec,
-  type BoundaryType,
-  type TimeSeriesPoint,
-} from '../engine/computeBackend';
-import {
-  NO_BARRIER,
-  barrierXIndex,
-  barrierYIndex,
-  type GridConfig,
-  type SimStateArena,
-} from '../state/arena';
+import { NO_BARRIER, type SimStateArena } from '../state/arena';
 import { TILE_INACTIVE, markCellActive, markRectActive } from '../state/tileMask';
 import {
   GRAVITY,
   HALF_GRAVITY,
-  H_EPS,
   computeAudusseHllFaceFlux,
   type FaceFluxOut,
 } from '../swe/hllFlux';
+import {
+  ALL_SIDES,
+  BC_FIXED_STAGE,
+  BC_FREE_OUTFALL,
+  BC_INFLOW,
+  BC_OPEN,
+  BC_WALL,
+  boundaryBarrier,
+  boundaryCellIdx,
+  distributeInflowForSide,
+  evaluateTimeSeries,
+  type BoundaryMassFlux,
+  type CompiledBoundaries,
+} from './boundaryInflow';
 import { recordMassFluxes, type MassBalanceLedger } from './massBalance';
 
-const BC_WALL = 0;
-const BC_OPEN = 1;
-const BC_INFLOW = 2;
-const BC_FIXED_STAGE = 3;
-const THALWEG_TOL_M = 0.05;
-const ALL_SIDES: readonly BoundarySide[] = ['W', 'E', 'N', 'S'];
-const BC_CODE: Record<BoundaryType, number> = { wall: 0, open: 1, inflow: 2, fixed_stage: 3 };
-
-export interface CompiledSide {
-  readonly types: Uint8Array;
-  readonly specIdx: Int16Array;
-}
-
-export interface CompiledBoundaries {
-  readonly nx: number;
-  readonly ny: number;
-  readonly specs: readonly BoundarySpec[];
-  readonly W: CompiledSide;
-  readonly E: CompiledSide;
-  readonly N: CompiledSide;
-  readonly S: CompiledSide;
-  readonly inflowScratch: Float64Array;
-}
-
-export interface BoundaryMassFlux {
-  readonly inflowM3: number;
-  readonly outflowM3: number;
-}
-
-function makeSide(len: number): CompiledSide {
-  const specIdx = new Int16Array(len);
-  specIdx.fill(-1);
-  return { types: new Uint8Array(len), specIdx };
-}
-
-/** Piecewise-linear time-series evaluation with constant endpoint clamping. */
-export function evaluateTimeSeries(
-  series: ReadonlyArray<TimeSeriesPoint> | undefined,
-  tSec: number,
-): number {
-  if (!series || series.length === 0) return 0;
-  const first = series[0]!;
-  if (series.length === 1 || tSec <= first.tSec) return first.value;
-  const last = series[series.length - 1]!;
-  if (tSec >= last.tSec) return last.value;
-  for (let i = 1; i < series.length; i++) {
-    const p1 = series[i]!;
-    if (tSec <= p1.tSec) {
-      const p0 = series[i - 1]!;
-      const span = p1.tSec - p0.tSec;
-      return span <= 0 ? p1.value : p0.value + ((tSec - p0.tSec) / span) * (p1.value - p0.value);
-    }
-  }
-  return last.value;
-}
-
-/**
- * Validates and compiles boundary specs into O(1) perimeter lookup tables.
- * GIS/Three.js row-major convention: W: x=0, E: x=nx-1, N: y=0, S: y=ny-1.
- */
-export function compileBoundaries(
-  config: GridConfig,
-  specs: readonly BoundarySpec[],
-): CompiledBoundaries {
-  const { nx, ny } = config;
-  const compiled: CompiledBoundaries = {
-    nx,
-    ny,
-    specs: [...specs],
-    W: makeSide(ny),
-    E: makeSide(ny),
-    N: makeSide(nx),
-    S: makeSide(nx),
-    inflowScratch: new Float64Array(Math.max(nx, ny)),
-  };
-
-  for (let sIdx = 0; sIdx < specs.length; sIdx++) {
-    const spec = specs[sIdx]!;
-    const sideLen = spec.side === 'N' || spec.side === 'S' ? nx : ny;
-    if (
-      !Number.isInteger(spec.rangeStart) ||
-      !Number.isInteger(spec.rangeEnd) ||
-      spec.rangeStart < 0 ||
-      spec.rangeEnd >= sideLen ||
-      spec.rangeStart > spec.rangeEnd
-    ) {
-      throw new RangeError(`Invalid boundary range [${spec.rangeStart}, ${spec.rangeEnd}] on ${spec.side}.`);
-    }
-    let prevT = Number.NEGATIVE_INFINITY;
-    for (const pt of spec.series ?? []) {
-      if (!Number.isFinite(pt.tSec) || !Number.isFinite(pt.value) || pt.tSec < prevT) {
-        throw new RangeError(`Invalid boundary series on ${spec.side}.`);
-      }
-      if (spec.type === 'inflow' && pt.value < 0) {
-        throw new RangeError(`Inflow Q(t) must be >= 0, got ${pt.value}.`);
-      }
-      prevT = pt.tSec;
-    }
-    const target = compiled[spec.side];
-    const code = BC_CODE[spec.type];
-    for (let p = spec.rangeStart; p <= spec.rangeEnd; p++) {
-      target.types[p] = code;
-      target.specIdx[p] = sIdx;
-    }
-  }
-  return compiled;
-}
-
-function boundaryCellIdx(side: BoundarySide, nx: number, ny: number, p: number): number {
-  if (side === 'W') return p * nx;
-  if (side === 'E') return p * nx + (nx - 1);
-  return side === 'N' ? p : (ny - 1) * nx + p;
-}
-
-function boundaryBarrier(arena: SimStateArena, side: BoundarySide, p: number): number {
-  const { nx, ny } = arena.config;
-  if (side === 'W') return arena.barrierX[barrierXIndex(nx, 0, p)] ?? NO_BARRIER;
-  if (side === 'E') return arena.barrierX[barrierXIndex(nx, nx, p)] ?? NO_BARRIER;
-  return side === 'N'
-    ? (arena.barrierY[barrierYIndex(nx, p, 0)] ?? NO_BARRIER)
-    : (arena.barrierY[barrierYIndex(nx, p, ny)] ?? NO_BARRIER);
-}
-
-function distributeInflowForSide(
-  arena: SimStateArena,
-  compiled: CompiledBoundaries,
-  side: BoundarySide,
-  simTimeSec: number,
-): void {
-  const { nx, ny, dx } = arena.config;
-  const sideLen = side === 'N' || side === 'S' ? nx : ny;
-  const sideData = compiled[side];
-  const qOut = compiled.inflowScratch;
-  qOut.fill(0, 0, sideLen);
-
-  for (let sIdx = 0; sIdx < compiled.specs.length; sIdx++) {
-    const spec = compiled.specs[sIdx]!;
-    if (spec.side !== side || spec.type !== 'inflow') continue;
-    const qTotal = evaluateTimeSeries(spec.series, simTimeSec);
-    if (qTotal <= 0) continue;
-
-    let wetSum = 0;
-    let zMin = Number.POSITIVE_INFINITY;
-    for (let p = spec.rangeStart; p <= spec.rangeEnd; p++) {
-      if (sideData.types[p] !== BC_INFLOW || sideData.specIdx[p] !== sIdx) continue;
-      const cIdx = boundaryCellIdx(side, nx, ny, p);
-      const hi = arena.h[cIdx] ?? 0;
-      if (hi > H_EPS) wetSum += hi;
-      zMin = Math.min(zMin, arena.z[cIdx] ?? 0);
-    }
-
-    let denom = wetSum;
-    if (wetSum <= 0) {
-      for (let p = spec.rangeStart; p <= spec.rangeEnd; p++) {
-        if (sideData.types[p] !== BC_INFLOW || sideData.specIdx[p] !== sIdx) continue;
-        if ((arena.z[boundaryCellIdx(side, nx, ny, p)] ?? 0) <= zMin + THALWEG_TOL_M) denom += 1;
-      }
-    }
-    if (denom <= 0) continue;
-
-    const scale = qTotal / (dx * denom);
-    for (let p = spec.rangeStart; p <= spec.rangeEnd; p++) {
-      if (sideData.types[p] !== BC_INFLOW || sideData.specIdx[p] !== sIdx) continue;
-      const cIdx = boundaryCellIdx(side, nx, ny, p);
-      if (wetSum > 0) {
-        const hi = arena.h[cIdx] ?? 0;
-        if (hi > H_EPS) qOut[p] = hi * scale;
-      } else if ((arena.z[cIdx] ?? 0) <= zMin + THALWEG_TOL_M) {
-        qOut[p] = scale;
-      }
-    }
-  }
-}
+export {
+  compileBoundaries,
+  evaluateTimeSeries,
+  getNextBoundaryTransitionSec,
+  hasActiveBoundaryInWindow,
+  type BoundaryMassFlux,
+  type CompiledBoundaries,
+  type CompiledSide,
+} from './boundaryInflow';
 
 /** Activates tiles touching inflow or submerged fixed-stage boundaries (with cardinal halo). */
 export function activateBoundaryTiles(
@@ -310,6 +147,14 @@ export function applyBoundaryFluxes(
       let zB = NO_BARRIER;
       if (bc === BC_OPEN) {
         if (hIn <= 0) continue;
+        // Spec-compliant OPEN_TRANSMISSIVE: zero-gradient depth, non-inward normal discharge.
+        hG = hIn;
+        qnG = outward * Math.max(0, outward * qnIn);
+        qtG = qtIn;
+        zB = boundaryBarrier(arena, side, p);
+      } else if (bc === BC_FREE_OUTFALL) {
+        if (hIn <= 0) continue;
+        // Dry-ghost critical overfall for steep chutes / free-draining outlets.
         hG = 0;
         qnG = 0;
         qtG = 0;
@@ -326,12 +171,13 @@ export function applyBoundaryFluxes(
       if (outward === 1) computeAudusseHllFaceFlux(zIn, hIn, qnIn, qtIn, zIn, hG, qnG, qtG, zB, fluxOut);
       else computeAudusseHllFaceFlux(zIn, hG, qnG, qtG, zIn, hIn, qnIn, qtIn, zB, fluxOut);
 
-      const fh = bc === BC_WALL || bc === BC_INFLOW || (bc === BC_OPEN && outward * fluxOut.fh < 0) ? 0 : fluxOut.fh;
+      const isOutflowOnly = bc === BC_OPEN || bc === BC_FREE_OUTFALL;
+      const fh = bc === BC_WALL || bc === BC_INFLOW || (isOutflowOnly && outward * fluxOut.fh < 0) ? 0 : fluxOut.fh;
       scratchFluxH[cIdx] = (scratchFluxH[cIdx] ?? 0) - outward * fh;
       scratchQn[cIdx] = (scratchQn[cIdx] ?? 0) + Math.fround(-outward * fluxOut.fqn + (outward === 1 ? fluxOut.srcL : fluxOut.srcR));
       scratchQt[cIdx] = (scratchQt[cIdx] ?? 0) - outward * fluxOut.fqt;
 
-      if (bc === BC_OPEN || bc === BC_FIXED_STAGE) {
+      if (isOutflowOnly || bc === BC_FIXED_STAGE) {
         const netOutVol = outward * fh * volScale;
         if (netOutVol > 0) outflowM3 += netOutVol;
         else if (netOutVol < 0) inflowM3 += -netOutVol;

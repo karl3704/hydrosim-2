@@ -17,6 +17,7 @@ import {
   applySoilProfileToArena,
   type SoilLayerTemplate,
 } from '../../src/core/state/soilProfiles';
+import { VEG_TYPES } from '../../src/core/state/vegetationSpecs';
 import { TILE_ACTIVE, cellToTileIndex, clearActiveTiles } from '../../src/core/state/tileMask';
 import {
   DEFAULT_INFILTRATION_PARAMS,
@@ -99,8 +100,11 @@ describe('Modified Green-Ampt infiltration (dry crust, root macropores, Hortonia
     applySoilProfileToArena(arena, makeUniformColumn(5, SOIL_MATERIAL_IDS.LOAM, 0.3, 0.4));
 
     // Cell 0: bare soil (vegAge = 0), Cell 1: mature forest (vegAge = 40 yr), Cell 2: urban sealed
+    arena.vegType[0] = VEG_TYPES.BARE;
     arena.vegAge[0] = 0;
+    arena.vegType[1] = VEG_TYPES.DECIDUOUS_FOREST;
     arena.vegAge[1] = 40;
+    arena.vegType[2] = VEG_TYPES.URBAN;
     arena.layerKs[2] = 0;
     arena.layerMatId[2] = SOIL_MATERIAL_IDS.URBAN_SEALED;
 

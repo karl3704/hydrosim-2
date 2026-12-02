@@ -120,10 +120,9 @@ describe('HydroSim 2D SWE Physics Benchmarks — EA Tests 4, 6A/Ritter & Steep S
     const cellArea = cfg.dx * cfg.dx;
     let tArr12 = -1;
     let tArr24 = -1;
+    let r24Coarse = 0;
     let rAxialMid = 0;
     let rDiagMid = 0;
-    let hCenterMid = 0;
-    let tMid = 0;
 
     while (backend.getSimTimeSec() < 72) {
       const { dtUsed } = backend.stepSwe(arena, 0.25);
@@ -136,11 +135,12 @@ describe('HydroSim 2D SWE Physics Benchmarks — EA Tests 4, 6A/Ritter & Steep S
       const t = backend.getSimTimeSec();
       if (tArr12 < 0 && (arena.h[cellIndex(64, cx + 6, cy)] ?? 0) > 0.02) tArr12 = t;
       if (tArr24 < 0 && (arena.h[cellIndex(64, cx + 12, cy)] ?? 0) > 0.02) tArr24 = t;
+      if (r24Coarse === 0 && t >= 24) {
+        r24Coarse = measureRayFrontRadius(arena.h, 64, cfg.dx, cx, cy, 1, 0, 0.02);
+      }
 
       // Sample 360-degree radial isotropy once front is well-developed (R ~ 45 m, well clear of open perimeter)
-      if (tMid === 0 && t >= 48) {
-        tMid = t;
-        hCenterMid = arena.h[srcIdx] ?? 0;
+      if (rAxialMid === 0 && t >= 48) {
         const axial = [
           measureRayFrontRadius(arena.h, 64, cfg.dx, cx, cy, 1, 0, 0.02),
           measureRayFrontRadius(arena.h, 64, cfg.dx, cx, cy, -1, 0, 0.02),
@@ -160,15 +160,45 @@ describe('HydroSim 2D SWE Physics Benchmarks — EA Tests 4, 6A/Ritter & Steep S
       }
     }
 
+    // 2x refined reference (dx = 1 m, identical 2m x 2m source footprint) verifying quantitative wave speed
+    const fineCfg = createGridConfig({ nx: 64, ny: 64, dx: 1 });
+    const fineArena = createSimStateArena(fineCfg);
+    fineArena.manningN.fill(0.05);
+    const fineBackend = new CpuTsBackend();
+    fineBackend.init(fineArena, boundaries);
+    let tArr12Ref = -1;
+    let tArr24Ref = -1;
+    let r24Ref = 0;
+    const fineSrc = [cellIndex(64, 31, 31), cellIndex(64, 32, 31), cellIndex(64, 31, 32), cellIndex(64, 32, 32)];
+    const sampleFineAtR = (rM: number): number => {
+      const x0 = 32 + rM - 1;
+      const x1 = 32 + rM;
+      return 0.25 * (
+        (fineArena.h[cellIndex(64, x0, 31)] ?? 0) + (fineArena.h[cellIndex(64, x1, 31)] ?? 0) +
+        (fineArena.h[cellIndex(64, x0, 32)] ?? 0) + (fineArena.h[cellIndex(64, x1, 32)] ?? 0)
+      );
+    };
+    while (fineBackend.getSimTimeSec() < 26) {
+      const { dtUsed } = fineBackend.stepSwe(fineArena, 0.25);
+      const dhFine = (qPointM3s * dtUsed) / 4;
+      for (const idx of fineSrc) fineArena.h[idx] = Math.fround((fineArena.h[idx] ?? 0) + dhFine);
+      const t = fineBackend.getSimTimeSec();
+      if (tArr12Ref < 0 && sampleFineAtR(12) > 0.02) tArr12Ref = t;
+      if (tArr24Ref < 0 && sampleFineAtR(24) > 0.02) tArr24Ref = t;
+      if (r24Ref === 0 && t >= 24) {
+        r24Ref = measureRayFrontRadius(fineArena.h, 64, fineCfg.dx, 32, 32, 1, 0, 0.02) + 0.5;
+      }
+    }
+
     reconcileArenaMassBalance(ledger, arena);
     const meanR = 0.5 * (rAxialMid + rDiagMid);
     const isotropySpread = Math.abs(rDiagMid - rAxialMid) / meanR;
-    const cCenter = Math.sqrt(GRAVITY * hCenterMid);
 
     expect(tArr12).toBeGreaterThan(0);
     expect(tArr24).toBeGreaterThan(tArr12);
-    expect(meanR).toBeGreaterThan(0.2 * cCenter * tMid);
-    expect(meanR).toBeLessThan(2.0 * cCenter * tMid + cfg.dx);
+    expect(Math.abs(tArr12 - tArr12Ref) / tArr12Ref).toBeLessThan(0.15);
+    expect(Math.abs(tArr24 - tArr24Ref) / tArr24Ref).toBeLessThan(0.12);
+    expect(Math.abs(r24Coarse - r24Ref) / r24Ref).toBeLessThan(0.1);
     expect(isotropySpread).toBeLessThan(0.05);
     expect(ledger.cumOutflowM3).toBeGreaterThan(0);
     expect(ledger.relativeError).toBeLessThan(MASS_BALANCE_TOLERANCE);
@@ -267,7 +297,7 @@ describe('HydroSim 2D SWE Physics Benchmarks — EA Tests 4, 6A/Ritter & Steep S
           { tSec: 8.0, value: 0.0 },
         ],
       },
-      { side: 'E', rangeStart: 0, rangeEnd: 15, type: 'open' },
+      { side: 'E', rangeStart: 0, rangeEnd: 15, type: 'free_outfall' },
     ];
 
     const gauge = compileGauge(cfg, { id: 'chute', labelKey: 'g.chute', cellsA: [16, 0], cellsB: [16, 15] });

@@ -28,6 +28,7 @@ export interface StepSweDetails extends SweStepResult {
   readonly inflowM3: number;
   readonly outflowM3: number;
   readonly activeTileCount: number;
+  readonly clampedNegativeDepthM3: number;
 }
 
 export interface CpuTsBackendOptions {
@@ -37,7 +38,9 @@ export interface CpuTsBackendOptions {
   readonly ledger?: MassBalanceLedger | null;
 }
 
-const EMPTY_STEP: StepSweDetails = { dtUsed: 0, maxVel: 0, inflowM3: 0, outflowM3: 0, activeTileCount: 0 };
+const EMPTY_STEP: StepSweDetails = {
+  dtUsed: 0, maxVel: 0, inflowM3: 0, outflowM3: 0, activeTileCount: 0, clampedNegativeDepthM3: 0,
+};
 
 function clearActiveTileScratch(arena: SimStateArena): void {
   const { nx, ny } = arena.config;
@@ -133,13 +136,14 @@ function applyConservativeUpdateActiveTiles(
   dt: number,
   hCarry?: Float32Array,
   hPrev?: Float32Array,
-): void {
+): number {
   const { nx, ny, dx } = arena.config;
   const tilesX = nx >> 4;
   const tilesY = ny >> 4;
   const dtOverDx = dt / dx;
   const { activeTiles, h, qx, qy, scratchFluxH, scratchFluxQx, scratchFluxQy } = arena;
   const useCarry = hCarry !== undefined && hPrev !== undefined;
+  let clampedNegDepthSum = 0;
 
   for (let ty = 0; ty < tilesY; ty++) {
     const y0 = ty << 4;
@@ -154,6 +158,7 @@ function applyConservativeUpdateActiveTiles(
           const carry = useCarry && hCur === (hPrev[idx] ?? 0) ? (hCarry[idx] ?? 0) : 0;
           const exactH = hCur + carry + dtOverDx * (scratchFluxH[idx] ?? 0);
           if (exactH <= 0) {
+            if (exactH < 0) clampedNegDepthSum -= exactH;
             h[idx] = 0;
             if (useCarry) { hPrev[idx] = 0; hCarry[idx] = 0; }
             qx[idx] = 0;
@@ -169,6 +174,7 @@ function applyConservativeUpdateActiveTiles(
       }
     }
   }
+  return clampedNegDepthSum * dx * dx;
 }
 
 /** Executes one explicit well-balanced 2D SWE step using 16x16 active-tile skipping. */
@@ -194,10 +200,12 @@ export function stepSwe(
   clearActiveTileScratch(arena);
   accumulateInteriorFluxes(arena, fluxOut);
   const massFlux = applyBoundaryFluxes(arena, boundaries, simTimeSec, dt, fluxOut, options.ledger);
-  applyConservativeUpdateActiveTiles(arena, dt, options.hCarry, options.hPrev);
+  const clampedNegativeDepthM3 = applyConservativeUpdateActiveTiles(arena, dt, options.hCarry, options.hPrev);
   const maxVel = applyManningFrictionActiveTiles(arena, dt);
 
-  return { dtUsed: dt, maxVel, inflowM3: massFlux.inflowM3, outflowM3: massFlux.outflowM3, activeTileCount };
+  return {
+    dtUsed: dt, maxVel, inflowM3: massFlux.inflowM3, outflowM3: massFlux.outflowM3, activeTileCount, clampedNegativeDepthM3,
+  };
 }
 
 /** Canonical headless CPU TypeScript implementation of ComputeBackend. */
@@ -210,6 +218,7 @@ export class CpuTsBackend implements ComputeBackend {
   private compiledBoundaries: CompiledBoundaries | null = null;
   private hCarry: Float32Array | null = null;
   private hPrev: Float32Array | null = null;
+  private ownsCarry = true;
   private ledger: MassBalanceLedger | null;
   private simTimeSec = 0;
   private lastStep: StepSweDetails = EMPTY_STEP;
@@ -223,13 +232,16 @@ export class CpuTsBackend implements ComputeBackend {
 
   init(arena: SimStateArena, boundaries: readonly BoundarySpec[]): void {
     this.compiledBoundaries = compileBoundaries(arena.config, boundaries);
-    if (!this.hCarry || this.hCarry.length !== arena.cellCount) {
-      this.hCarry = new Float32Array(arena.cellCount);
-      this.hPrev = new Float32Array(arena.cellCount);
-    } else {
-      this.hCarry.fill(0);
+    if (this.ownsCarry || !this.hCarry || !this.hPrev || this.hCarry.length !== arena.cellCount) {
+      this.ownsCarry = true;
+      if (!this.hCarry || this.hCarry.length !== arena.cellCount) {
+        this.hCarry = new Float32Array(arena.cellCount);
+        this.hPrev = new Float32Array(arena.cellCount);
+      } else {
+        this.hCarry.fill(0);
+      }
+      this.hPrev!.set(arena.h);
     }
-    this.hPrev!.set(arena.h);
     this.simTimeSec = 0;
     this.lastStep = EMPTY_STEP;
     rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal', forceAllActive: this.forceAllTiles });
@@ -237,6 +249,26 @@ export class CpuTsBackend implements ComputeBackend {
   }
 
   attachMassLedger(ledger: MassBalanceLedger | null): void { this.ledger = ledger; }
+
+  /** Shares external Kahan depth carry buffers (e.g. SimEngine.subsurfaceCarry) to avoid carry invalidation. */
+  attachDepthCarry(hCarry: Float32Array | null, hPrev: Float32Array | null): void {
+    if (hCarry === null && hPrev === null) {
+      this.ownsCarry = true;
+      this.hCarry = null;
+      this.hPrev = null;
+      return;
+    }
+    if (!hCarry || !hPrev || hCarry.length !== hPrev.length) {
+      throw new RangeError('hCarry and hPrev must both be provided with matching lengths.');
+    }
+    if (this.compiledBoundaries && hCarry.length !== this.compiledBoundaries.nx * this.compiledBoundaries.ny) {
+      throw new RangeError('Attached depth carry length does not match initialized arena cellCount.');
+    }
+    this.hCarry = hCarry;
+    this.hPrev = hPrev;
+    this.ownsCarry = false;
+  }
+
   getSimTimeSec(): number { return this.simTimeSec; }
   getLastStepDetails(): StepSweDetails { return this.lastStep; }
 
@@ -269,6 +301,7 @@ export class CpuTsBackend implements ComputeBackend {
     this.compiledBoundaries = null;
     this.hCarry = null;
     this.hPrev = null;
+    this.ownsCarry = true;
     this.ledger = null;
     this.simTimeSec = 0;
   }

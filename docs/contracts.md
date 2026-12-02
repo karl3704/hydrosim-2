@@ -69,11 +69,15 @@ export interface SimStateArena {
 ```ts
 export interface ComputeBackend {
   readonly id: 'cpu-ts' | 'wasm-simd' | 'webgpu-swe';
-  init(arena: SimStateArena, boundaries: BoundarySpec[]): void;
-  stepSwe(arena: SimStateArena, dtMax: number): { dtUsed: number; maxVel: number };
+  init(arena: SimStateArena, boundaries: readonly BoundarySpec[]): void;
+  stepSwe(arena: SimStateArena, dtMax: number): { dtUsed: number; maxVel: number; inflowM3?: number; outflowM3?: number };
+  getLastStepDetails?(): { inflowM3: number; outflowM3: number };
+  attachDepthCarry?(hCarry: Float32Array | null, hPrev: Float32Array | null): void;
+  setSimTimeSec?(tSec: number): void;
+  dispose?(): void;
 }
 
-export type BoundaryType = 'open' | 'wall' | 'inflow' | 'fixed_stage';
+export type BoundaryType = 'open' | 'free_outfall' | 'wall' | 'inflow' | 'fixed_stage';
 
 export interface BoundarySpec {
   readonly side: 'N' | 'S' | 'E' | 'W';

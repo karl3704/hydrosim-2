@@ -4,7 +4,7 @@ export type ComputeBackendId = 'cpu-ts' | 'wasm-simd' | 'webgpu-swe';
 
 export type BoundarySide = 'N' | 'S' | 'E' | 'W';
 
-export type BoundaryType = 'open' | 'wall' | 'inflow' | 'fixed_stage';
+export type BoundaryType = 'open' | 'free_outfall' | 'wall' | 'inflow' | 'fixed_stage';
 
 export interface TimeSeriesPoint {
   readonly tSec: number;
@@ -23,6 +23,13 @@ export interface BoundarySpec {
 export interface SweStepResult {
   readonly dtUsed: number;
   readonly maxVel: number;
+  readonly inflowM3?: number;
+  readonly outflowM3?: number;
+}
+
+export interface SweMassFluxSummary {
+  readonly inflowM3: number;
+  readonly outflowM3: number;
 }
 
 /**
@@ -33,6 +40,9 @@ export interface ComputeBackend {
   readonly id: ComputeBackendId;
   init(arena: SimStateArena, boundaries: readonly BoundarySpec[]): void;
   stepSwe(arena: SimStateArena, dtMax: number): SweStepResult;
+  getLastStepDetails?(): SweMassFluxSummary;
+  attachDepthCarry?(hCarry: Float32Array | null, hPrev: Float32Array | null): void;
+  setSimTimeSec?(tSec: number): void;
   dispose?(): void;
 }
 

@@ -1,8 +1,9 @@
 import { reconcileArenaMassBalance, recordMassFluxes, type MassBalanceLedger } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
 import { SOIL_MATERIALS } from '../state/soilProfiles';
+import { VEGETATION_SPECS, type Season } from '../state/vegetationSpecs';
 import { validateCarryState, type SubsurfaceCarryState } from '../subsurface/infiltration';
-import { VEGETATION_SPECS, validateCanopyCarryState, type CanopyCarryState, type Season } from './interception';
+import { validateCanopyCarryState, type CanopyCarryState } from './interception';
 
 const LATENT_HEAT_MJ_PER_KG = 2.45;
 const SOLAR_CONSTANT_MJ_M2_MIN = 0.082;
@@ -164,11 +165,18 @@ export function stepEvapotranspiration(
         canopyEvapDepth += actual; remEt0 = Math.max(0, remEt0 - actual);
       }
       if (remEt0 > 0 && p.evaporateSurfaceWater) {
+        const hOld = h[i] ?? 0;
         const hExact = readExact(h, hPrev, hBuf, i);
         if (hExact > 0) {
           const actual = extractReservoir(h, hPrev, hBuf, i, hExact, Math.min(hExact, remEt0), 1);
           surfaceEvapDepth += actual; remEt0 = Math.max(0, remEt0 - actual);
-          if ((h[i] ?? 0) <= 0) { qx[i] = 0; qy[i] = 0; }
+          const hNew = h[i] ?? 0;
+          const qxi = qx[i] ?? 0; const qyi = qy[i] ?? 0;
+          if (hNew <= 0) { qx[i] = 0; qy[i] = 0; }
+          else if ((qxi !== 0 || qyi !== 0) && hOld > 0 && hNew < hOld) {
+            const ratio = hNew / hOld;
+            qx[i] = qxi * ratio; qy[i] = qyi * ratio;
+          }
         }
       }
       if (remEt0 > 0) {

@@ -1,106 +1,34 @@
-import { activateBoundaryTiles, compileBoundaries, type CompiledBoundaries } from '../hydro/boundaries';
+import { compileBoundaries, type CompiledBoundaries } from '../hydro/boundaries';
 import {
   compileGauges, createGaugeHydrographStats, sampleGauges, updateGaugeHydrographStats,
   type CompiledGauge, type GaugeHydrographStats, type GaugeReading, type GaugeStationSpec,
 } from '../hydro/gauges';
 import {
-  compileHyetograph, getNextHyetographTransitionSec, integrateHyetographInterval, sampleHyetograph,
+  compileHyetograph, integrateHyetographInterval,
   type CompiledHyetograph, type StormHyetograph,
 } from '../hydro/hyetograph';
 import {
   cloneMassBalanceLedger, computeArenaStorage, createMassBalanceLedgerFromArena,
-  reconcileArenaMassBalance, recordMassFluxes, type MassBalanceLedger, type StorageBreakdown,
+  reconcileArenaMassBalance, type MassBalanceLedger,
 } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
-import { activateAllTiles, countActiveTiles, rebuildActiveTiles } from '../state/tileMask';
-import {
-  createSubsurfaceCarryState, resetSubsurfaceCarryState, stepInfiltration,
-  type InfiltrationParams, type SubsurfaceCarryState,
-} from '../subsurface/infiltration';
-import {
-  createLateralFlowWorkspace, stepLateralFlow, type LateralFlowParams, type LateralFlowWorkspace,
-} from '../subsurface/lateralFlow';
-import { stepPercolation, type PercolationParams } from '../subsurface/percolation';
+import { createSubsurfaceCarryState, resetSubsurfaceCarryState, type SubsurfaceCarryState } from '../subsurface/infiltration';
+import { createLateralFlowWorkspace, type LateralFlowWorkspace } from '../subsurface/lateralFlow';
 import { createFaceFluxOut, type FaceFluxOut } from '../swe/hllFlux';
 import { CpuTsBackend, stepSwe } from '../swe/stepSwe';
-import { stepEvapotranspiration, type EvapotranspirationParams } from '../vegetation/evapotranspiration';
 import {
-  createCanopyCarryState, resetCanopyCarryState, stepInterceptionAndRainfall, syncVegetationSeason,
+  createCanopyCarryState, resetCanopyCarryState, syncVegetationSeason,
   type CanopyCarryState, type Season,
 } from '../vegetation/interception';
 import { type BoundarySpec, type ComputeBackend } from './computeBackend';
+import {
+  applyRainfallInterval, planStepWindow, runSlowFlush, runSubsurfaceFlush,
+  type SimEngineConfig, type SimHydroDiagnostics, type SimStepResult, type TelemetrySnapshot,
+} from './multiRateScheduler';
 
-export interface SimEngineConfig {
-  readonly arena: SimStateArena;
-  readonly boundaries?: readonly BoundarySpec[];
-  readonly gauges?: readonly GaugeStationSpec[];
-  readonly hyetograph?: StormHyetograph;
-  readonly season?: Season;
-  readonly defaultTempC?: number;
-  readonly backend?: ComputeBackend;
-  readonly dtSweMaxSec?: number;
-  readonly dtSubSec?: number;
-  readonly dtSlowSec?: number;
-  readonly dryFastForwardDtSec?: number;
-  readonly enableSubsurface?: boolean;
-  readonly enableLateralFlow?: boolean;
-  readonly enableVegetation?: boolean;
-  readonly enableEt?: boolean;
-  readonly syncVegetationOnInit?: boolean;
-  readonly infiltrationParams?: Partial<InfiltrationParams>;
-  readonly percolationParams?: Partial<PercolationParams>;
-  readonly lateralFlowParams?: Partial<LateralFlowParams>;
-  readonly etParams?: Partial<EvapotranspirationParams>;
-  readonly sweOptions?: { readonly cfl?: number; readonly dtMin?: number; readonly forceAllTiles?: boolean };
-}
-
-export interface TelemetrySnapshot {
-  readonly simTimeSec: number;
-  readonly dtSweSec: number;
-  readonly rainMmPerHr: number;
-  readonly totalOutflowM3s: number;
-  readonly gauges: ReadonlyArray<GaugeReading>;
-  readonly massBalance: MassBalanceLedger;
-  readonly stepMs: number;
-}
-
-export interface SimStepResult {
-  readonly dtUsedSec: number;
-  readonly simTimeSec: number;
-  readonly maxVel: number;
-  readonly rainMmPerHr: number;
-  readonly dryFastForward: boolean;
-  readonly gauges: ReadonlyArray<GaugeReading>;
-}
-
-export interface SimHydroDiagnostics {
-  readonly simTimeSec: number;
-  readonly cumInterceptionM3: number;
-  readonly cumThroughfallM3: number;
-  readonly cumInfiltrationM3: number;
-  readonly cumExfiltrationM3: number;
-  readonly storage: StorageBreakdown;
-  readonly massBalance: MassBalanceLedger;
-}
+export type { SimEngineConfig, SimHydroDiagnostics, SimStepResult, TelemetrySnapshot };
 
 const EMPTY_HYETOGRAPH: StormHyetograph = { segments: [] };
-
-function applyDirectRainfall(
-  arena: SimStateArena, rainDepthM: number, carry: SubsurfaceCarryState, ledger: MassBalanceLedger,
-): number {
-  const { cellCount, h } = arena;
-  const { hCarry, hPrev } = carry;
-  for (let i = 0; i < cellCount; i++) {
-    const hCur = h[i] ?? 0;
-    const hExact = (hCur === (hPrev[i] ?? 0) ? hCur + (hCarry[i] ?? 0) : hCur) + rainDepthM;
-    const hNext = Math.fround(hExact);
-    h[i] = hNext; hPrev[i] = hNext; hCarry[i] = hExact - hNext;
-  }
-  activateAllTiles(arena.activeTiles);
-  const rainM3 = rainDepthM * cellCount * arena.config.dx * arena.config.dx;
-  recordMassFluxes(ledger, { rainM3 });
-  return rainM3;
-}
 
 /** Multi-rate headless engine conservatively coupling 2D SWE, subsurface, vegetation/ET, BCs & gauges. */
 export class SimEngine {
@@ -141,12 +69,16 @@ export class SimEngine {
     }
     this.ledger = createMassBalanceLedgerFromArena(this.arena);
     this.compiledBoundaries = compileBoundaries(this.arena.config, config.boundaries ?? []);
-    if (config.backend) {
-      config.backend.init(this.arena, config.boundaries ?? []);
-      if (config.backend instanceof CpuTsBackend) config.backend.attachMassLedger(this.ledger);
-    }
+    if (config.backend) this.initBackend(config.backend, config.boundaries ?? []);
     this.compiledHyetograph = compileHyetograph(config.hyetograph ?? EMPTY_HYETOGRAPH, config.defaultTempC ?? 18);
     this.setGauges(config.gauges ?? []);
+  }
+
+  private initBackend(backend: ComputeBackend, boundaries: readonly BoundarySpec[]): void {
+    backend.init(this.arena, boundaries);
+    backend.attachDepthCarry?.(this.subsurfaceCarry.hCarry, this.subsurfaceCarry.hPrev);
+    if (backend instanceof CpuTsBackend) backend.attachMassLedger(this.ledger);
+    backend.setSimTimeSec?.(this.simTimeSec);
   }
 
   getSimTimeSec(): number { return this.simTimeSec; }
@@ -157,13 +89,7 @@ export class SimEngine {
 
   setBoundaries(boundaries: readonly BoundarySpec[]): void {
     this.compiledBoundaries = compileBoundaries(this.arena.config, boundaries);
-    if (this.cfg.backend) {
-      this.cfg.backend.init(this.arena, boundaries);
-      if (this.cfg.backend instanceof CpuTsBackend) {
-        this.cfg.backend.attachMassLedger(this.ledger);
-        this.cfg.backend.setSimTimeSec(this.simTimeSec);
-      }
-    }
+    if (this.cfg.backend) this.initBackend(this.cfg.backend, boundaries);
   }
 
   setGauges(gauges: readonly GaugeStationSpec[]): void {
@@ -187,12 +113,12 @@ export class SimEngine {
   private flushSubsurface(): void {
     if (this.subAccumSec <= 0) return;
     if (this.cfg.enableSubsurface ?? true) {
-      const inf = stepInfiltration(this.arena, this.subAccumSec, { params: this.cfg.infiltrationParams, carry: this.subsurfaceCarry });
-      const perc = stepPercolation(this.arena, this.subAccumSec, {
-        params: this.cfg.percolationParams, carry: this.subsurfaceCarry, activateTilesOnExfiltration: true,
-      });
-      this.cumInfiltrationM3 += inf.infiltratedVolumeM3;
-      this.cumExfiltrationM3 += perc.exfiltratedVolumeM3;
+      const res = runSubsurfaceFlush(
+        this.arena, this.subAccumSec, this.subsurfaceCarry,
+        this.cfg.infiltrationParams, this.cfg.percolationParams,
+      );
+      this.cumInfiltrationM3 += res.infiltratedM3;
+      this.cumExfiltrationM3 += res.exfiltratedM3;
     }
     this.subAccumSec = 0;
   }
@@ -200,19 +126,13 @@ export class SimEngine {
   private flushSlowProcesses(): void {
     if (this.slowAccumSec <= 0) return;
     const meanTempC = this.slowTempWeightedSum / this.slowAccumSec;
-    if ((this.cfg.enableSubsurface ?? true) && (this.cfg.enableLateralFlow ?? true)) {
-      const lat = stepLateralFlow(this.arena, this.slowAccumSec, {
-        params: this.cfg.lateralFlowParams, carry: this.subsurfaceCarry,
-        workspace: this.lateralWorkspace, activateTilesOnExfiltration: true,
-      });
-      this.cumExfiltrationM3 += lat.exfiltratedVolumeM3;
-    }
-    if (this.cfg.enableEt ?? true) {
-      stepEvapotranspiration(this.arena, this.slowAccumSec, meanTempC, this.season, {
-        params: this.cfg.etParams, ledger: this.ledger,
-        subsurfaceCarry: this.subsurfaceCarry, canopyCarry: this.canopyCarry, reconcileLedger: false,
-      });
-    }
+    this.cumExfiltrationM3 += runSlowFlush(
+      this.arena, this.slowAccumSec, meanTempC, this.season,
+      (this.cfg.enableSubsurface ?? true) && (this.cfg.enableLateralFlow ?? true),
+      this.cfg.enableEt ?? true,
+      this.ledger, this.subsurfaceCarry, this.canopyCarry, this.lateralWorkspace,
+      this.cfg.lateralFlowParams, this.cfg.etParams,
+    );
     this.slowAccumSec = 0;
     this.slowTempWeightedSum = 0;
   }
@@ -220,46 +140,43 @@ export class SimEngine {
   private runStepInternal(dtMaxSec: number, reconcileNow: boolean): SimStepResult {
     if (!Number.isFinite(dtMaxSec) || dtMaxSec <= 0) throw new RangeError(`dtMaxSec must be > 0, got ${dtMaxSec}.`);
     const t0 = this.simTimeSec;
-    const nextTrans = getNextHyetographTransitionSec(this.compiledHyetograph, t0);
-    const pt = sampleHyetograph(this.compiledHyetograph, t0);
+    const plan = planStepWindow({
+      arena: this.arena,
+      boundaries: this.compiledBoundaries,
+      hyetograph: this.compiledHyetograph,
+      t0,
+      dtMaxSec,
+      dtSweMaxSec: this.cfg.dtSweMaxSec ?? 1,
+      dryFastForwardDtSec: this.cfg.dryFastForwardDtSec ?? 300,
+      forceAllTiles: this.cfg.sweOptions?.forceAllTiles,
+    });
 
-    rebuildActiveTiles(this.arena, { wetEps: 0, halo: 'cardinal', forceAllActive: this.cfg.sweOptions?.forceAllTiles });
-    if (!this.cfg.sweOptions?.forceAllTiles) activateBoundaryTiles(this.arena, this.compiledBoundaries, t0);
-    const dryFastForward = countActiveTiles(this.arena.activeTiles) === 0 && !pt.isRaining;
-
-    let dtCap = Math.min(dtMaxSec, dryFastForward ? (this.cfg.dryFastForwardDtSec ?? 300) : (this.cfg.dtSweMaxSec ?? 1));
-    if (nextTrans !== null && nextTrans - t0 > 1e-9 && nextTrans - t0 < dtCap) dtCap = nextTrans - t0;
-
-    let dtUsed = dtCap; let maxVel = 0; let outflowM3 = 0;
-    if (!dryFastForward) {
+    let dtUsed = plan.dtCap; let maxVel = 0; let outflowM3 = 0;
+    if (!plan.dryFastForward) {
       if (this.cfg.backend) {
-        const res = this.cfg.backend.stepSwe(this.arena, dtCap);
-        dtUsed = res.dtUsed; maxVel = res.maxVel;
+        const res = this.cfg.backend.stepSwe(this.arena, plan.dtCap);
+        dtUsed = res.dtUsed;
+        maxVel = res.maxVel;
+        outflowM3 = res.outflowM3 ?? this.cfg.backend.getLastStepDetails?.().outflowM3 ?? 0;
       } else {
-        const res = stepSwe(this.arena, this.compiledBoundaries, dtCap, {
+        const res = stepSwe(this.arena, this.compiledBoundaries, plan.dtCap, {
           simTimeSec: t0, cfl: this.cfg.sweOptions?.cfl, dtMin: this.cfg.sweOptions?.dtMin,
           forceAllTiles: this.cfg.sweOptions?.forceAllTiles, ledger: this.ledger, fluxOut: this.fluxOut,
           hCarry: this.subsurfaceCarry.hCarry, hPrev: this.subsurfaceCarry.hPrev,
         });
         dtUsed = res.dtUsed; maxVel = res.maxVel; outflowM3 = res.outflowM3;
       }
-    } else if (this.cfg.backend instanceof CpuTsBackend) {
-      this.cfg.backend.setSimTimeSec(t0 + dtUsed);
+    } else {
+      this.cfg.backend?.setSimTimeSec?.(t0 + dtUsed);
     }
 
     const integral = integrateHyetographInterval(this.compiledHyetograph, t0, t0 + dtUsed);
-    if (integral.rainDepthM > 0) {
-      if (this.cfg.enableVegetation ?? true) {
-        const res = stepInterceptionAndRainfall(this.arena, integral.meanRainRateMs, dtUsed, {
-          ledger: this.ledger, subsurfaceCarry: this.subsurfaceCarry, canopyCarry: this.canopyCarry,
-          activateTilesOnThroughfall: true, reconcileLedger: false,
-        });
-        this.cumInterceptionM3 += res.interceptedVolumeM3;
-        this.cumThroughfallM3 += res.throughfallVolumeM3;
-      } else {
-        this.cumThroughfallM3 += applyDirectRainfall(this.arena, integral.rainDepthM, this.subsurfaceCarry, this.ledger);
-      }
-    }
+    const rainRes = applyRainfallInterval(
+      this.arena, integral.rainDepthM, integral.meanRainRateMs, dtUsed,
+      this.cfg.enableVegetation ?? true, this.ledger, this.subsurfaceCarry, this.canopyCarry,
+    );
+    this.cumInterceptionM3 += rainRes.interceptedM3;
+    this.cumThroughfallM3 += rainRes.throughfallM3;
 
     this.subAccumSec += dtUsed;
     this.slowAccumSec += dtUsed;
@@ -272,11 +189,16 @@ export class SimEngine {
     this.lastRainMmPerHr = integral.meanIntensityMmPerHr;
     this.lastOutflowM3s = dtUsed > 0 ? outflowM3 / dtUsed : 0;
     this.lastGaugeReadings = sampleGauges(this.arena, this.compiledGauges, this.fluxOut);
+    // During dry fast-forward SWE did not route surface flow; avoid multiplying post-flush trickle by FF dt.
+    const gaugeDtSec = plan.dryFastForward ? 0 : dtUsed;
     for (let i = 0; i < this.lastGaugeReadings.length; i++) {
-      updateGaugeHydrographStats(this.gaugeStats[i]!, this.lastGaugeReadings[i]!, this.simTimeSec, dtUsed);
+      updateGaugeHydrographStats(this.gaugeStats[i]!, this.lastGaugeReadings[i]!, this.simTimeSec, gaugeDtSec);
     }
     if (reconcileNow) reconcileArenaMassBalance(this.ledger, this.arena);
-    return { dtUsedSec: dtUsed, simTimeSec: this.simTimeSec, maxVel, rainMmPerHr: this.lastRainMmPerHr, dryFastForward, gauges: this.lastGaugeReadings };
+    return {
+      dtUsedSec: dtUsed, simTimeSec: this.simTimeSec, maxVel,
+      rainMmPerHr: this.lastRainMmPerHr, dryFastForward: plan.dryFastForward, gauges: this.lastGaugeReadings,
+    };
   }
 
   step(dtMaxSec = this.cfg.dtSweMaxSec ?? 1): SimStepResult { return this.runStepInternal(dtMaxSec, true); }

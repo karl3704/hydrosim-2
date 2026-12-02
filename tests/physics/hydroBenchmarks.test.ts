@@ -3,27 +3,19 @@ import { type BoundarySpec } from '../../src/core/engine/computeBackend';
 import { SimEngine } from '../../src/core/engine/simEngine';
 import { type GaugeStationSpec } from '../../src/core/hydro/gauges';
 import {
-  compileHyetograph,
-  createTriangularStorm,
-  createUniformStorm,
-  integrateHyetographInterval,
-  type StormHyetograph,
+  compileHyetograph, createTriangularStorm, createUniformStorm,
+  integrateHyetographInterval, type StormHyetograph,
 } from '../../src/core/hydro/hyetograph';
-import { MASS_BALANCE_TOLERANCE, isMassConserved } from '../../src/core/hydro/massBalance';
+import {
+  MASS_BALANCE_TOLERANCE, computeThroughputMassError, isMassConserved, type MassBalanceLedger,
+} from '../../src/core/hydro/massBalance';
 import { cellIndex, createGridConfig, createSimStateArena, layerIndex } from '../../src/core/state/arena';
 import {
-  DEFAULT_SOIL_PROFILES,
-  SOIL_MATERIAL_IDS,
-  applySoilProfileToArena,
-  type SoilLayerTemplate,
+  DEFAULT_SOIL_PROFILES, SOIL_MATERIAL_IDS, applySoilProfileToArena, type SoilLayerTemplate,
 } from '../../src/core/state/soilProfiles';
 import { initializeWaterTable } from '../../src/core/subsurface/waterTableInit';
 import { computePotentialEt0Ms } from '../../src/core/vegetation/evapotranspiration';
-import {
-  VEG_TYPES,
-  applyVegetationToArena,
-  computeEffectiveLai,
-} from '../../src/core/vegetation/interception';
+import { VEG_TYPES, applyVegetationToArena, computeEffectiveLai } from '../../src/core/vegetation/interception';
 
 function buildValleyDem(nx: number, ny: number, dx: number, slopeX: number, valleySlopeY: number): Float32Array {
   const z = new Float32Array(nx * ny);
@@ -55,6 +47,11 @@ function meanLayerTheta(arena: ReturnType<typeof createSimStateArena>, layers: r
     }
   }
   return count > 0 ? sum / count : 0;
+}
+
+function expectStrictHydroMassConservation(mb: MassBalanceLedger): void {
+  expect(isMassConserved(mb, MASS_BALANCE_TOLERANCE)).toBe(true);
+  expect(computeThroughputMassError(mb)).toBeLessThan(MASS_BALANCE_TOLERANCE);
 }
 
 describe('Gate 4: Hydrological Process Benchmarks (Vegetation, ET, Multi-Rate SimEngine)', () => {
@@ -100,46 +97,50 @@ describe('Gate 4: Hydrological Process Benchmarks (Vegetation, ET, Multi-Rate Si
     expect(computePotentialEt0Ms(-2, 'winter')).toBe(0);
   });
 
-  it('Hortonian infiltration-excess: bone-dry crusted topsoil generates immediate runoff while deep soil stays dry', () => {
-    const arena = createSimStateArena(createGridConfig({ nx: 16, ny: 16, dx: 4, nLayers: 6 }));
-    arena.z.set(buildValleyDem(16, 16, 4, 0.025, 0.01));
+  it('Hortonian infiltration-excess: bone-dry crusted topsoil generates immediate runoff vs. uncrusted control', () => {
     const dryCrustProfile: SoilLayerTemplate[] = [
-      { materialId: SOIL_MATERIAL_IDS.CLAY_LOAM, thicknessM: 0.06, initialSaturation: 0.02 },
-      { materialId: SOIL_MATERIAL_IDS.CLAY_LOAM, thicknessM: 0.2, initialSaturation: 0.1 },
-      { materialId: SOIL_MATERIAL_IDS.CLAY, thicknessM: 0.4, initialSaturation: 0.2 },
-      { materialId: SOIL_MATERIAL_IDS.CLAY, thicknessM: 0.6, initialSaturation: 0.2 },
+      { materialId: SOIL_MATERIAL_IDS.LOAMY_SAND, thicknessM: 0.2, initialSaturation: 0.01 },
+      { materialId: SOIL_MATERIAL_IDS.LOAMY_SAND, thicknessM: 0.3, initialSaturation: 0.1 },
+      { materialId: SOIL_MATERIAL_IDS.SANDY_LOAM, thicknessM: 0.4, initialSaturation: 0.2 },
+      { materialId: SOIL_MATERIAL_IDS.CLAY_LOAM, thicknessM: 0.6, initialSaturation: 0.2 },
       { materialId: SOIL_MATERIAL_IDS.FRACTURED_ROCK, thicknessM: 1.0, initialSaturation: 0.2 },
       { materialId: SOIL_MATERIAL_IDS.BEDROCK, thicknessM: 2.0, initialSaturation: 0.2 },
     ];
-    applySoilProfileToArena(arena, dryCrustProfile);
-    applyVegetationToArena(arena, VEG_TYPES.BARE, 0, 'summer');
-
-    const engine = new SimEngine({
-      arena,
-      boundaries: eastOpenBoundary(16),
-      gauges: [outletGauge(16, 16)],
-      hyetograph: createUniformStorm(900, 90, 25),
-      season: 'summer',
-      enableEt: false,
-    });
-    engine.advance(1200);
-
-    const stats = engine.getGaugeStats()[0]!;
-    const diag = engine.getHydroDiagnostics();
-    let maxDeepSatRatio = 0;
-    for (let k = 3; k < 6; k++) {
-      for (let i = 0; i < arena.cellCount; i++) {
-        const idx = layerIndex(arena.cellCount, k, i);
-        const ratio = (arena.layerTheta[idx] ?? 0) / (arena.layerPorosity[idx] ?? 1);
-        if (ratio > maxDeepSatRatio) maxDeepSatRatio = ratio;
+    const runHortonian = (minCrustFactor: number) => {
+      const arena = createSimStateArena(createGridConfig({ nx: 16, ny: 16, dx: 4, nLayers: 6 }));
+      arena.z.set(buildValleyDem(16, 16, 4, 0.025, 0.01));
+      applySoilProfileToArena(arena, dryCrustProfile);
+      applyVegetationToArena(arena, VEG_TYPES.BARE, 0, 'summer');
+      const engine = new SimEngine({
+        arena, boundaries: eastOpenBoundary(16), gauges: [outletGauge(16, 16)],
+        hyetograph: createUniformStorm(600, 90, 25), season: 'summer', enableEt: false,
+        infiltrationParams: { minCrustFactor },
+      });
+      engine.advance(600);
+      const stormEndInfilM3 = engine.getHydroDiagnostics().cumInfiltrationM3;
+      engine.advance(300);
+      let maxDeepSatRatio = 0;
+      for (let k = 3; k < 6; k++) {
+        for (let i = 0; i < arena.cellCount; i++) {
+          const idx = layerIndex(arena.cellCount, k, i);
+          maxDeepSatRatio = Math.max(maxDeepSatRatio, (arena.layerTheta[idx] ?? 0) / (arena.layerPorosity[idx] ?? 1));
+        }
       }
-    }
+      return { stats: engine.getGaugeStats()[0]!, diag: engine.getHydroDiagnostics(), stormEndInfilM3, maxDeepSatRatio };
+    };
 
-    expect(stats.peakDischargeM3s).toBeGreaterThan(0.05);
-    expect(stats.cumVolumeM3).toBeGreaterThan(10);
-    expect(diag.cumThroughfallM3).toBeGreaterThan(diag.cumInfiltrationM3 * 1.5);
-    expect(maxDeepSatRatio).toBeLessThan(0.6);
-    expect(isMassConserved(diag.massBalance, MASS_BALANCE_TOLERANCE)).toBe(true);
+    const crusted = runHortonian(0.15);
+    const uncrusted = runHortonian(1.0);
+
+    expect(crusted.stats.peakDischargeM3s).toBeGreaterThan(0.02);
+    expect(crusted.stats.cumVolumeM3).toBeGreaterThan(5);
+    expect(crusted.stats.peakDischargeM3s).toBeGreaterThan(uncrusted.stats.peakDischargeM3s * 3);
+    expect(crusted.stats.cumVolumeM3).toBeGreaterThan(uncrusted.stats.cumVolumeM3 * 3);
+    expect(crusted.stormEndInfilM3).toBeLessThan(uncrusted.stormEndInfilM3 * 0.7);
+    expect(crusted.diag.cumInfiltrationM3).toBeLessThan(uncrusted.diag.cumInfiltrationM3 * 0.85);
+    expect(crusted.maxDeepSatRatio).toBeLessThan(0.6);
+    expectStrictHydroMassConservation(crusted.diag.massBalance);
+    expectStrictHydroMassConservation(uncrusted.diag.massBalance);
   });
 
   it('Dunne saturation-excess: pre-saturated permeable valley generates overland flow under mild rain (I << Ks)', () => {
@@ -173,7 +174,7 @@ describe('Gate 4: Hydrological Process Benchmarks (Vegetation, ET, Multi-Rate Si
     expect(stats.peakDischargeM3s).toBeGreaterThan(0.005);
     expect(stats.cumVolumeM3).toBeGreaterThan(2);
     expect(diag.cumExfiltrationM3).toBeGreaterThan(0);
-    expect(isMassConserved(diag.massBalance, MASS_BALANCE_TOLERANCE)).toBe(true);
+    expectStrictHydroMassConservation(diag.massBalance);
   });
 
   it('Throughflow & Baseflow recession: incised channel sustains positive discharge after storm ceases', () => {
@@ -211,7 +212,7 @@ describe('Gate 4: Hydrological Process Benchmarks (Vegetation, ET, Multi-Rate Si
 
     expect(diag.cumExfiltrationM3 - exfilBeforeRecession).toBeGreaterThan(0.5);
     expect(reading.dischargeM3s).toBeGreaterThan(0);
-    expect(isMassConserved(diag.massBalance, MASS_BALANCE_TOLERANCE)).toBe(true);
+    expectStrictHydroMassConservation(diag.massBalance);
   });
 
   it('Forest vs. Urban hydrograph: mature forest gives longer lag time, lower peak Q, and higher retention', () => {
@@ -260,8 +261,8 @@ describe('Gate 4: Hydrological Process Benchmarks (Vegetation, ET, Multi-Rate Si
     expect(forest.stats.timeToPeakSec).toBeGreaterThan(urban.stats.timeToPeakSec + 60);
     expect(forest.diag.cumInterceptionM3).toBeGreaterThan(urban.diag.cumInterceptionM3 * 10);
     expect(forest.diag.cumInfiltrationM3).toBeGreaterThan(urban.diag.cumInfiltrationM3 * 5);
-    expect(isMassConserved(forest.diag.massBalance, MASS_BALANCE_TOLERANCE)).toBe(true);
-    expect(isMassConserved(urban.diag.massBalance, MASS_BALANCE_TOLERANCE)).toBe(true);
+    expectStrictHydroMassConservation(forest.diag.massBalance);
+    expectStrictHydroMassConservation(urban.diag.massBalance);
   });
 
   it('Multi-day ET drying: 3-day dry interval lowers rootzone moisture and reduces Storm #2 peak Q vs. no-ET control', () => {
@@ -293,7 +294,7 @@ describe('Gate 4: Hydrological Process Benchmarks (Vegetation, ET, Multi-Rate Si
       applyVegetationToArena(arena, VEG_TYPES.DECIDUOUS_FOREST, 20, 'summer');
       const engine = new SimEngine({
         arena,
-        boundaries: eastOpenBoundary(16),
+        boundaries: [{ side: 'E', rangeStart: 0, rangeEnd: 15, type: 'free_outfall' }],
         gauges: [outletGauge(16, 16)],
         hyetograph: multiStorm,
         season: 'summer',
@@ -328,7 +329,7 @@ describe('Gate 4: Hydrological Process Benchmarks (Vegetation, ET, Multi-Rate Si
     expect(noEt.storm2Stats.peakDischargeM3s).toBeGreaterThan(0.02);
     expect(withEt.storm2Stats.peakDischargeM3s).toBeLessThan(noEt.storm2Stats.peakDischargeM3s * 0.85);
     expect(withEt.storm2Stats.cumVolumeM3).toBeLessThan(noEt.storm2Stats.cumVolumeM3);
-    expect(isMassConserved(withEt.diag.massBalance, MASS_BALANCE_TOLERANCE)).toBe(true);
-    expect(isMassConserved(noEt.diag.massBalance, MASS_BALANCE_TOLERANCE)).toBe(true);
+    expectStrictHydroMassConservation(withEt.diag.massBalance);
+    expectStrictHydroMassConservation(noEt.diag.massBalance);
   });
 });

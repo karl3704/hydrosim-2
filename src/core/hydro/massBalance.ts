@@ -118,12 +118,20 @@ export function getMassBalanceErrorM3(ledger: MassBalanceLedger): number {
 export function computeRelativeMassError(ledger: MassBalanceLedger): number {
   const absResidual = Math.abs(getMassBalanceErrorM3(ledger));
   const totalInputs = ledger.initialStorageM3 + ledger.cumRainM3 + ledger.cumInflowM3;
-  const totalOutputs = ledger.cumOutflowM3 + ledger.cumEtM3;
-  const scale = Math.max(totalInputs, ledger.currentStorageM3, totalOutputs);
-  if (scale === 0) {
+  if (totalInputs === 0) {
     return absResidual === 0 ? 0 : 1;
   }
-  return absResidual / scale;
+  return absResidual / Math.max(totalInputs, 1e-3);
+}
+
+/** Stricter throughput-normalized mass error: |Error| / max(V_rain + V_in + V_out + V_ET, 1e-3). */
+export function computeThroughputMassError(ledger: MassBalanceLedger): number {
+  const absResidual = Math.abs(getMassBalanceErrorM3(ledger));
+  const throughput = ledger.cumRainM3 + ledger.cumInflowM3 + ledger.cumOutflowM3 + ledger.cumEtM3;
+  if (throughput === 0) {
+    return computeRelativeMassError(ledger);
+  }
+  return absResidual / Math.max(throughput, 1e-3);
 }
 
 export function recordMassFluxes(ledger: MassBalanceLedger, delta: MassFluxDelta): void {

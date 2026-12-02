@@ -72,10 +72,11 @@ Each `(cell, layer)` stores its own editable `thickness dz [m]`, `materialId [u8
 
 ## 5. Boundary Conditions & Virtual Gauging Stations
 - **Boundary Segments (N/S/E/W or edge masks):**
-  - `OPEN_TRANSMISSIVE`: zero-gradient outflow (`q_ghost = max(0, q_in)`), exact flux integrated into `cumOutflow`.
-  - `CLOSED_WALL`: reflective zero-flux boundary.
-  - `INFLOW_HYDROGRAPH`: prescribed discharge `Q(t)` distributed across wet channel cells at boundary, tracked in `cumInflow`.
-  - `FIXED_STAGE`: prescribed water level `η_bc(t)` (coastal/tidal/lake boundary), net exchange tracked in `cumInflow`/`cumOutflow`.
+  - `OPEN_TRANSMISSIVE` (`'open'`): zero-gradient outflow (`h_ghost = h_in`, `q_ghost = max(0, q_in)`, `z_ghost = z_in`), preserves Lake-at-Rest for still water, exact flux integrated into `cumOutflow`.
+  - `FREE_OUTFALL` (`'free_outfall'`): dry-ghost critical-depth overfall (`h_ghost = 0`, `q_ghost = 0`) for steep chutes and free-draining catchment outlets, exact flux integrated into `cumOutflow`.
+  - `CLOSED_WALL` (`'wall'`): reflective zero-flux boundary.
+  - `INFLOW_HYDROGRAPH` (`'inflow'`): prescribed discharge `Q(t)` distributed across wet channel cells at boundary, tracked in `cumInflow`.
+  - `FIXED_STAGE` (`'fixed_stage'`): prescribed water level `η_bc(t)` (coastal/tidal/lake boundary), net exchange tracked in `cumInflow`/`cumOutflow`.
 - **Virtual Gauging Stations:** User/preset transect of grid faces computing exact instantaneous discharge `Q_gauge(t) = Σ (F_h_face · dx) [m³/s]` for the live **Storm Hydrograph** (Lag Time, Peak Discharge, Rising/Falling Limb).
 
 ---
