@@ -11,6 +11,7 @@ import {
   formatVolumeM3,
   isMassErrorHealthy,
 } from '../formatters';
+import { type EditorToolId } from '../editor/editorTypes';
 import { type ControllerNotice, type GaugePeakRecord } from '../simControllerState';
 
 export interface TelemetryHudProps {
@@ -23,7 +24,9 @@ export interface TelemetryHudProps {
   readonly gaugeSpecs: readonly GaugeStationSpec[];
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
   readonly hoveredCell: readonly [number, number] | null;
+  readonly activeEditorTool: EditorToolId;
   readonly notice: ControllerNotice | null;
+  readonly onExitEditorTool: () => void;
   readonly onDismissNotice: () => void;
 }
 
@@ -40,6 +43,8 @@ function formatNoticeMessage(notice: ControllerNotice, locale: Locale, t: Transl
       return t('panel.io.exportError', { reason: notice.detail });
     case 'worker_error':
       return t('error.workerPrefix', { reason: notice.detail });
+    case 'hyetograph_error':
+      return t('storm.errorPrefix', { reason: notice.detail });
   }
 }
 
@@ -54,7 +59,9 @@ export function TelemetryHud(props: TelemetryHudProps) {
     gaugeSpecs,
     gaugePeaks,
     hoveredCell,
+    activeEditorTool,
     notice,
+    onExitEditorTool,
     onDismissNotice,
   } = props;
 
@@ -103,6 +110,15 @@ export function TelemetryHud(props: TelemetryHudProps) {
               {hoveredCell ? `${hoveredCell[0]}, ${hoveredCell[1]}` : t('hud.cellNone')}
             </span>
           </div>
+          {activeEditorTool !== 'navigate' ? (
+            <button
+              type="button"
+              className="hs-btn hs-btn-active hs-btn-compact"
+              onClick={onExitEditorTool}
+            >
+              {t(`editor.tool.${activeEditorTool}`)} · {t('editor.exitTool')}
+            </button>
+          ) : null}
         </div>
 
         {notice ? (

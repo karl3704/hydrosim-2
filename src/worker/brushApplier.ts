@@ -10,14 +10,22 @@ export interface BrushApplyResult {
   readonly massResetNeeded: boolean;
 }
 
-function iterateBrushDisk(
-  arena: SimStateArena,
+export interface BrushDiskCell {
+  readonly x: number;
+  readonly y: number;
+  readonly idx: number;
+  readonly falloff: number;
+}
+
+/** Iterates all cells inside a smoothstep circular brush disk (shared by Worker & UI overlay sync). */
+export function iterateBrushDiskCells(
+  nx: number,
+  ny: number,
   cx: number,
   cy: number,
   radius: number,
   fn: (x: number, y: number, idx: number, falloff: number) => void,
 ): void {
-  const { nx, ny } = arena.config;
   const r = Math.max(0.5, radius);
   const r2 = r * r;
   const xMin = Math.max(0, Math.floor(cx - r));
@@ -35,6 +43,16 @@ function iterateBrushDisk(
       fn(x, y, cellIndex(nx, x, y), falloff);
     }
   }
+}
+
+function iterateBrushDisk(
+  arena: SimStateArena,
+  cx: number,
+  cy: number,
+  radius: number,
+  fn: (x: number, y: number, idx: number, falloff: number) => void,
+): void {
+  iterateBrushDiskCells(arena.config.nx, arena.config.ny, cx, cy, radius, fn);
 }
 
 /** Applies a typed EditorBrushCommand directly onto the Worker's SimStateArena. */
@@ -80,6 +98,7 @@ export function applyEditorBrush(engine: SimEngine, brush: EditorBrushCommand): 
     case 'paint_soil': {
       iterateBrushDisk(arena, brush.centerX, brush.centerY, brush.radiusCells, (x, y, idx) => {
         applySoilProfileToCell(arena, idx, brush.layers);
+        arena.cumInfil[idx] = 0;
         markCellActive(arena, x, y, 'cardinal');
       });
       return { terrainChanged: false, massResetNeeded: true };

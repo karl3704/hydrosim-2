@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { SOIL_MATERIALS } from '../../src/core/state/soilProfiles';
+import { VEGETATION_SPECS } from '../../src/core/state/vegetationSpecs';
 import { de } from '../../src/i18n/de';
 import { en, type TranslationKey } from '../../src/i18n/en';
 import {
@@ -12,6 +14,8 @@ import {
   translateDynamic,
 } from '../../src/i18n/i18n';
 import { PRESET_IDS, createPresetScenario } from '../../src/presets/presetRegistry';
+import { EDITOR_TOOL_IDS, SOIL_PRESET_IDS } from '../../src/ui/editor/editorTypes';
+import { HYETOGRAPH_PRESET_IDS } from '../../src/ui/editor/hyetographPresets';
 
 function extractPlaceholders(value: string): string[] {
   const matches = value.match(/\{\w+\}/g) ?? [];
@@ -38,7 +42,7 @@ describe('i18n EN/DE parity and helpers', () => {
     }
   });
 
-  it('provides EN and DE translations for every built-in preset gauge labelKey', () => {
+  it('provides EN and DE translations for every built-in preset gauge, soil material, vegetation type, tool & storm preset', () => {
     for (const presetId of PRESET_IDS) {
       const scenario = createPresetScenario(presetId, { nx: 16, ny: 16, dx: 4 });
       for (const gauge of scenario.gauges) {
@@ -46,6 +50,21 @@ describe('i18n EN/DE parity and helpers', () => {
         expect(translateDynamic('en', gauge.labelKey)).not.toBe(gauge.labelKey);
         expect(translateDynamic('de', gauge.labelKey)).not.toBe(gauge.labelKey);
       }
+    }
+    for (const mat of SOIL_MATERIALS) {
+      expect(isTranslationKey(mat.nameKey), `Missing soil i18n key ${mat.nameKey}`).toBe(true);
+    }
+    for (const veg of VEGETATION_SPECS) {
+      expect(isTranslationKey(veg.nameKey), `Missing veg i18n key ${veg.nameKey}`).toBe(true);
+    }
+    for (const toolId of EDITOR_TOOL_IDS) {
+      expect(isTranslationKey(`editor.tool.${toolId}`), `Missing tool key ${toolId}`).toBe(true);
+    }
+    for (const soilPreset of SOIL_PRESET_IDS) {
+      expect(isTranslationKey(`editor.soil.preset.${soilPreset}`), `Missing soil preset ${soilPreset}`).toBe(true);
+    }
+    for (const stormPreset of HYETOGRAPH_PRESET_IDS) {
+      expect(isTranslationKey(`storm.preset.${stormPreset}`), `Missing storm preset ${stormPreset}`).toBe(true);
     }
   });
 

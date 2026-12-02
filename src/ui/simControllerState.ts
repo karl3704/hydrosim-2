@@ -1,9 +1,16 @@
 import { type TelemetrySnapshot } from '../core/engine/multiRateScheduler';
+import { type StormHyetograph } from '../core/hydro/hyetograph';
+import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season } from '../core/state/vegetationSpecs';
 import { type LocalizedText, type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type PresetId } from '../presets/presetRegistry';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import { type QualityPresetId, type RendererBridge } from '../renderer/rendererContracts';
+import {
+  createDefaultEditorConfig,
+  sanitizeSoilLayer,
+  type EditorBrushConfig,
+} from './editor/editorTypes';
 
 export interface GaugePeakRecord {
   readonly peakDischargeM3s: number;
@@ -12,7 +19,13 @@ export interface GaugePeakRecord {
 
 export interface ControllerNotice {
   readonly kind: 'info' | 'error';
-  readonly code: 'imported' | 'exported' | 'import_error' | 'export_error' | 'worker_error';
+  readonly code:
+    | 'imported'
+    | 'exported'
+    | 'import_error'
+    | 'export_error'
+    | 'worker_error'
+    | 'hyetograph_error';
   readonly detail: string;
   readonly localizedName?: LocalizedText;
   readonly sizeKb?: string;
@@ -31,6 +44,11 @@ export interface SimUiState {
   readonly terrainRevision: number;
   readonly frameCount: number;
   readonly hoveredCell: readonly [number, number] | null;
+  readonly editor: EditorBrushConfig;
+  readonly hyetograph: StormHyetograph;
+  readonly boundaryCount: number;
+  readonly barrierCount: number;
+  readonly hasManualEdits: boolean;
   readonly ramWarning: boolean;
   readonly webglError: string | null;
   readonly notice: ControllerNotice | null;
@@ -44,7 +62,8 @@ export interface SceneControllerTarget extends RendererBridge {
   };
   releaseHeldFrame?(): ReturnType<RendererBridge['applyFrame']>;
   focusTerrain?(): void;
-  setHoveredCell?(cell: readonly [number, number] | null): void;
+  setHoveredCell?(cell: readonly [number, number] | null, brushRadiusCells?: number): void;
+  setPrimaryOrbitEnabled?(enabled: boolean): void;
 }
 
 export type SimUiStateListener = (state: SimUiState) => void;
@@ -63,10 +82,26 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     terrainRevision: 0,
     frameCount: 0,
     hoveredCell: null,
+    editor: createDefaultEditorConfig(6),
+    hyetograph: { segments: [] },
+    boundaryCount: 0,
+    barrierCount: 0,
+    hasManualEdits: false,
     ramWarning: false,
     webglError: null,
     notice: null,
   };
+}
+
+export function patchEditorSoilLayer(
+  layers: readonly SoilLayerTemplate[],
+  layerIdx: number,
+  patch: Partial<SoilLayerTemplate>,
+): SoilLayerTemplate[] {
+  if (layerIdx < 0 || layerIdx >= layers.length) return [...layers];
+  return layers.map((layer, idx) =>
+    idx === layerIdx ? sanitizeSoilLayer({ ...layer, ...patch }) : layer,
+  );
 }
 
 export function mergeGaugePeaks(

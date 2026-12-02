@@ -87,6 +87,7 @@ export class SimWorkerRuntime {
           break;
         case 'SET_HYETOGRAPH':
           this.requireEngine().setHyetograph(cmd.hyetograph);
+          this.emitFrameOrTelemetry(0);
           break;
         case 'APPLY_BRUSH':
           this.handleBrush(cmd.brush);

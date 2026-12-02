@@ -100,6 +100,7 @@ export class CameraRig {
   private boundsMetrics: TerrainGridMetrics | null = null;
   private boundsMinZ = 0;
   private boundsMaxZ = 0;
+  private primaryOrbitEnabled = true;
 
   constructor(fovDeg = 45, aspect = 16 / 9) {
     this.camera = new THREE.PerspectiveCamera(fovDeg, aspect, 1, 5000);
@@ -123,12 +124,21 @@ export class CameraRig {
     controls.target.copy(this.targetVec);
     controls.update();
     this.controls = controls;
+    this.setPrimaryOrbitEnabled(this.primaryOrbitEnabled);
 
     if (this.boundsMetrics) {
       const pose = computeOverviewPose(this.boundsMetrics, this.boundsMinZ, this.boundsMaxZ, this.camera.fov);
       controls.minDistance = pose.minDistance;
       controls.maxDistance = pose.maxDistance;
     }
+  }
+
+  /** Enables or disables left-drag / 1-finger orbit while keeping right-drag pan & zoom active. */
+  setPrimaryOrbitEnabled(enabled: boolean): void {
+    this.primaryOrbitEnabled = enabled;
+    if (!this.controls) return;
+    this.controls.mouseButtons.LEFT = enabled ? THREE.MOUSE.ROTATE : null;
+    this.controls.touches.ONE = enabled ? THREE.TOUCH.ROTATE : null;
   }
 
   detach(): void {

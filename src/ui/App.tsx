@@ -27,6 +27,17 @@ function triggerJsonDownload(filename: string, json: string): void {
   URL.revokeObjectURL(url);
 }
 
+function pointerEventToNdc(
+  event: PointerEvent<HTMLCanvasElement>,
+  canvas: HTMLCanvasElement,
+): readonly [number, number] | null {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  const ndcY = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
+  return [ndcX, ndcY];
+}
+
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => loadInitialLocale());
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
@@ -42,9 +53,7 @@ export function App() {
   const t = useMemo(() => createTranslator(locale), [locale]);
 
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = locale;
-    }
+    if (typeof document !== 'undefined') document.documentElement.lang = locale;
     persistLocale(locale);
   }, [locale]);
 
@@ -89,15 +98,31 @@ export function App() {
     };
   }, []);
 
+  const handlePointerDown = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
+    const controller = controllerRef.current;
+    const canvas = canvasRef.current;
+    if (!controller || !canvas || event.button !== 0) return;
+    if (controller.getState().editor.activeTool === 'navigate') return;
+    const ndc = pointerEventToNdc(event, canvas);
+    if (!ndc) return;
+    controller.beginCanvasStroke(ndc[0], ndc[1], event.altKey);
+  }, []);
+
   const handlePointerMove = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
     const controller = controllerRef.current;
     const canvas = canvasRef.current;
     if (!controller || !canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
-    controller.handlePointerHover(ndcX, ndcY);
+    const ndc = pointerEventToNdc(event, canvas);
+    if (!ndc) return;
+    if ((event.buttons & 1) !== 0 && controller.getState().editor.activeTool !== 'navigate') {
+      controller.continueCanvasStroke(ndc[0], ndc[1], event.altKey);
+    } else {
+      controller.handlePointerHover(ndc[0], ndc[1]);
+    }
+  }, []);
+
+  const handlePointerUp = useCallback(() => {
+    controllerRef.current?.endCanvasStroke();
   }, []);
 
   const handlePointerLeave = useCallback(() => {
@@ -122,6 +147,7 @@ export function App() {
   }, []);
 
   const scenarioTitle = simState.activeScenario ? simState.activeScenario.name[locale] : null;
+  const isEditing = simState.editor.activeTool !== 'navigate';
 
   return (
     <div className="hs-shell">
@@ -154,18 +180,32 @@ export function App() {
           quality={simState.quality}
           season={simState.season}
           ramWarning={simState.ramWarning}
+          editorConfig={simState.editor}
+          hyetograph={simState.hyetograph}
+          simTimeSec={simState.telemetry?.simTimeSec ?? 0}
+          boundaryCount={simState.boundaryCount}
+          barrierCount={simState.barrierCount}
+          hasManualEdits={simState.hasManualEdits}
           onSelectPreset={handleSelectPreset}
           onSelectQuality={(q) => controllerRef.current?.setQuality(q)}
           onSelectSeason={(s) => controllerRef.current?.setSeason(s)}
           onExportJson={handleExportJson}
           onImportJsonFile={handleImportJsonFile}
+          onSelectEditorTool={(tool) => controllerRef.current?.setEditorTool(tool)}
+          onUpdateEditorConfig={(patch) => controllerRef.current?.updateEditorConfig(patch)}
+          onChangeSoilLayer={(idx, patch) => controllerRef.current?.setEditorSoilLayer(idx, patch)}
+          onApplySoilPreset={(pid) => controllerRef.current?.applyEditorSoilPreset(pid)}
+          onChangeHyetograph={(h) => controllerRef.current?.setHyetograph(h)}
         />
 
         <main ref={viewportRef} className="hs-viewport" aria-label={t('app.subtitle')}>
           <canvas
             ref={canvasRef}
-            className="hs-canvas"
+            className={`hs-canvas ${isEditing ? 'hs-canvas-edit' : ''}`}
+            onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
             onPointerLeave={handlePointerLeave}
           />
 
@@ -185,7 +225,9 @@ export function App() {
             gaugeSpecs={simState.activeScenario?.gauges ?? []}
             gaugePeaks={simState.gaugePeaks}
             hoveredCell={simState.hoveredCell}
+            activeEditorTool={simState.editor.activeTool}
             notice={simState.notice}
+            onExitEditorTool={() => controllerRef.current?.setEditorTool('navigate')}
             onDismissNotice={() => controllerRef.current?.clearNotice()}
           />
         </main>

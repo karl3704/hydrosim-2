@@ -4,7 +4,7 @@ import {
   type CompiledGauge, type GaugeHydrographStats, type GaugeReading, type GaugeStationSpec,
 } from '../hydro/gauges';
 import {
-  compileHyetograph, integrateHyetographInterval,
+  compileHyetograph, integrateHyetographInterval, sampleHyetograph,
   type CompiledHyetograph, type StormHyetograph,
 } from '../hydro/hyetograph';
 import {
@@ -84,7 +84,10 @@ export class SimEngine {
   getSimTimeSec(): number { return this.simTimeSec; }
   getSeason(): Season { return this.season; }
   getGaugeStats(): readonly GaugeHydrographStats[] { return this.gaugeStats; }
-  setHyetograph(hyetograph: StormHyetograph): void { this.compiledHyetograph = compileHyetograph(hyetograph, this.cfg.defaultTempC ?? 18); }
+  setHyetograph(hyetograph: StormHyetograph): void {
+    this.compiledHyetograph = compileHyetograph(hyetograph, this.cfg.defaultTempC ?? 18);
+    this.lastRainMmPerHr = sampleHyetograph(this.compiledHyetograph, this.simTimeSec).intensityMmPerHr;
+  }
   resetGaugeStats(): void { this.gaugeStats = this.compiledGauges.map((g) => createGaugeHydrographStats(g.id)); }
 
   setBoundaries(boundaries: readonly BoundarySpec[]): void {

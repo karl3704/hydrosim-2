@@ -150,7 +150,8 @@ export class SceneManager implements RendererBridge {
     return this.terrainMesh.raycastWorldRay(this.rayOrigin, this.rayDir);
   }
 
-  setHoveredCell(cell: readonly [number, number] | null): void { this.terrainMesh.setHoveredCell(cell); }
+  setHoveredCell(cell: readonly [number, number] | null, brushRadiusCells = 0.5): void { this.terrainMesh.setHoveredCell(cell, brushRadiusCells); }
+  setPrimaryOrbitEnabled(enabled: boolean): void { this.cameraRig.setPrimaryOrbitEnabled(enabled); }
 
   focusTerrain(): void {
     const metrics = this.terrainMesh.getMetrics();

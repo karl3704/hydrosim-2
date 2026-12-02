@@ -165,12 +165,13 @@ export class TerrainMesh {
     (u.uFogRange!.value as THREE.Vector2).set(cfg.fogNear, cfg.fogFar);
   }
 
-  setHoveredCell(cell: readonly [number, number] | null): void {
+  setHoveredCell(cell: readonly [number, number] | null, brushRadiusCells = 0.5): void {
     if (!this.material) return;
     const u = this.material.uniforms;
     if (cell) {
       (u.uHoveredCell!.value as THREE.Vector2).set(cell[0], cell[1]);
       u.uHasHoveredCell!.value = 1.0;
+      u.uBrushRadius!.value = Math.max(0.5, brushRadiusCells);
     } else {
       u.uHasHoveredCell!.value = 0.0;
     }

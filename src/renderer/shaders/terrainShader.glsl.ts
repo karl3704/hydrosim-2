@@ -68,6 +68,7 @@ uniform vec2 uFogRange;
 uniform float uDetailNoiseStrength;
 uniform vec2 uHoveredCell;
 uniform float uHasHoveredCell;
+uniform float uBrushRadius;
 
 in vec2 vUv;
 in vec3 vWorldPos;
@@ -143,12 +144,22 @@ void main() {
 
   vec3 color = albedo * (ambient + diffuse) + uSunColor * spec;
 
-  // Optional editor cell highlight ring
+  // Optional editor cell / brush radius preview highlight
   if (uHasHoveredCell > 0.5) {
-    vec2 cellDelta = abs(vGridCoord - uHoveredCell);
-    float dist = max(cellDelta.x, cellDelta.y);
-    float ring = smoothstep(0.65, 0.45, dist) * smoothstep(0.25, 0.40, dist);
-    color = mix(color, vec3(0.98, 0.86, 0.28), ring * 0.65);
+    if (uBrushRadius > 0.75) {
+      float radial = length(vGridCoord - uHoveredCell);
+      float bw = max(0.25, uBrushRadius * 0.08);
+      float ring = smoothstep(uBrushRadius + bw, uBrushRadius, radial)
+                 * smoothstep(uBrushRadius - bw * 2.0, uBrushRadius - bw * 0.5, radial);
+      float fill = smoothstep(uBrushRadius + 0.15, uBrushRadius - 0.35, radial);
+      color = mix(color, vec3(0.22, 0.74, 0.97), fill * 0.16);
+      color = mix(color, vec3(0.98, 0.86, 0.28), ring * 0.8);
+    } else {
+      vec2 cellDelta = abs(vGridCoord - uHoveredCell);
+      float dist = max(cellDelta.x, cellDelta.y);
+      float ring = smoothstep(0.65, 0.45, dist) * smoothstep(0.25, 0.40, dist);
+      color = mix(color, vec3(0.98, 0.86, 0.28), ring * 0.65);
+    }
   }
 
   // Distance atmospheric aerial perspective fog
@@ -193,6 +204,7 @@ export function createTerrainShaderMaterial(params: TerrainMaterialParams): THRE
       uDetailNoiseStrength: { value: params.detailNoiseStrength },
       uHoveredCell: { value: new THREE.Vector2(-1, -1) },
       uHasHoveredCell: { value: 0.0 },
+      uBrushRadius: { value: 0.5 },
     },
   });
 }
