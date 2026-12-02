@@ -17,6 +17,7 @@ import {
   clearBuildingSystem, createBuildingSystem, getTotalCellarVolumeM3, stepBuildings,
   type BuildingSpec, type BuildingState, type BuildingSystem,
 } from '../v2/buildings';
+import { createSnowCarryState, resetSnowCarryState, type SnowCarryState } from '../v2/snow';
 import {
   createCanopyCarryState, resetCanopyCarryState, syncVegetationSeason,
   type CanopyCarryState, type Season,
@@ -38,6 +39,7 @@ export class SimEngine {
   private readonly cfg: SimEngineConfig;
   private readonly subsurfaceCarry: SubsurfaceCarryState;
   private readonly canopyCarry: CanopyCarryState;
+  private readonly snowCarry: SnowCarryState;
   private readonly lateralWorkspace: LateralFlowWorkspace;
   private readonly fluxOut: FaceFluxOut = createFaceFluxOut();
   private compiledBoundaries: CompiledBoundaries;
@@ -48,21 +50,18 @@ export class SimEngine {
   private buildingSystem: BuildingSystem | null = null;
   private ledger: MassBalanceLedger;
   private season: Season;
-  private simTimeSec = 0;
-  private subAccumSec = 0;
-  private slowAccumSec = 0;
-  private slowTempWeightedSum = 0;
-  private lastDtSweSec = 0;
-  private lastRainMmPerHr = 0;
-  private lastOutflowM3s = 0;
+  private simTimeSec = 0; private subAccumSec = 0; private slowAccumSec = 0; private slowTempWeightedSum = 0;
+  private lastDtSweSec = 0; private lastRainMmPerHr = 0; private lastOutflowM3s = 0;
   private cumInterceptionM3 = 0; private cumThroughfallM3 = 0;
   private cumInfiltrationM3 = 0; private cumExfiltrationM3 = 0;
   private cumCellarSeepageM3 = 0; private cumCellarReleaseM3 = 0;
+  private cumSnowfallM3 = 0; private cumSnowmeltM3 = 0;
 
   constructor(config: SimEngineConfig) {
     this.cfg = config; this.arena = config.arena; this.season = config.season ?? 'summer';
     this.subsurfaceCarry = createSubsurfaceCarryState(this.arena);
     this.canopyCarry = createCanopyCarryState(this.arena);
+    this.snowCarry = createSnowCarryState(this.arena);
     this.lateralWorkspace = createLateralFlowWorkspace(this.arena);
     if (config.syncVegetationOnInit) {
       syncVegetationSeason(this.arena, this.season, { subsurfaceCarry: this.subsurfaceCarry, canopyCarry: this.canopyCarry });
@@ -117,6 +116,7 @@ export class SimEngine {
   resetMassLedger(): void {
     resetSubsurfaceCarryState(this.subsurfaceCarry, this.arena);
     resetCanopyCarryState(this.canopyCarry, this.arena);
+    resetSnowCarryState(this.snowCarry, this.arena);
     this.ledger = createEngineMassLedger(this.arena, this.buildingSystem);
     if (this.cfg.backend instanceof CpuTsBackend) this.cfg.backend.attachMassLedger(this.ledger);
   }
@@ -147,10 +147,11 @@ export class SimEngine {
   private runStepInternal(dtMaxSec: number, reconcileNow: boolean): SimStepResult {
     if (!Number.isFinite(dtMaxSec) || dtMaxSec <= 0) throw new RangeError(`dtMaxSec must be > 0, got ${dtMaxSec}.`);
     const t0 = this.simTimeSec;
+    const enableSnow = this.cfg.enableSnow ?? true;
     const plan = planStepWindow({
       arena: this.arena, boundaries: this.compiledBoundaries, hyetograph: this.compiledHyetograph, t0, dtMaxSec,
       dtSweMaxSec: this.cfg.dtSweMaxSec ?? 1, dryFastForwardDtSec: this.cfg.dryFastForwardDtSec ?? 300,
-      forceAllTiles: this.cfg.sweOptions?.forceAllTiles,
+      forceAllTiles: this.cfg.sweOptions?.forceAllTiles, enableSnow, snowParams: this.cfg.snowParams,
     });
 
     let dtUsed = plan.dtCap; let maxVel = 0; let outflowM3 = 0;
@@ -171,20 +172,21 @@ export class SimEngine {
         const bRes = stepBuildings(this.arena, this.buildingSystem, dtUsed, {
           simTimeSec: t0 + dtUsed, hCarry: this.subsurfaceCarry.hCarry, hPrev: this.subsurfaceCarry.hPrev,
         });
-        this.cumCellarSeepageM3 += bRes.seepedVolumeM3;
-        this.cumCellarReleaseM3 += bRes.releasedVolumeM3;
+        this.cumCellarSeepageM3 += bRes.seepedVolumeM3; this.cumCellarReleaseM3 += bRes.releasedVolumeM3;
       }
     } else {
       this.cfg.backend?.setSimTimeSec?.(t0 + dtUsed);
     }
 
     const integral = integrateHyetographInterval(this.compiledHyetograph, t0, t0 + dtUsed);
-    const rainRes = applyRainfallInterval(
-      this.arena, integral.rainDepthM, integral.meanRainRateMs, dtUsed,
-      this.cfg.enableVegetation ?? true, this.ledger, this.subsurfaceCarry, this.canopyCarry,
-    );
-    this.cumInterceptionM3 += rainRes.interceptedM3;
-    this.cumThroughfallM3 += rainRes.throughfallM3;
+    const rainRes = applyRainfallInterval({
+      arena: this.arena, rainDepthM: integral.rainDepthM, meanRainRateMs: integral.meanRainRateMs, dtUsed,
+      meanTempC: integral.meanTempC, enableVegetation: this.cfg.enableVegetation ?? true, enableSnow,
+      snowParams: this.cfg.snowParams, ledger: this.ledger, subsurfaceCarry: this.subsurfaceCarry,
+      canopyCarry: this.canopyCarry, snowCarry: this.snowCarry,
+    });
+    this.cumInterceptionM3 += rainRes.interceptedM3; this.cumThroughfallM3 += rainRes.throughfallM3;
+    this.cumSnowfallM3 += rainRes.snowfallM3; this.cumSnowmeltM3 += rainRes.snowmeltM3;
 
     this.subAccumSec += dtUsed; this.slowAccumSec += dtUsed; this.slowTempWeightedSum += integral.meanTempC * dtUsed;
     if (this.subAccumSec >= (this.cfg.dtSubSec ?? 2) - 1e-9) this.flushSubsurface();
@@ -194,10 +196,8 @@ export class SimEngine {
     this.lastRainMmPerHr = integral.meanIntensityMmPerHr;
     this.lastOutflowM3s = dtUsed > 0 ? outflowM3 / dtUsed : 0;
     this.lastGaugeReadings = sampleGauges(this.arena, this.compiledGauges, this.fluxOut);
-    // During dry fast-forward SWE did not route surface flow; avoid multiplying post-flush trickle by FF dt.
-    const gaugeDtSec = plan.dryFastForward ? 0 : dtUsed;
     for (let i = 0; i < this.lastGaugeReadings.length; i++) {
-      updateGaugeHydrographStats(this.gaugeStats[i]!, this.lastGaugeReadings[i]!, this.simTimeSec, gaugeDtSec);
+      updateGaugeHydrographStats(this.gaugeStats[i]!, this.lastGaugeReadings[i]!, this.simTimeSec, plan.dryFastForward ? 0 : dtUsed);
     }
     if (reconcileNow) reconcileEngineMassBalance(this.ledger, this.arena, this.buildingSystem);
     return {
@@ -236,11 +236,12 @@ export class SimEngine {
     const collapsedBuildingCount =
       this.buildingSystem?.buildings.filter((b) => b.structuralState === 'collapsed').length ?? 0;
     return {
-      simTimeSec: this.simTimeSec, cumInterceptionM3: this.cumInterceptionM3,
-      cumThroughfallM3: this.cumThroughfallM3, cumInfiltrationM3: this.cumInfiltrationM3,
-      cumExfiltrationM3: this.cumExfiltrationM3, cumCellarSeepageM3: this.cumCellarSeepageM3,
-      cumCellarReleaseM3: this.cumCellarReleaseM3, cellarStorageM3: getTotalCellarVolumeM3(this.buildingSystem),
-      collapsedBuildingCount, storage, massBalance: cloneMassBalanceLedger(this.ledger),
+      simTimeSec: this.simTimeSec, cumInterceptionM3: this.cumInterceptionM3, cumThroughfallM3: this.cumThroughfallM3,
+      cumInfiltrationM3: this.cumInfiltrationM3, cumExfiltrationM3: this.cumExfiltrationM3,
+      cumCellarSeepageM3: this.cumCellarSeepageM3, cumCellarReleaseM3: this.cumCellarReleaseM3,
+      cumSnowfallM3: this.cumSnowfallM3, cumSnowmeltM3: this.cumSnowmeltM3,
+      cellarStorageM3: getTotalCellarVolumeM3(this.buildingSystem), collapsedBuildingCount,
+      storage, massBalance: cloneMassBalanceLedger(this.ledger),
     };
   }
 

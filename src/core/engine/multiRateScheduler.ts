@@ -17,6 +17,7 @@ import { stepInfiltration, type InfiltrationParams, type SubsurfaceCarryState } 
 import { stepLateralFlow, type LateralFlowParams, type LateralFlowWorkspace } from '../subsurface/lateralFlow';
 import { stepPercolation, type PercolationParams } from '../subsurface/percolation';
 import { getTotalCellarVolumeM3, type BuildingSpec, type BuildingSystem } from '../v2/buildings';
+import { hasActiveSnowMelt, stepSnow, type SnowCarryState, type SnowParams } from '../v2/snow';
 import { stepEvapotranspiration, type EvapotranspirationParams } from '../vegetation/evapotranspiration';
 import { stepInterceptionAndRainfall, type CanopyCarryState, type Season } from '../vegetation/interception';
 
@@ -39,12 +40,14 @@ export interface SimEngineConfig {
   readonly enableVegetation?: boolean;
   readonly enableEt?: boolean;
   readonly enableBuildings?: boolean;
+  readonly enableSnow?: boolean;
   readonly buildings?: readonly BuildingSpec[];
   readonly syncVegetationOnInit?: boolean;
   readonly infiltrationParams?: Partial<InfiltrationParams>;
   readonly percolationParams?: Partial<PercolationParams>;
   readonly lateralFlowParams?: Partial<LateralFlowParams>;
   readonly etParams?: Partial<EvapotranspirationParams>;
+  readonly snowParams?: Partial<SnowParams>;
   readonly sweOptions?: { readonly cfl?: number; readonly dtMin?: number; readonly forceAllTiles?: boolean };
 }
 
@@ -75,6 +78,8 @@ export interface SimHydroDiagnostics {
   readonly cumExfiltrationM3: number;
   readonly cumCellarSeepageM3: number;
   readonly cumCellarReleaseM3: number;
+  readonly cumSnowfallM3: number;
+  readonly cumSnowmeltM3: number;
   readonly cellarStorageM3: number;
   readonly collapsedBuildingCount: number;
   readonly storage: StorageBreakdown;
@@ -104,14 +109,9 @@ export interface StepWindowPlan {
 }
 
 export interface StepWindowInputs {
-  readonly arena: SimStateArena;
-  readonly boundaries: CompiledBoundaries;
-  readonly hyetograph: CompiledHyetograph;
-  readonly t0: number;
-  readonly dtMaxSec: number;
-  readonly dtSweMaxSec: number;
-  readonly dryFastForwardDtSec: number;
-  readonly forceAllTiles?: boolean;
+  readonly arena: SimStateArena; readonly boundaries: CompiledBoundaries; readonly hyetograph: CompiledHyetograph;
+  readonly t0: number; readonly dtMaxSec: number; readonly dtSweMaxSec: number; readonly dryFastForwardDtSec: number;
+  readonly forceAllTiles?: boolean; readonly enableSnow?: boolean; readonly snowParams?: Partial<SnowParams>;
 }
 
 function clampToTransition(dtCap: number, t0: number, nextTrans: number | null): number {
@@ -126,7 +126,10 @@ function clampToTransition(dtCap: number, t0: number, nextTrans: number | null):
  * inside [t0, t0 + ffCap], or ANY inflow/fixed_stage boundary is active inside [t0, t0 + ffCap].
  */
 export function planStepWindow(input: StepWindowInputs): StepWindowPlan {
-  const { arena, boundaries, hyetograph, t0, dtMaxSec, dtSweMaxSec, dryFastForwardDtSec, forceAllTiles } = input;
+  const {
+    arena, boundaries, hyetograph, t0, dtMaxSec, dtSweMaxSec, dryFastForwardDtSec, forceAllTiles,
+    enableSnow, snowParams,
+  } = input;
   const nextHyeto = getNextHyetographTransitionSec(hyetograph, t0);
   const nextBoundary = getNextBoundaryTransitionSec(boundaries, t0);
   const pt = sampleHyetograph(hyetograph, t0);
@@ -139,11 +142,12 @@ export function planStepWindow(input: StepWindowInputs): StepWindowPlan {
   ffCap = clampToTransition(ffCap, t0, nextBoundary);
 
   const noActiveTiles = countActiveTiles(arena.activeTiles) === 0;
+  const ffIntegral = noActiveTiles && !pt.isRaining ? integrateHyetographInterval(hyetograph, t0, t0 + ffCap) : null;
   const dryFastForward =
-    noActiveTiles &&
-    !pt.isRaining &&
-    !integrateHyetographInterval(hyetograph, t0, t0 + ffCap).hasRain &&
-    !hasActiveBoundaryInWindow(arena, boundaries, t0, t0 + ffCap);
+    ffIntegral !== null &&
+    !ffIntegral.hasRain &&
+    !hasActiveBoundaryInWindow(arena, boundaries, t0, t0 + ffCap) &&
+    !(enableSnow && hasActiveSnowMelt(arena, Math.max(pt.tempC, ffIntegral.meanTempC), snowParams));
 
   if (dryFastForward) return { dtCap: ffCap, dryFastForward: true };
 
@@ -154,10 +158,7 @@ export function planStepWindow(input: StepWindowInputs): StepWindowPlan {
 }
 
 export function applyDirectRainfall(
-  arena: SimStateArena,
-  rainDepthM: number,
-  carry: SubsurfaceCarryState,
-  ledger: MassBalanceLedger,
+  arena: SimStateArena, rainDepthM: number, carry: SubsurfaceCarryState, ledger: MassBalanceLedger,
 ): number {
   const { cellCount, h } = arena;
   const { hCarry, hPrev } = carry;
@@ -165,9 +166,7 @@ export function applyDirectRainfall(
     const hCur = h[i] ?? 0;
     const hExact = (hCur === (hPrev[i] ?? 0) ? hCur + (hCarry[i] ?? 0) : hCur) + rainDepthM;
     const hNext = Math.fround(hExact);
-    h[i] = hNext;
-    hPrev[i] = hNext;
-    hCarry[i] = hExact - hNext;
+    h[i] = hNext; hPrev[i] = hNext; hCarry[i] = hExact - hNext;
   }
   activateAllTiles(arena.activeTiles);
   const rainM3 = rainDepthM * cellCount * arena.config.dx * arena.config.dx;
@@ -175,19 +174,40 @@ export function applyDirectRainfall(
   return rainM3;
 }
 
-export function applyRainfallInterval(
-  arena: SimStateArena, rainDepthM: number, meanRainRateMs: number, dtUsed: number,
-  enableVegetation: boolean, ledger: MassBalanceLedger, subsurfaceCarry: SubsurfaceCarryState, canopyCarry: CanopyCarryState,
-): { interceptedM3: number; throughfallM3: number } {
-  if (rainDepthM <= 0) return { interceptedM3: 0, throughfallM3: 0 };
-  if (enableVegetation) {
-    const res = stepInterceptionAndRainfall(arena, meanRainRateMs, dtUsed, {
-      ledger, subsurfaceCarry, canopyCarry, activateTilesOnThroughfall: true, reconcileLedger: false,
+export interface RainfallIntervalInputs {
+  readonly arena: SimStateArena; readonly rainDepthM: number; readonly meanRainRateMs: number;
+  readonly dtUsed: number; readonly meanTempC: number; readonly enableVegetation: boolean;
+  readonly enableSnow: boolean; readonly snowParams?: Partial<SnowParams>; readonly ledger: MassBalanceLedger;
+  readonly subsurfaceCarry: SubsurfaceCarryState; readonly canopyCarry: CanopyCarryState; readonly snowCarry: SnowCarryState;
+}
+
+export interface RainfallIntervalResult {
+  readonly interceptedM3: number; readonly throughfallM3: number;
+  readonly snowfallM3: number; readonly snowmeltM3: number;
+}
+
+export function applyRainfallInterval(input: RainfallIntervalInputs): RainfallIntervalResult {
+  if (input.enableSnow) {
+    const res = stepSnow(input.arena, input.meanRainRateMs, input.dtUsed, input.meanTempC, {
+      params: input.snowParams, enableVegetationInterception: input.enableVegetation,
+      ledger: input.ledger, subsurfaceCarry: input.subsurfaceCarry, canopyCarry: input.canopyCarry,
+      snowCarry: input.snowCarry, activateTilesOnSurfaceInput: true, reconcileLedger: false,
     });
-    return { interceptedM3: res.interceptedVolumeM3, throughfallM3: res.throughfallVolumeM3 };
+    return {
+      interceptedM3: res.interceptedVolumeM3, throughfallM3: res.throughfallVolumeM3,
+      snowfallM3: res.snowfallVolumeM3, snowmeltM3: res.snowmeltVolumeM3,
+    };
   }
-  const throughfallM3 = applyDirectRainfall(arena, rainDepthM, subsurfaceCarry, ledger);
-  return { interceptedM3: 0, throughfallM3 };
+  if (input.rainDepthM <= 0) return { interceptedM3: 0, throughfallM3: 0, snowfallM3: 0, snowmeltM3: 0 };
+  if (input.enableVegetation) {
+    const res = stepInterceptionAndRainfall(input.arena, input.meanRainRateMs, input.dtUsed, {
+      ledger: input.ledger, subsurfaceCarry: input.subsurfaceCarry, canopyCarry: input.canopyCarry,
+      activateTilesOnThroughfall: true, reconcileLedger: false,
+    });
+    return { interceptedM3: res.interceptedVolumeM3, throughfallM3: res.throughfallVolumeM3, snowfallM3: 0, snowmeltM3: 0 };
+  }
+  const throughfallM3 = applyDirectRainfall(input.arena, input.rainDepthM, input.subsurfaceCarry, input.ledger);
+  return { interceptedM3: 0, throughfallM3, snowfallM3: 0, snowmeltM3: 0 };
 }
 
 export function runSubsurfaceFlush(
