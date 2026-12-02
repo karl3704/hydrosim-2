@@ -1,38 +1,24 @@
 import { type BoundarySpec, type ComputeBackend } from './computeBackend';
 import {
-  activateBoundaryTiles,
-  getNextBoundaryTransitionSec,
-  hasActiveBoundaryInWindow,
-  type CompiledBoundaries,
+  activateBoundaryTiles, getNextBoundaryTransitionSec, hasActiveBoundaryInWindow, type CompiledBoundaries,
 } from '../hydro/boundaries';
 import { type GaugeReading, type GaugeStationSpec } from '../hydro/gauges';
 import {
-  getNextHyetographTransitionSec,
-  integrateHyetographInterval,
-  sampleHyetograph,
-  type CompiledHyetograph,
-  type StormHyetograph,
+  getNextHyetographTransitionSec, integrateHyetographInterval, sampleHyetograph,
+  type CompiledHyetograph, type StormHyetograph,
 } from '../hydro/hyetograph';
-import { recordMassFluxes, type MassBalanceLedger, type StorageBreakdown } from '../hydro/massBalance';
+import {
+  computeArenaStorage, createMassBalanceLedger, recordMassFluxes, updateMassBalance,
+  type MassBalanceLedger, type StorageBreakdown,
+} from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
 import { activateAllTiles, countActiveTiles, rebuildActiveTiles } from '../state/tileMask';
-import {
-  stepInfiltration,
-  type InfiltrationParams,
-  type SubsurfaceCarryState,
-} from '../subsurface/infiltration';
-import {
-  stepLateralFlow,
-  type LateralFlowParams,
-  type LateralFlowWorkspace,
-} from '../subsurface/lateralFlow';
+import { stepInfiltration, type InfiltrationParams, type SubsurfaceCarryState } from '../subsurface/infiltration';
+import { stepLateralFlow, type LateralFlowParams, type LateralFlowWorkspace } from '../subsurface/lateralFlow';
 import { stepPercolation, type PercolationParams } from '../subsurface/percolation';
+import { getTotalCellarVolumeM3, type BuildingSpec, type BuildingSystem } from '../v2/buildings';
 import { stepEvapotranspiration, type EvapotranspirationParams } from '../vegetation/evapotranspiration';
-import {
-  stepInterceptionAndRainfall,
-  type CanopyCarryState,
-  type Season,
-} from '../vegetation/interception';
+import { stepInterceptionAndRainfall, type CanopyCarryState, type Season } from '../vegetation/interception';
 
 export const TRANSITION_TIME_EPS_SEC = 1e-12;
 
@@ -52,6 +38,8 @@ export interface SimEngineConfig {
   readonly enableLateralFlow?: boolean;
   readonly enableVegetation?: boolean;
   readonly enableEt?: boolean;
+  readonly enableBuildings?: boolean;
+  readonly buildings?: readonly BuildingSpec[];
   readonly syncVegetationOnInit?: boolean;
   readonly infiltrationParams?: Partial<InfiltrationParams>;
   readonly percolationParams?: Partial<PercolationParams>;
@@ -85,8 +73,29 @@ export interface SimHydroDiagnostics {
   readonly cumThroughfallM3: number;
   readonly cumInfiltrationM3: number;
   readonly cumExfiltrationM3: number;
+  readonly cumCellarSeepageM3: number;
+  readonly cumCellarReleaseM3: number;
+  readonly cellarStorageM3: number;
+  readonly collapsedBuildingCount: number;
   readonly storage: StorageBreakdown;
   readonly massBalance: MassBalanceLedger;
+}
+
+export function createEngineMassLedger(
+  arena: SimStateArena,
+  buildingSystem: BuildingSystem | null,
+): MassBalanceLedger {
+  return createMassBalanceLedger(computeArenaStorage(arena).totalM3 + getTotalCellarVolumeM3(buildingSystem));
+}
+
+export function reconcileEngineMassBalance(
+  ledger: MassBalanceLedger,
+  arena: SimStateArena,
+  buildingSystem: BuildingSystem | null,
+): StorageBreakdown {
+  const storage = computeArenaStorage(arena);
+  updateMassBalance(ledger, storage.totalM3 + getTotalCellarVolumeM3(buildingSystem));
+  return storage;
 }
 
 export interface StepWindowPlan {
@@ -167,23 +176,13 @@ export function applyDirectRainfall(
 }
 
 export function applyRainfallInterval(
-  arena: SimStateArena,
-  rainDepthM: number,
-  meanRainRateMs: number,
-  dtUsed: number,
-  enableVegetation: boolean,
-  ledger: MassBalanceLedger,
-  subsurfaceCarry: SubsurfaceCarryState,
-  canopyCarry: CanopyCarryState,
+  arena: SimStateArena, rainDepthM: number, meanRainRateMs: number, dtUsed: number,
+  enableVegetation: boolean, ledger: MassBalanceLedger, subsurfaceCarry: SubsurfaceCarryState, canopyCarry: CanopyCarryState,
 ): { interceptedM3: number; throughfallM3: number } {
   if (rainDepthM <= 0) return { interceptedM3: 0, throughfallM3: 0 };
   if (enableVegetation) {
     const res = stepInterceptionAndRainfall(arena, meanRainRateMs, dtUsed, {
-      ledger,
-      subsurfaceCarry,
-      canopyCarry,
-      activateTilesOnThroughfall: true,
-      reconcileLedger: false,
+      ledger, subsurfaceCarry, canopyCarry, activateTilesOnThroughfall: true, reconcileLedger: false,
     });
     return { interceptedM3: res.interceptedVolumeM3, throughfallM3: res.throughfallVolumeM3 };
   }
@@ -192,52 +191,30 @@ export function applyRainfallInterval(
 }
 
 export function runSubsurfaceFlush(
-  arena: SimStateArena,
-  dtSubSec: number,
-  subsurfaceCarry: SubsurfaceCarryState,
-  infiltrationParams?: Partial<InfiltrationParams>,
-  percolationParams?: Partial<PercolationParams>,
+  arena: SimStateArena, dtSubSec: number, subsurfaceCarry: SubsurfaceCarryState,
+  infiltrationParams?: Partial<InfiltrationParams>, percolationParams?: Partial<PercolationParams>,
 ): { infiltratedM3: number; exfiltratedM3: number } {
   const inf = stepInfiltration(arena, dtSubSec, { params: infiltrationParams, carry: subsurfaceCarry });
-  const perc = stepPercolation(arena, dtSubSec, {
-    params: percolationParams,
-    carry: subsurfaceCarry,
-    activateTilesOnExfiltration: true,
-  });
+  const perc = stepPercolation(arena, dtSubSec, { params: percolationParams, carry: subsurfaceCarry, activateTilesOnExfiltration: true });
   return { infiltratedM3: inf.infiltratedVolumeM3, exfiltratedM3: perc.exfiltratedVolumeM3 };
 }
 
 export function runSlowFlush(
-  arena: SimStateArena,
-  dtSlowSec: number,
-  meanTempC: number,
-  season: Season,
-  enableLateral: boolean,
-  enableEt: boolean,
-  ledger: MassBalanceLedger,
-  subsurfaceCarry: SubsurfaceCarryState,
-  canopyCarry: CanopyCarryState,
-  lateralWorkspace: LateralFlowWorkspace,
-  lateralFlowParams?: Partial<LateralFlowParams>,
-  etParams?: Partial<EvapotranspirationParams>,
+  arena: SimStateArena, dtSlowSec: number, meanTempC: number, season: Season,
+  enableLateral: boolean, enableEt: boolean, ledger: MassBalanceLedger,
+  subsurfaceCarry: SubsurfaceCarryState, canopyCarry: CanopyCarryState, lateralWorkspace: LateralFlowWorkspace,
+  lateralFlowParams?: Partial<LateralFlowParams>, etParams?: Partial<EvapotranspirationParams>,
 ): number {
   let exfiltratedM3 = 0;
   if (enableLateral) {
     const lat = stepLateralFlow(arena, dtSlowSec, {
-      params: lateralFlowParams,
-      carry: subsurfaceCarry,
-      workspace: lateralWorkspace,
-      activateTilesOnExfiltration: true,
+      params: lateralFlowParams, carry: subsurfaceCarry, workspace: lateralWorkspace, activateTilesOnExfiltration: true,
     });
     exfiltratedM3 += lat.exfiltratedVolumeM3;
   }
   if (enableEt) {
     stepEvapotranspiration(arena, dtSlowSec, meanTempC, season, {
-      params: etParams,
-      ledger,
-      subsurfaceCarry,
-      canopyCarry,
-      reconcileLedger: false,
+      params: etParams, ledger, subsurfaceCarry, canopyCarry, reconcileLedger: false,
     });
   }
   return exfiltratedM3;
