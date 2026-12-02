@@ -1,0 +1,86 @@
+import { type TelemetrySnapshot } from '../core/engine/multiRateScheduler';
+import { type Season } from '../core/state/vegetationSpecs';
+import { type LocalizedText, type ScenarioFileV1 } from '../io/scenarioTypes';
+import { type PresetId } from '../presets/presetRegistry';
+import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
+import { type QualityPresetId, type RendererBridge } from '../renderer/rendererContracts';
+
+export interface GaugePeakRecord {
+  readonly peakDischargeM3s: number;
+  readonly peakDepthM: number;
+}
+
+export interface ControllerNotice {
+  readonly kind: 'info' | 'error';
+  readonly code: 'imported' | 'exported' | 'import_error' | 'export_error' | 'worker_error';
+  readonly detail: string;
+  readonly localizedName?: LocalizedText;
+  readonly sizeKb?: string;
+}
+
+export interface SimUiState {
+  readonly activeScenario: ScenarioFileV1 | null;
+  readonly activePresetId: PresetId | null;
+  readonly loading: boolean;
+  readonly running: boolean;
+  readonly speedMultiplier: number;
+  readonly season: Season;
+  readonly quality: QualityPresetId;
+  readonly telemetry: TelemetrySnapshot | null;
+  readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
+  readonly terrainRevision: number;
+  readonly frameCount: number;
+  readonly hoveredCell: readonly [number, number] | null;
+  readonly ramWarning: boolean;
+  readonly webglError: string | null;
+  readonly notice: ControllerNotice | null;
+}
+
+/** Narrow structural interface satisfied by SceneManager (and lightweight Node test doubles). */
+export interface SceneControllerTarget extends RendererBridge {
+  readonly instancedLayers?: {
+    setSceneOverlay(overlay: InstancedOverlayConfig): void;
+    setSeason(season: Season): void;
+  };
+  releaseHeldFrame?(): ReturnType<RendererBridge['applyFrame']>;
+  focusTerrain?(): void;
+  setHoveredCell?(cell: readonly [number, number] | null): void;
+}
+
+export type SimUiStateListener = (state: SimUiState) => void;
+
+export function createInitialUiState(initialQuality: QualityPresetId): SimUiState {
+  return {
+    activeScenario: null,
+    activePresetId: null,
+    loading: false,
+    running: false,
+    speedMultiplier: 1,
+    season: 'summer',
+    quality: initialQuality,
+    telemetry: null,
+    gaugePeaks: {},
+    terrainRevision: 0,
+    frameCount: 0,
+    hoveredCell: null,
+    ramWarning: false,
+    webglError: null,
+    notice: null,
+  };
+}
+
+export function mergeGaugePeaks(
+  current: Readonly<Record<string, GaugePeakRecord>>,
+  telemetry: TelemetrySnapshot,
+): Record<string, GaugePeakRecord> {
+  const next: Record<string, GaugePeakRecord> = { ...current };
+  for (const g of telemetry.gauges) {
+    const prev = next[g.id];
+    const absQ = Math.abs(g.dischargeM3s);
+    next[g.id] = {
+      peakDischargeM3s: Math.max(prev ? prev.peakDischargeM3s : 0, absQ),
+      peakDepthM: Math.max(prev ? prev.peakDepthM : 0, g.maxDepthM),
+    };
+  }
+  return next;
+}

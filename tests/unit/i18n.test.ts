@@ -6,9 +6,12 @@ import {
   SUPPORTED_LOCALES,
   createTranslator,
   getDictionary,
+  isTranslationKey,
   resolveLocale,
   translate,
+  translateDynamic,
 } from '../../src/i18n/i18n';
+import { PRESET_IDS, createPresetScenario } from '../../src/presets/presetRegistry';
 
 function extractPlaceholders(value: string): string[] {
   const matches = value.match(/\{\w+\}/g) ?? [];
@@ -20,7 +23,7 @@ describe('i18n EN/DE parity and helpers', () => {
     const enKeys = Object.keys(en).sort();
     const deKeys = Object.keys(de).sort();
     expect(deKeys).toEqual(enKeys);
-    expect(enKeys.length).toBeGreaterThan(0);
+    expect(enKeys.length).toBeGreaterThanOrEqual(50);
   });
 
   it('has non-empty translations and matching interpolation placeholders for every key', () => {
@@ -35,6 +38,17 @@ describe('i18n EN/DE parity and helpers', () => {
     }
   });
 
+  it('provides EN and DE translations for every built-in preset gauge labelKey', () => {
+    for (const presetId of PRESET_IDS) {
+      const scenario = createPresetScenario(presetId, { nx: 16, ny: 16, dx: 4 });
+      for (const gauge of scenario.gauges) {
+        expect(isTranslationKey(gauge.labelKey), `Missing i18n key ${gauge.labelKey} (${presetId})`).toBe(true);
+        expect(translateDynamic('en', gauge.labelKey)).not.toBe(gauge.labelKey);
+        expect(translateDynamic('de', gauge.labelKey)).not.toBe(gauge.labelKey);
+      }
+    }
+  });
+
   it('resolves locale codes cleanly with EN fallback', () => {
     expect(DEFAULT_LOCALE).toBe('en');
     expect(SUPPORTED_LOCALES).toEqual(['en', 'de']);
@@ -46,7 +60,7 @@ describe('i18n EN/DE parity and helpers', () => {
     expect(resolveLocale(undefined)).toBe('en');
   });
 
-  it('translates and interpolates parameters accurately', () => {
+  it('translates, interpolates parameters, and falls back gracefully on dynamic keys', () => {
     expect(getDictionary('en')).toBe(en);
     expect(getDictionary('de')).toBe(de);
     expect(translate('en', 'sim.massError', { value: '1.2e-8' })).toBe(
@@ -57,5 +71,8 @@ describe('i18n EN/DE parity and helpers', () => {
     );
     const tDe = createTranslator('de');
     expect(tDe('sim.reset')).toBe('Zurücksetzen');
+    expect(translateDynamic('de', 'gauge.polderSpill')).toBe('Polder-Überlauf');
+    expect(translateDynamic('en', 'gauge.customStation', 'Custom Gauge 1')).toBe('Custom Gauge 1');
+    expect(translateDynamic('de', 'gauge.unknownKey')).toBe('gauge.unknownKey');
   });
 });

@@ -24,10 +24,10 @@ export interface WorkerRuntimeHost {
 }
 
 const MIN_SPEED_MULTIPLIER = 0.1;
-const MAX_SPEED_MULTIPLIER = 100;
+const MAX_SPEED_MULTIPLIER = 3600;
 const DEFAULT_TICK_INTERVAL_MS = 33;
 const DEFAULT_MAX_WALL_MS = 24;
-const MAX_SIM_BUDGET_PER_TICK_SEC = 60;
+const MAX_SIM_BUDGET_PER_TICK_SEC = 120;
 
 /**
  * Headless Worker controller owning SimEngine and Double-Buffered Transferable FrameBufferPool.
