@@ -119,4 +119,9 @@ export const enCore = {
   'gauge.riverUpstream': 'River Upstream',
   'gauge.riverDownstream': 'River Downstream',
   'gauge.polderSpill': 'Polder Spillway',
+  'gauge.townUpstream': 'Town Upstream River',
+  'gauge.townCenter': 'Town Floodplain Quarter',
+  'gauge.townOutlet': 'Town Downstream Outlet',
+  'gauge.alpineCirque': 'Upper Alpine Cirque',
+  'gauge.alpineValley': 'Alpine Valley Outlet',
 } as const;

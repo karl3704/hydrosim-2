@@ -9,6 +9,7 @@ import {
   type DamageHazardTracker,
 } from '../core/v2/damage';
 import {
+  applyDefence,
   computeDefenceBudgetLedger,
   createDefenceSystem,
   setDefenceBudgetCap,
@@ -46,6 +47,21 @@ export class V2WorkerState {
         stories: b.stories,
         occupancy: b.occupancy,
       }));
+    }
+    for (const d of scenario.v2Data?.defences ?? []) {
+      if (d.id.startsWith('editor-')) continue;
+      if (d.kind !== 'floodwall' && d.kind !== 'levee' && d.kind !== 'mobile_barrier') continue;
+      if (!d.faces || d.faces.length === 0) continue;
+      applyDefence(
+        arena,
+        this.defenceSystem,
+        {
+          id: d.id,
+          kind: d.kind,
+          faces: d.faces.map((f) => ({ axis: f.axis, x: f.x, y: f.y, crestM: f.crestM })),
+        },
+        scenario.season,
+      );
     }
   }
 

@@ -58,16 +58,30 @@ export function extractInstancedOverlayFromScenario(
   }
 
   const barriers: BarrierSegmentSpec[] = [];
+  const seenBarrierFace = new Set<string>();
   if (rasters.barriersX) {
     for (const b of rasters.barriersX) {
-      const kind = defenceKindByFace.get(`x:${b.x}:${b.y}`) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+      const key = `x:${b.x}:${b.y}`;
+      const kind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
       barriers.push({ axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind });
+      seenBarrierFace.add(key);
     }
   }
   if (rasters.barriersY) {
     for (const b of rasters.barriersY) {
-      const kind = defenceKindByFace.get(`y:${b.x}:${b.y}`) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+      const key = `y:${b.x}:${b.y}`;
+      const kind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
       barriers.push({ axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind });
+      seenBarrierFace.add(key);
+    }
+  }
+  for (const def of scenario.v2Data?.defences ?? []) {
+    if (def.kind !== 'levee' && def.kind !== 'floodwall' && def.kind !== 'mobile_barrier') continue;
+    for (const f of def.faces ?? []) {
+      const key = `${f.axis}:${f.x}:${f.y}`;
+      if (seenBarrierFace.has(key)) continue;
+      seenBarrierFace.add(key);
+      barriers.push({ axis: f.axis, x: f.x, y: f.y, crestM: f.crestM, kind: def.kind });
     }
   }
 

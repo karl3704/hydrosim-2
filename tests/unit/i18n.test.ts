@@ -111,6 +111,10 @@ describe('i18n EN/DE parity and helpers', () => {
     const tDe = createTranslator('de');
     expect(tDe('sim.reset')).toBe('Zurücksetzen');
     expect(translateDynamic('de', 'gauge.polderSpill')).toBe('Polder-Überlauf');
+    expect(translateDynamic('en', 'gauge.townCenter')).toBe('Town Floodplain Quarter');
+    expect(translateDynamic('de', 'gauge.townCenter')).toBe('Auenstadt Ortskern');
+    expect(translateDynamic('en', 'gauge.alpineValley')).toBe('Alpine Valley Outlet');
+    expect(translateDynamic('de', 'gauge.alpineValley')).toBe('Alpiner Talauslass');
     expect(translateDynamic('de', 'Brücke Nord', 'custom-gauge-2')).toBe('Brücke Nord');
     expect(translateDynamic('en', '', 'custom-gauge-1')).toBe('custom-gauge-1');
     expect(translateDynamic('de', 'gauge.unknownKey')).toBe('gauge.unknownKey');

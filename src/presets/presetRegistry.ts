@@ -1,6 +1,8 @@
 import { type LocalizedText, type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type PresetGridOverride } from './proceduralHelpers';
+import { buildAlpineRainOnSnowScenario } from './scenarios/alpineRainOnSnow';
 import { buildFloodplainLeveeScenario } from './scenarios/floodplainLevee';
+import { buildFloodplainTownScenario } from './scenarios/floodplainTown';
 import { buildForestVsUrbanScenario } from './scenarios/forestVsUrban';
 import { buildPi5ValleyScenario } from './scenarios/pi5Valley';
 import { buildSteepGorgeScenario } from './scenarios/steepGorge';
@@ -10,6 +12,8 @@ export const PRESET_IDS = [
   'steep-gorge',
   'forest-vs-urban',
   'floodplain-levee',
+  'floodplain-town',
+  'alpine-rain-on-snow',
 ] as const;
 
 export type PresetId = (typeof PRESET_IDS)[number];
@@ -86,6 +90,34 @@ const PRESET_ENTRIES: readonly PresetEntry[] = Object.freeze([
       tags: ['levee', 'polder', 'overtopping', 'dunne'],
     },
     build: buildFloodplainLeveeScenario,
+  },
+  {
+    meta: {
+      id: 'floodplain-town',
+      name: { en: 'Floodplain Town (Defences & ROI)', de: 'Auenstadt (Hochwasserschutz & ROI)' },
+      description: {
+        en: 'Riverfront town with residential, commercial, civic & industrial buildings protected by a levee and deployable mobile barrier for EU-JRC damage and ROI comparison.',
+        de: 'Flussstadt mit Wohn-, Gewerbe-, Infrastruktur- und Industriegebäuden, geschützt durch Deich und mobile Hochwasserwand für EU-JRC-Schadens- & ROI-Vergleiche.',
+      },
+      defaultGrid: { nx: 256, ny: 256, dx: 2, nLayers: 6 },
+      recommendedHardware: 'pi5',
+      tags: ['v2', 'buildings', 'defences', 'damage', 'roi'],
+    },
+    build: buildFloodplainTownScenario,
+  },
+  {
+    meta: {
+      id: 'alpine-rain-on-snow',
+      name: { en: 'Alpine Rain-on-Snow', de: 'Alpiner Regen auf Schnee' },
+      description: {
+        en: 'High-relief alpine basin (1215–1470 m) with 140 mm snowpack, elevation temperature lapse, peak snowfall transition, and a warm Rain-on-Snow flood surge.',
+        de: 'Alpines Einzugsgebiet (1215–1470 m) mit 140 mm Schneedecke, Höhenstufen-Temperaturgradient, Gipfel-Schneefallgrenze und warmem Regen-auf-Schnee-Ereignis.',
+      },
+      defaultGrid: { nx: 256, ny: 256, dx: 2, nLayers: 6 },
+      recommendedHardware: 'pi5',
+      tags: ['v2', 'snowpack', 'rain-on-snow', 'alpine', 'lapse'],
+    },
+    build: buildAlpineRainOnSnowScenario,
   },
 ]);
 

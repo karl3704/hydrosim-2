@@ -121,4 +121,9 @@ export const deCore: Record<keyof typeof enCore, string> = {
   'gauge.riverUpstream': 'Fluss Oberlauf',
   'gauge.riverDownstream': 'Fluss Unterlauf',
   'gauge.polderSpill': 'Polder-Überlauf',
+  'gauge.townUpstream': 'Fluss oberhalb Auenstadt',
+  'gauge.townCenter': 'Auenstadt Ortskern',
+  'gauge.townOutlet': 'Fluss unterhalb Auenstadt',
+  'gauge.alpineCirque': 'Oberes Hochkar',
+  'gauge.alpineValley': 'Alpiner Talauslass',
 };
