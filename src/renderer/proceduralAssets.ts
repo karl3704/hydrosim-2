@@ -1,0 +1,189 @@
+import * as THREE from 'three';
+
+export {
+  computeFoliageColorHex,
+  computeTreeDimensions,
+  computeTrunkColorHex,
+  getTreeCanopyKind,
+  RENDER_VEG_IDS,
+  type TreeCanopyKind,
+  type TreeDimensions,
+} from './vegetationVisuals';
+
+export interface ProceduralAssetLibrary {
+  readonly treeTrunk: THREE.BufferGeometry;
+  readonly deciduousCanopy: THREE.BufferGeometry;
+  readonly coniferousCanopy: THREE.BufferGeometry;
+  readonly shrubCanopy: THREE.BufferGeometry;
+  readonly leveeSegment: THREE.BufferGeometry;
+  readonly floodwallSegment: THREE.BufferGeometry;
+  readonly gaugePost: THREE.BufferGeometry;
+  readonly gaugeBeam: THREE.BufferGeometry;
+}
+
+/** Merges multiple geometries into one flat-shaded non-indexed BufferGeometry and disposes inputs. */
+export function mergeNormalizedGeometries(parts: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const nonIndexed = parts.map((g) => {
+    const out = g.index ? g.toNonIndexed() : g.clone();
+    out.computeVertexNormals();
+    g.dispose();
+    return out;
+  });
+
+  let totalVerts = 0;
+  for (const g of nonIndexed) totalVerts += g.getAttribute('position').count;
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  let offset = 0;
+  for (const g of nonIndexed) {
+    const pos = g.getAttribute('position');
+    const norm = g.getAttribute('normal');
+    positions.set(pos.array as Float32Array, offset);
+    normals.set(norm.array as Float32Array, offset);
+    offset += pos.count * 3;
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/** Tapered low-poly tree trunk spanning y in [0, 0.56]. */
+export function createTreeTrunkGeometry(): THREE.BufferGeometry {
+  const trunk = new THREE.CylinderGeometry(0.045, 0.095, 0.56, 6, 1);
+  trunk.translate(0, 0.28, 0);
+  return mergeNormalizedGeometries([trunk]);
+}
+
+/** Multi-lobed faceted broadleaf canopy sitting atop the unit trunk (y in ~[0.36, 1.06]). */
+export function createDeciduousCanopyGeometry(): THREE.BufferGeometry {
+  const main = new THREE.IcosahedronGeometry(0.35, 0);
+  main.scale(1.05, 0.92, 1.05);
+  main.translate(0, 0.72, 0);
+
+  const lobeA = new THREE.IcosahedronGeometry(0.24, 0);
+  lobeA.translate(0.18, 0.62, 0.1);
+
+  const lobeB = new THREE.IcosahedronGeometry(0.22, 0);
+  lobeB.translate(-0.17, 0.66, -0.11);
+
+  return mergeNormalizedGeometries([main, lobeA, lobeB]);
+}
+
+/** Sharp 3-tier spruce/pine conical crown sitting atop the unit trunk (y in ~[0.24, 1.08]). */
+export function createConiferousCanopyGeometry(): THREE.BufferGeometry {
+  const tier1 = new THREE.ConeGeometry(0.36, 0.42, 7, 1);
+  tier1.translate(0, 0.45, 0);
+
+  const tier2 = new THREE.ConeGeometry(0.28, 0.38, 7, 1);
+  tier2.translate(0, 0.68, 0);
+
+  const tier3 = new THREE.ConeGeometry(0.19, 0.34, 7, 1);
+  tier3.translate(0, 0.91, 0);
+
+  return mergeNormalizedGeometries([tier1, tier2, tier3]);
+}
+
+/** Low multi-lobed shrub/riparian bush seated directly on y = 0 (y in [0, 0.52]). */
+export function createShrubCanopyGeometry(): THREE.BufferGeometry {
+  const center = new THREE.IcosahedronGeometry(0.28, 0);
+  center.scale(1.15, 0.85, 1.15);
+  center.translate(0, 0.24, 0);
+
+  const sideA = new THREE.IcosahedronGeometry(0.21, 0);
+  sideA.translate(0.2, 0.17, 0.08);
+
+  const sideB = new THREE.IcosahedronGeometry(0.19, 0);
+  sideB.translate(-0.18, 0.16, -0.1);
+
+  return mergeNormalizedGeometries([center, sideA, sideB]);
+}
+
+/** Trapezoidal earthen levee prism along X in [-0.5, 0.5], y in [0, 1], wide base & flat crest. */
+export function createLeveeSegmentGeometry(): THREE.BufferGeometry {
+  const halfLen = 0.5;
+  const baseHalfW = 0.55;
+  const topHalfW = 0.18;
+  const quad = (
+    a: readonly [number, number, number],
+    b: readonly [number, number, number],
+    c: readonly [number, number, number],
+    d: readonly [number, number, number],
+  ): number[] => [...a, ...b, ...c, ...a, ...c, ...d];
+
+  const p0: [number, number, number] = [-halfLen, 0, baseHalfW];
+  const p1: [number, number, number] = [halfLen, 0, baseHalfW];
+  const p2: [number, number, number] = [halfLen, 1, topHalfW];
+  const p3: [number, number, number] = [-halfLen, 1, topHalfW];
+  const p4: [number, number, number] = [-halfLen, 0, -baseHalfW];
+  const p5: [number, number, number] = [halfLen, 0, -baseHalfW];
+  const p6: [number, number, number] = [halfLen, 1, -topHalfW];
+  const p7: [number, number, number] = [-halfLen, 1, -topHalfW];
+
+  const coords = new Float32Array([
+    ...quad(p0, p1, p2, p3), // +Z slope
+    ...quad(p5, p4, p7, p6), // -Z slope
+    ...quad(p3, p2, p6, p7), // top crest
+    ...quad(p4, p0, p3, p7), // -X cap
+    ...quad(p1, p5, p6, p2), // +X cap
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(coords, 3));
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** Concrete floodwall segment along X in [-0.5, 0.5], y in [0, 1], with coping cap. */
+export function createFloodwallSegmentGeometry(): THREE.BufferGeometry {
+  const wall = new THREE.BoxGeometry(1.0, 0.88, 0.22);
+  wall.translate(0, 0.44, 0);
+  const cap = new THREE.BoxGeometry(1.02, 0.12, 0.30);
+  cap.translate(0, 0.94, 0);
+  return mergeNormalizedGeometries([wall, cap]);
+}
+
+/** Vertical virtual gauging station post with sensor housing cap (y in [0, 1]). */
+export function createGaugePostGeometry(): THREE.BufferGeometry {
+  const pole = new THREE.CylinderGeometry(0.065, 0.085, 0.84, 8, 1);
+  pole.translate(0, 0.42, 0);
+  const head = new THREE.BoxGeometry(0.28, 0.16, 0.28);
+  head.translate(0, 0.92, 0);
+  return mergeNormalizedGeometries([pole, head]);
+}
+
+/** Horizontal transect cable/beam centered at origin along Z in [-0.5, 0.5]. */
+export function createGaugeBeamGeometry(): THREE.BufferGeometry {
+  const beam = new THREE.BoxGeometry(0.08, 0.08, 1.0);
+  return mergeNormalizedGeometries([beam]);
+}
+
+export function createProceduralAssetLibrary(): ProceduralAssetLibrary {
+  return {
+    treeTrunk: createTreeTrunkGeometry(),
+    deciduousCanopy: createDeciduousCanopyGeometry(),
+    coniferousCanopy: createConiferousCanopyGeometry(),
+    shrubCanopy: createShrubCanopyGeometry(),
+    leveeSegment: createLeveeSegmentGeometry(),
+    floodwallSegment: createFloodwallSegmentGeometry(),
+    gaugePost: createGaugePostGeometry(),
+    gaugeBeam: createGaugeBeamGeometry(),
+  };
+}
+
+export function disposeProceduralAssetLibrary(lib: ProceduralAssetLibrary): void {
+  lib.treeTrunk.dispose();
+  lib.deciduousCanopy.dispose();
+  lib.coniferousCanopy.dispose();
+  lib.shrubCanopy.dispose();
+  lib.leveeSegment.dispose();
+  lib.floodwallSegment.dispose();
+  lib.gaugePost.dispose();
+  lib.gaugeBeam.dispose();
+}

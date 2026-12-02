@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CameraRig } from './cameraRig';
 import { GeologyCurtain } from './geologyCurtain';
+import { InstancedLayers } from './instancedLayers';
 import {
   getQualityPreset, type QualityPresetConfig, type QualityPresetId,
   type RendererBridge, type RendererLayerPlugin, type RenderFrameTransfer,
@@ -30,6 +31,7 @@ export class SceneManager implements RendererBridge {
   readonly terrainMesh = new TerrainMesh();
   readonly geologyCurtain = new GeologyCurtain();
   readonly waterSurface = new WaterSurface();
+  readonly instancedLayers = new InstancedLayers();
 
   private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
@@ -50,14 +52,10 @@ export class SceneManager implements RendererBridge {
   private lastLodSummary: TerrainLodSummary = { chunkCount: 0, lodCounts: [0, 0, 0] };
 
   private readonly onContextLostBound = (ev: Event): void => {
-    ev.preventDefault();
-    this.contextLost = true;
-    this.stopRenderLoop();
+    ev.preventDefault(); this.contextLost = true; this.stopRenderLoop();
   };
-
   private readonly onContextRestoredBound = (): void => {
-    this.contextLost = false;
-    if (this.autoStartLoop && !this.disposed) this.startRenderLoop();
+    this.contextLost = false; if (this.autoStartLoop && !this.disposed) this.startRenderLoop();
   };
 
   constructor(options: SceneManagerOptions = {}) {
@@ -70,11 +68,14 @@ export class SceneManager implements RendererBridge {
     this.hemiLight = new THREE.HemisphereLight(SCENE_SKY_HEX, SCENE_GROUND_HEX, 0.72);
     this.sunLight = new THREE.DirectionalLight(SCENE_SUN_HEX, 1.35);
     this.sunLight.position.copy(SCENE_SUN_DIR).multiplyScalar(600);
-    this.scene.add(this.hemiLight, this.sunLight, this.terrainMesh.group, this.geologyCurtain.group, this.waterSurface.group);
-
+    this.scene.add(
+      this.hemiLight, this.sunLight, this.terrainMesh.group,
+      this.geologyCurtain.group, this.waterSurface.group, this.instancedLayers.group,
+    );
     this.terrainMesh.setQualityPreset(this.quality);
     this.registerPlugin(this.geologyCurtain);
     this.registerPlugin(this.waterSurface);
+    this.registerPlugin(this.instancedLayers);
   }
 
   mount(canvas: HTMLCanvasElement): void {
