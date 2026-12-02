@@ -1,11 +1,14 @@
 import { type TelemetrySnapshot } from '../../core/engine/multiRateScheduler';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
 import { formatGaugeLabel, type Locale, type Translator } from '../../i18n/i18n';
+import { type V2TelemetrySnapshot } from '../../worker/protocol';
 import {
   formatDepthM,
   formatDischarge,
   formatDtSec,
+  formatEurBand,
   formatScientific,
+  formatSnowMm,
   formatVolumeM3,
   isMassErrorHealthy,
 } from '../formatters';
@@ -15,6 +18,7 @@ export interface DiagnosticsDrawerProps {
   readonly locale: Locale;
   readonly t: Translator;
   readonly telemetry: TelemetrySnapshot | null;
+  readonly v2: V2TelemetrySnapshot | null;
   readonly gaugeSpecs: readonly GaugeStationSpec[];
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
   readonly hoveredCell: readonly [number, number] | null;
@@ -23,7 +27,7 @@ export interface DiagnosticsDrawerProps {
 
 /** Progressive-disclosure details & validation panel (collapsed by default). */
 export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
-  const { locale, t, telemetry, gaugeSpecs, gaugePeaks, hoveredCell, curtainExaggeration } = props;
+  const { locale, t, telemetry, v2, gaugeSpecs, gaugePeaks, hoveredCell, curtainExaggeration } = props;
 
   const mass = telemetry?.massBalance ?? null;
   const massHealthy = mass ? isMassErrorHealthy(mass.relativeError) : true;
@@ -130,6 +134,35 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
           </div>
         </div>
       </section>
+
+      {v2 && (v2.damage.totalDamageEur.high > 0 || v2.buildings.length > 0 || v2.maxSnowSweMm > 0) ? (
+        <section className="hs-diag-section" aria-label={t('hud.v2.sectionTitle')}>
+          <div className="hs-panel-head">
+            <span>{t('hud.v2.sectionTitle')}</span>
+          </div>
+          <div className="hs-v2-kv-stack">
+            <div className="hs-kv-row">
+              <span>{t('hud.v2.damageRange')}</span>
+              <strong>{formatEurBand(v2.damage.totalDamageEur)}</strong>
+            </div>
+            {v2.buildings.length > 0 ? (
+              <div className="hs-kv-row">
+                <span>{t('hud.v2.buildings')}</span>
+                <span>
+                  {v2.buildings.length - v2.damage.damagedBuildingCount - v2.damage.collapsedBuildingCount}/
+                  {v2.damage.damagedBuildingCount}/{v2.damage.collapsedBuildingCount}
+                </span>
+              </div>
+            ) : null}
+            {v2.maxSnowSweMm > 0 ? (
+              <div className="hs-kv-row">
+                <span>{t('hud.v2.snowPeak')}</span>
+                <span>{formatSnowMm(v2.maxSnowSweMm)}</span>
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
     </aside>
   );
 }

@@ -47,11 +47,13 @@ function buildExportV2Data(buf: EditableScenarioBuffer, baseV2?: ScenarioV2Data)
       faces: wallFaces,
     });
   }
-  if (!baseV2 && nextDefences.length === 0) return undefined;
+  const hasBuildings = buf.buildings.length > 0;
+  const hasSnow = buf.snowInitMm > 0;
+  if (!baseV2 && nextDefences.length === 0 && !hasBuildings && !hasSnow) return undefined;
   return {
-    buildings: baseV2?.buildings ?? [],
+    buildings: buf.buildings.map((b) => ({ ...b, footprintCells: b.footprintCells.map(([x, y]) => [x, y] as const) })),
     defences: nextDefences,
-    ...(baseV2?.snowInitMm !== undefined ? { snowInitMm: baseV2.snowInitMm } : {}),
+    ...(hasSnow ? { snowInitMm: buf.snowInitMm } : baseV2?.snowInitMm !== undefined ? { snowInitMm: baseV2.snowInitMm } : {}),
   };
 }
 

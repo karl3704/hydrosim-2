@@ -9,7 +9,7 @@ import {
 } from './proceduralAssets';
 import { cellToWorldXZ, sampleElevationBilinear, type TerrainGridMetrics } from './terrainMath';
 
-export type BarrierVisualKind = 'levee' | 'floodwall';
+export type BarrierVisualKind = 'levee' | 'floodwall' | 'mobile_barrier' | 'mobile_barrier_retracted';
 
 export interface BarrierSegmentSpec {
   readonly axis: 'x' | 'y';
@@ -184,25 +184,18 @@ export function computeBarrierPlacements(
     }
 
     const groundY = sampleElevationBilinear(elevation, metrics, wx, wz);
-    const crestY = b.crestM * metrics.verticalExaggeration;
-    if (crestY <= groundY + 0.02) continue;
+    const kind: BarrierVisualKind = b.kind ?? 'floodwall';
+    const isRetracted = kind === 'mobile_barrier_retracted';
+    const crestY = isRetracted ? groundY + 0.22 * metrics.verticalExaggeration : b.crestM * metrics.verticalExaggeration;
+    if (!isRetracted && crestY <= groundY + 0.02) continue;
 
     const baseY = groundY - embedM;
     const heightM = crestY - baseY;
-    const kind: BarrierVisualKind = b.kind ?? 'floodwall';
-    const widthM = kind === 'levee' ? Math.max(metrics.dx * 0.55, heightM * 1.15) : Math.max(0.35, metrics.dx * 0.25);
+    const widthM = kind === 'levee'
+      ? Math.max(metrics.dx * 0.55, heightM * 1.15)
+      : kind === 'mobile_barrier' || isRetracted ? Math.max(0.32, metrics.dx * 0.22) : Math.max(0.35, metrics.dx * 0.25);
 
-    out.push({
-      kind,
-      x: wx,
-      baseY,
-      crestY,
-      z: wz,
-      rotationY,
-      lengthM: metrics.dx * 1.02,
-      heightM,
-      widthM,
-    });
+    out.push({ kind, x: wx, baseY, crestY, z: wz, rotationY, lengthM: metrics.dx * 1.02, heightM, widthM });
   }
   return out;
 }

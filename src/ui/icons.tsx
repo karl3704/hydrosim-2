@@ -188,5 +188,20 @@ export function ToolIcon({ tool, size = 14 }: { readonly tool: EditorToolId; rea
           <line x1="4.5" y1="6.5" x2="11.5" y2="6.5" />
         </SvgIcon>
       );
+    case 'place_building':
+      return (
+        <SvgIcon size={size}>
+          <path d="M2.5 7.5L8 3l5.5 4.5" />
+          <path d="M4 6.8V13h8V6.8" />
+          <rect x="6.7" y="9.5" width="2.6" height="3.5" />
+        </SvgIcon>
+      );
+    case 'place_defence':
+      return (
+        <SvgIcon size={size}>
+          <path d="M8 2.2l5 2v3.6c0 3.1-2.1 5.3-5 6.2-2.9-.9-5-3.1-5-6.2V4.2l5-2z" />
+          <path d="M5.8 8.2l1.6 1.6 3-3.2" />
+        </SvgIcon>
+      );
   }
 }

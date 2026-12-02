@@ -49,7 +49,7 @@ export function extractInstancedOverlayFromScenario(
   const defenceKindByFace = new Map<string, BarrierVisualKind>();
   const defenceKindByCoord = new Map<string, BarrierVisualKind>();
   for (const def of scenario.v2Data?.defences ?? []) {
-    if (def.kind !== 'levee' && def.kind !== 'floodwall') continue;
+    if (def.kind !== 'levee' && def.kind !== 'floodwall' && def.kind !== 'mobile_barrier') continue;
     if (def.faces && def.faces.length > 0) {
       for (const f of def.faces) defenceKindByFace.set(`${f.axis}:${f.x}:${f.y}`, def.kind);
     } else {
@@ -78,12 +78,22 @@ export function extractInstancedOverlayFromScenario(
     cellsB: g.cellsB,
   }));
 
+  const buildings = (scenario.v2Data?.buildings ?? []).map((b) => ({
+    id: b.id,
+    footprintCells: b.footprintCells,
+    floorElevationM: b.floorElevationM,
+    stories: b.stories,
+    occupancy: b.occupancy,
+    structuralState: 'intact' as const,
+  }));
+
   return {
     season: seasonOverride ?? scenario.season,
     vegType,
     vegAge,
     barriers,
     gauges,
+    buildings,
   };
 }
 

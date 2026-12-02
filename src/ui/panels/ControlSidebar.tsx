@@ -2,16 +2,19 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { type StormHyetograph } from '../../core/hydro/hyetograph';
 import { type SoilLayerTemplate } from '../../core/state/soilProfiles';
 import { type Season } from '../../core/state/vegetationSpecs';
+import { type UncertaintyBandEur } from '../../core/v2/defences';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { type PresetId, type PresetMeta } from '../../presets/presetRegistry';
 import { getQualityPreset, type QualityPresetId } from '../../renderer/rendererContracts';
+import { type V2TelemetrySnapshot } from '../../worker/protocol';
 import { EditorToolbar } from '../editor/EditorToolbar';
 import { HyetographDesigner } from '../editor/HyetographDesigner';
 import { type EditorBrushConfig, type EditorToolId, type SoilPresetId } from '../editor/editorTypes';
 import { QUALITY_PRESET_IDS, SEASON_IDS } from '../formatters';
+import { V2ImpactPanel } from './V2ImpactPanel';
 
-export type SidebarTabId = 'scenarios' | 'editor' | 'storm';
+export type SidebarTabId = 'scenarios' | 'editor' | 'storm' | 'impact';
 
 export interface ControlSidebarProps {
   readonly open: boolean;
@@ -29,6 +32,10 @@ export interface ControlSidebarProps {
   readonly boundaryCount: number;
   readonly barrierCount: number;
   readonly hasManualEdits: boolean;
+  readonly v2: V2TelemetrySnapshot | null;
+  readonly baselineDamageEur: UncertaintyBandEur | null;
+  readonly budgetCapEur: number | null;
+  readonly snowInitMm: number;
   readonly onSelectPreset: (id: PresetId) => void;
   readonly onSelectQuality: (quality: QualityPresetId) => void;
   readonly onSelectSeason: (season: Season) => void;
@@ -39,14 +46,24 @@ export interface ControlSidebarProps {
   readonly onChangeSoilLayer: (layerIdx: number, patch: Partial<SoilLayerTemplate>) => void;
   readonly onApplySoilPreset: (presetId: SoilPresetId) => void;
   readonly onChangeHyetograph: (hyetograph: StormHyetograph) => void;
+  readonly onChangeBudgetCap: (capEur: number | null) => void;
+  readonly onChangeSnowInitMm: (snowInitMm: number) => void;
+  readonly onToggleMobileBarrier: (defenceId: string, deployed: boolean) => void;
+  readonly onRemoveDefence: (defenceId: string) => void;
+  readonly onRemoveBuilding: (buildingId: number) => void;
+  readonly onCaptureBaseline: () => void;
+  readonly onClearBaseline: () => void;
 }
 
 export function ControlSidebar(props: ControlSidebarProps) {
   const {
     open, locale, t, presets, activePresetId, activeScenario, quality, season, ramWarning,
     editorConfig, hyetograph, simTimeSec, boundaryCount, barrierCount, hasManualEdits,
+    v2, baselineDamageEur, budgetCapEur, snowInitMm,
     onSelectPreset, onSelectQuality, onSelectSeason, onExportJson, onImportJsonFile,
     onSelectEditorTool, onUpdateEditorConfig, onChangeSoilLayer, onApplySoilPreset, onChangeHyetograph,
+    onChangeBudgetCap, onChangeSnowInitMm, onToggleMobileBarrier, onRemoveDefence,
+    onRemoveBuilding, onCaptureBaseline, onClearBaseline,
   } = props;
 
   const [activeTab, setActiveTab] = useState<SidebarTabId>('scenarios');
@@ -65,8 +82,8 @@ export function ControlSidebar(props: ControlSidebarProps) {
       className={`hs-sidebar ${open ? '' : 'hs-sidebar-closed'}`}
       aria-label={t('panel.toggleOpen')}
     >
-      <div className="hs-tabs" role="tablist" aria-label={t('panel.tabs.aria')}>
-        {(['scenarios', 'editor', 'storm'] as const).map((tab) => (
+      <div className="hs-tabs hs-tabs-4" role="tablist" aria-label={t('panel.tabs.aria')}>
+        {(['scenarios', 'editor', 'storm', 'impact'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
@@ -89,17 +106,12 @@ export function ControlSidebar(props: ControlSidebarProps) {
             <h2 className="hs-section-title">{t('panel.presets.title')}</h2>
             {activePresetId === null && activeScenario ? (
               <div className="hs-banner hs-banner-info">
-                <span>
-                  <strong>{t('panel.presets.customLoaded')}:</strong> {activeScenario.name[locale]}
-                </span>
+                <span><strong>{t('panel.presets.customLoaded')}:</strong> {activeScenario.name[locale]}</span>
               </div>
             ) : null}
             {hasManualEdits ? (
-              <div className="hs-banner hs-banner-info">
-                <span>{t('editor.modifiedBadge')}</span>
-              </div>
+              <div className="hs-banner hs-banner-info"><span>{t('editor.modifiedBadge')}</span></div>
             ) : null}
-
             <div className="hs-preset-list">
               {presets.map((preset) => {
                 const isActive = activePresetId === preset.id;
@@ -107,22 +119,14 @@ export function ControlSidebar(props: ControlSidebarProps) {
                 const heightM = preset.defaultGrid.ny * preset.defaultGrid.dx;
                 return (
                   <button
-                    key={preset.id}
-                    type="button"
+                    key={preset.id} type="button"
                     className={`hs-preset-card ${isActive ? 'is-active' : ''}`}
-                    aria-pressed={isActive}
-                    onClick={() => onSelectPreset(preset.id)}
+                    aria-pressed={isActive} onClick={() => onSelectPreset(preset.id)}
                   >
-                    <div className="hs-preset-head">
-                      <span>{preset.name[locale]}</span>
-                    </div>
+                    <div className="hs-preset-head"><span>{preset.name[locale]}</span></div>
                     <span className="hs-preset-desc">{preset.description[locale]}</span>
                     <span className="hs-preset-meta">
-                      {t('panel.presets.mapMeta', {
-                        widthM,
-                        heightM,
-                        layers: preset.defaultGrid.nLayers,
-                      })}
+                      {t('panel.presets.mapMeta', { widthM, heightM, layers: preset.defaultGrid.nLayers })}
                     </span>
                   </button>
                 );
@@ -136,11 +140,9 @@ export function ControlSidebar(props: ControlSidebarProps) {
             <div className="hs-grid-2" role="group" aria-label={t('panel.season.title')}>
               {SEASON_IDS.map((s) => (
                 <button
-                  key={s}
-                  type="button"
+                  key={s} type="button"
                   className={`hs-btn hs-btn-compact ${season === s ? 'hs-btn-active' : ''}`}
-                  aria-pressed={season === s}
-                  onClick={() => onSelectSeason(s)}
+                  aria-pressed={season === s} onClick={() => onSelectSeason(s)}
                 >
                   {t(`panel.season.${s}`)}
                 </button>
@@ -158,23 +160,10 @@ export function ControlSidebar(props: ControlSidebarProps) {
                 {t('panel.io.import')}
               </button>
             </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hs-sr-only"
-              aria-label={t('panel.io.import')}
-              onChange={handleFileChange}
-            />
+            <input ref={fileInputRef} type="file" accept=".json,application/json" className="hs-sr-only" aria-label={t('panel.io.import')} onChange={handleFileChange} />
             {ramWarning && activeScenario ? (
               <div className="hs-banner hs-banner-warn" role="alert">
-                <span>
-                  {t('warning.ramHigh', {
-                    nx: activeScenario.grid.nx,
-                    ny: activeScenario.grid.ny,
-                    layers: activeScenario.grid.nLayers,
-                  })}
-                </span>
+                <span>{t('warning.ramHigh', { nx: activeScenario.grid.nx, ny: activeScenario.grid.ny, layers: activeScenario.grid.nLayers })}</span>
               </div>
             ) : null}
           </section>
@@ -188,19 +177,15 @@ export function ControlSidebar(props: ControlSidebarProps) {
               <div className="hs-grid-3" role="group" aria-label={t('panel.quality.title')}>
                 {QUALITY_PRESET_IDS.map((tier) => (
                   <button
-                    key={tier}
-                    type="button"
+                    key={tier} type="button"
                     className={`hs-btn hs-btn-compact ${quality === tier ? 'hs-btn-active' : ''}`}
-                    aria-pressed={quality === tier}
-                    onClick={() => onSelectQuality(tier)}
+                    aria-pressed={quality === tier} onClick={() => onSelectQuality(tier)}
                   >
                     {t(`panel.quality.${tier}`)}
                   </button>
                 ))}
               </div>
-              <p className="hs-helper-text">
-                {t('panel.quality.treeBudget', { count: qualityConfig.maxInstancedTrees })}
-              </p>
+              <p className="hs-helper-text">{t('panel.quality.treeBudget', { count: qualityConfig.maxInstancedTrees })}</p>
             </div>
           </details>
         </>
@@ -208,27 +193,26 @@ export function ControlSidebar(props: ControlSidebarProps) {
 
       {activeTab === 'editor' ? (
         <EditorToolbar
-          t={t}
-          config={editorConfig}
-          dx={activeScenario?.grid.dx ?? 2}
-          gaugeCount={activeScenario?.gauges.length ?? 0}
-          boundaryCount={boundaryCount}
-          barrierCount={barrierCount}
-          disabled={!activeScenario}
-          onSelectTool={onSelectEditorTool}
-          onUpdateConfig={onUpdateEditorConfig}
-          onChangeSoilLayer={onChangeSoilLayer}
-          onApplySoilPreset={onApplySoilPreset}
+          t={t} config={editorConfig} dx={activeScenario?.grid.dx ?? 2}
+          gaugeCount={activeScenario?.gauges.length ?? 0} boundaryCount={boundaryCount}
+          barrierCount={barrierCount} buildingCount={v2?.buildings.length ?? 0}
+          defenceCount={v2?.defences.length ?? 0} disabled={!activeScenario}
+          onSelectTool={onSelectEditorTool} onUpdateConfig={onUpdateEditorConfig}
+          onChangeSoilLayer={onChangeSoilLayer} onApplySoilPreset={onApplySoilPreset}
         />
       ) : null}
 
       {activeTab === 'storm' ? (
-        <HyetographDesigner
-          t={t}
-          hyetograph={hyetograph}
-          simTimeSec={simTimeSec}
-          disabled={!activeScenario}
-          onChangeHyetograph={onChangeHyetograph}
+        <HyetographDesigner t={t} hyetograph={hyetograph} simTimeSec={simTimeSec} disabled={!activeScenario} onChangeHyetograph={onChangeHyetograph} />
+      ) : null}
+
+      {activeTab === 'impact' ? (
+        <V2ImpactPanel
+          t={t} v2={v2} baselineDamageEur={baselineDamageEur} budgetCapEur={budgetCapEur}
+          snowInitMm={snowInitMm} disabled={!activeScenario}
+          onChangeBudgetCap={onChangeBudgetCap} onChangeSnowInitMm={onChangeSnowInitMm}
+          onToggleMobileBarrier={onToggleMobileBarrier} onRemoveDefence={onRemoveDefence}
+          onRemoveBuilding={onRemoveBuilding} onCaptureBaseline={onCaptureBaseline} onClearBaseline={onClearBaseline}
         />
       ) : null}
     </aside>

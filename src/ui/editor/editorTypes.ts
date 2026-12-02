@@ -8,6 +8,8 @@ import {
   type SoilMaterialId,
 } from '../../core/state/soilProfiles';
 import { VEG_TYPES, type VegTypeId } from '../../core/state/vegetationSpecs';
+import { type BuildingOccupancy } from '../../core/v2/buildingRegistry';
+import { ALL_DEFENCE_KINDS, type DefenceKind } from '../../core/v2/defences';
 import { type BarrierVisualKind } from '../../renderer/instancedPlacement';
 
 export type EditorToolId =
@@ -19,7 +21,9 @@ export type EditorToolId =
   | 'paint_landuse'
   | 'place_source'
   | 'place_gauge'
-  | 'draw_barrier';
+  | 'draw_barrier'
+  | 'place_building'
+  | 'place_defence';
 
 export const EDITOR_TOOL_IDS: readonly EditorToolId[] = Object.freeze([
   'navigate',
@@ -31,7 +35,18 @@ export const EDITOR_TOOL_IDS: readonly EditorToolId[] = Object.freeze([
   'place_source',
   'place_gauge',
   'draw_barrier',
+  'place_building',
+  'place_defence',
 ]);
+
+export const BUILDING_OCCUPANCY_OPTIONS: readonly BuildingOccupancy[] = Object.freeze([
+  'residential',
+  'commercial',
+  'industrial',
+  'infrastructure',
+]);
+
+export const DEFENCE_KIND_OPTIONS: readonly DefenceKind[] = ALL_DEFENCE_KINDS;
 
 export type RaiseLowerMode = 'raise' | 'lower';
 export type SourceSideOption = 'auto' | 'N' | 'S' | 'E' | 'W';
@@ -83,6 +98,13 @@ export interface EditorBrushConfig {
   readonly barrierHeightM: number;
   readonly barrierKind: BarrierVisualKind;
   readonly barrierErase: boolean;
+  readonly buildingOccupancy: BuildingOccupancy;
+  readonly buildingStories: number;
+  readonly buildingFootprintSize: 1 | 2 | 3;
+  readonly defenceKind: DefenceKind;
+  readonly defenceHeightM: number;
+  readonly defenceExcavationM: number;
+  readonly defencePendingStart: readonly [number, number] | null;
 }
 
 const PEAT_WETLAND_LAYERS: readonly SoilLayerTemplate[] = Object.freeze([
@@ -171,6 +193,12 @@ export function getToolPreviewRadius(config: EditorBrushConfig): number {
     case 'paint_soil':
     case 'paint_landuse':
       return Math.max(MIN_BRUSH_RADIUS_CELLS, config.radiusCells);
+    case 'place_building':
+      return Math.max(0.5, config.buildingFootprintSize * 0.6);
+    case 'place_defence':
+      return config.defenceKind === 'retention_basin' || config.defenceKind === 'afforestation'
+        ? Math.max(MIN_BRUSH_RADIUS_CELLS, config.radiusCells)
+        : 0.5;
     default:
       return 0.5;
   }
@@ -197,5 +225,12 @@ export function createDefaultEditorConfig(nLayers = 6): EditorBrushConfig {
     barrierHeightM: 2.0,
     barrierKind: 'floodwall',
     barrierErase: false,
+    buildingOccupancy: 'residential',
+    buildingStories: 2,
+    buildingFootprintSize: 2,
+    defenceKind: 'floodwall',
+    defenceHeightM: 2.0,
+    defenceExcavationM: 2.0,
+    defencePendingStart: null,
   };
 }

@@ -146,6 +146,12 @@ export function applyEditorBrush(
       }
       return { terrainChanged: true, massResetNeeded: false };
     }
+    case 'remove_building': {
+      for (let i = 0; i < arena.cellCount; i++) {
+        if (arena.buildingId[i] === brush.buildingId) arena.buildingId[i] = -1;
+      }
+      return { terrainChanged: true, massResetNeeded: false };
+    }
     case 'apply_defence': {
       const target = defenceSystem ?? createDefenceSystem(arena);
       applyDefence(arena, target, brush.defence, engine.getSeason());

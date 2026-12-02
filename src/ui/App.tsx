@@ -152,64 +152,50 @@ export function App() {
   return (
     <div className="hs-shell">
       <TopBar
-        locale={locale}
-        t={t}
-        presets={presets}
-        activePresetId={simState.activePresetId}
-        scenarioTitle={scenarioTitle}
-        running={simState.running}
-        loading={simState.loading}
-        speedMultiplier={simState.speedMultiplier}
-        sidebarOpen={sidebarOpen}
-        hasScenario={simState.activeScenario !== null}
-        onToggleSidebar={() => setSidebarOpen((open) => !open)}
-        onSelectPreset={handleSelectPreset}
+        locale={locale} t={t} presets={presets} activePresetId={simState.activePresetId}
+        scenarioTitle={scenarioTitle} running={simState.running} loading={simState.loading}
+        speedMultiplier={simState.speedMultiplier} sidebarOpen={sidebarOpen} hasScenario={simState.activeScenario !== null}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)} onSelectPreset={handleSelectPreset}
         onTogglePlayPause={() => controllerRef.current?.togglePlayPause()}
         onStepOnce={() => controllerRef.current?.stepOnce()}
         onReset={() => controllerRef.current?.resetScenario()}
         onChangeSpeed={(speed) => controllerRef.current?.setSpeedMultiplier(speed)}
-        onResetCamera={() => controllerRef.current?.focusTerrain()}
-        onChangeLocale={setLocale}
+        onResetCamera={() => controllerRef.current?.focusTerrain()} onChangeLocale={setLocale}
       />
 
       <div className="hs-workspace">
         <ControlSidebar
-          open={sidebarOpen}
-          locale={locale}
-          t={t}
-          presets={presets}
-          activePresetId={simState.activePresetId}
-          activeScenario={simState.activeScenario}
-          quality={simState.quality}
-          season={simState.season}
-          ramWarning={simState.ramWarning}
-          editorConfig={simState.editor}
-          hyetograph={simState.hyetograph}
+          open={sidebarOpen} locale={locale} t={t} presets={presets}
+          activePresetId={simState.activePresetId} activeScenario={simState.activeScenario}
+          quality={simState.quality} season={simState.season} ramWarning={simState.ramWarning}
+          editorConfig={simState.editor} hyetograph={simState.hyetograph}
           simTimeSec={simState.telemetry?.simTimeSec ?? 0}
-          boundaryCount={simState.boundaryCount}
-          barrierCount={simState.barrierCount}
-          hasManualEdits={simState.hasManualEdits}
-          onSelectPreset={handleSelectPreset}
+          boundaryCount={simState.boundaryCount} barrierCount={simState.barrierCount}
+          hasManualEdits={simState.hasManualEdits} v2={simState.v2}
+          baselineDamageEur={simState.baselineDamageEur} budgetCapEur={simState.budgetCapEur}
+          snowInitMm={simState.snowInitMm} onSelectPreset={handleSelectPreset}
           onSelectQuality={(q) => controllerRef.current?.setQuality(q)}
           onSelectSeason={(s) => controllerRef.current?.setSeason(s)}
-          onExportJson={handleExportJson}
-          onImportJsonFile={handleImportJsonFile}
+          onExportJson={handleExportJson} onImportJsonFile={handleImportJsonFile}
           onSelectEditorTool={(tool) => controllerRef.current?.setEditorTool(tool)}
           onUpdateEditorConfig={(patch) => controllerRef.current?.updateEditorConfig(patch)}
           onChangeSoilLayer={(idx, patch) => controllerRef.current?.setEditorSoilLayer(idx, patch)}
           onApplySoilPreset={(pid) => controllerRef.current?.applyEditorSoilPreset(pid)}
           onChangeHyetograph={(h) => controllerRef.current?.setHyetograph(h)}
+          onChangeBudgetCap={(cap) => controllerRef.current?.setBudgetCap(cap)}
+          onChangeSnowInitMm={(mm) => controllerRef.current?.setSnowInitMm(mm)}
+          onToggleMobileBarrier={(id, dep) => controllerRef.current?.toggleMobileBarrier(id, dep)}
+          onRemoveDefence={(id) => controllerRef.current?.removeDefence(id)}
+          onRemoveBuilding={(id) => controllerRef.current?.removeBuilding(id)}
+          onCaptureBaseline={() => controllerRef.current?.captureDamageBaseline()}
+          onClearBaseline={() => controllerRef.current?.clearDamageBaseline()}
         />
 
         <main ref={viewportRef} className="hs-viewport" aria-label={t('app.subtitle')}>
           <canvas
-            ref={canvasRef}
-            className={`hs-canvas ${isEditing ? 'hs-canvas-edit' : ''}`}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onPointerLeave={handlePointerLeave}
+            ref={canvasRef} className={`hs-canvas ${isEditing ? 'hs-canvas-edit' : ''}`}
+            onPointerDown={handlePointerDown} onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp} onPointerLeave={handlePointerLeave}
           />
 
           {simState.webglError ? (
@@ -219,19 +205,15 @@ export function App() {
           ) : null}
 
           <TelemetryHud
-            locale={locale}
-            t={t}
-            loading={simState.loading}
-            running={simState.running}
-            telemetry={simState.telemetry}
-            gaugeSpecs={simState.activeScenario?.gauges ?? []}
-            gaugePeaks={simState.gaugePeaks}
-            hydrograph={simState.hydrograph}
-            hoveredCell={simState.hoveredCell}
+            locale={locale} t={t} loading={simState.loading} running={simState.running}
+            telemetry={simState.telemetry} v2={simState.v2}
+            gaugeSpecs={simState.activeScenario?.gauges ?? []} gaugePeaks={simState.gaugePeaks}
+            hydrograph={simState.hydrograph} hoveredCell={simState.hoveredCell}
             curtainExaggeration={simState.curtainExaggeration}
             activeEditorTool={simState.editor.activeTool}
             gaugePendingStart={simState.editor.gaugePendingStart}
-            barrierErase={simState.editor.barrierErase}
+            defencePendingStart={simState.editor.defencePendingStart}
+            defenceKind={simState.editor.defenceKind} barrierErase={simState.editor.barrierErase}
             notice={simState.notice}
             onExitEditorTool={() => controllerRef.current?.setEditorTool('navigate')}
             onDismissNotice={() => controllerRef.current?.clearNotice()}

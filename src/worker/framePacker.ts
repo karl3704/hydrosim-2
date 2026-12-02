@@ -16,6 +16,7 @@ export interface RenderFrameSlot {
   readonly velX: Float32Array;
   readonly velY: Float32Array;
   readonly surfaceMoisture: Float32Array;
+  readonly snowSwe: Float32Array;
   readonly edgeCurtainRgba: Uint8Array;
 }
 
@@ -43,6 +44,7 @@ export function createRenderFrameSlot(config: GridConfig): RenderFrameSlot {
     velX: new Float32Array(cellCount),
     velY: new Float32Array(cellCount),
     surfaceMoisture: new Float32Array(cellCount),
+    snowSwe: new Float32Array(cellCount),
     edgeCurtainRgba: new Uint8Array(cols * rows * 4),
   };
 }
@@ -53,6 +55,7 @@ function hasDetachedBuffers(slot: RenderFrameSlot): boolean {
     slot.velX.buffer.byteLength === 0 ||
     slot.velY.buffer.byteLength === 0 ||
     slot.surfaceMoisture.buffer.byteLength === 0 ||
+    slot.snowSwe.buffer.byteLength === 0 ||
     slot.edgeCurtainRgba.buffer.byteLength === 0
   );
 }
@@ -63,6 +66,7 @@ function sharesAnyBuffer(a: RenderFrameSlot, b: RenderFrameSlot): boolean {
     a.velX.buffer === b.velX.buffer ||
     a.velY.buffer === b.velY.buffer ||
     a.surfaceMoisture.buffer === b.surfaceMoisture.buffer ||
+    a.snowSwe.buffer === b.snowSwe.buffer ||
     a.edgeCurtainRgba.buffer === b.edgeCurtainRgba.buffer
   );
 }
@@ -117,6 +121,7 @@ export class FrameBufferPool {
       buffers.velX.length === this.cellCount &&
       buffers.velY.length === this.cellCount &&
       buffers.surfaceMoisture.length === this.cellCount &&
+      buffers.snowSwe.length === this.cellCount &&
       buffers.edgeCurtainRgba.byteLength === this.curtainBytes;
 
     if (!matchesEpoch || !matchesGrid) {
@@ -134,6 +139,7 @@ export class FrameBufferPool {
       velX: buffers.velX,
       velY: buffers.velY,
       surfaceMoisture: buffers.surfaceMoisture,
+      snowSwe: buffers.snowSwe,
       edgeCurtainRgba: buffers.edgeCurtainRgba,
     });
     this.inFlightCount = Math.max(0, this.inFlightCount - 1);
@@ -160,10 +166,11 @@ export function packRenderFrame(
   options: PackRenderFrameOptions,
 ): RenderFrameTransfer {
   const { nx, ny, dx } = arena.config;
-  const { cellCount, h, qx, qy, layerPorosity, layerTheta } = arena;
-  const { waterDepth, velX, velY, surfaceMoisture, edgeCurtainRgba } = slot;
+  const { cellCount, h, qx, qy, layerPorosity, layerTheta, snowSwe: arenaSnow } = arena;
+  const { waterDepth, velX, velY, surfaceMoisture, snowSwe, edgeCurtainRgba } = slot;
 
   waterDepth.set(h);
+  snowSwe.set(arenaSnow);
   for (let i = 0; i < cellCount; i++) {
     const hi = h[i]!;
     if (hi > 0) {
@@ -197,18 +204,19 @@ export function packRenderFrame(
   return {
     loadEpoch: options.loadEpoch ?? 0, simTimeSec: options.simTimeSec, terrainRevision: options.terrainRevision,
     nx, ny, dx, edgeCurtainCols: cols, edgeCurtainRows: rows,
-    waterDepth, velX, velY, surfaceMoisture, edgeCurtainRgba,
+    waterDepth, velX, velY, surfaceMoisture, snowSwe, edgeCurtainRgba,
     ...(oneShot ?? {}),
   };
 }
 
-/** Collects only the 5 reusable ping-pong ArrayBuffers for Main Thread -> Worker return. */
+/** Collects only the 6 reusable ping-pong ArrayBuffers for Main Thread -> Worker return. */
 export function collectReusableTransferables(frame: RenderFrameTransfer): ArrayBuffer[] {
   return Array.from(new Set<ArrayBuffer>([
     frame.waterDepth.buffer as ArrayBuffer,
     frame.velX.buffer as ArrayBuffer,
     frame.velY.buffer as ArrayBuffer,
     frame.surfaceMoisture.buffer as ArrayBuffer,
+    frame.snowSwe.buffer as ArrayBuffer,
     frame.edgeCurtainRgba.buffer as ArrayBuffer,
   ]));
 }
@@ -229,6 +237,6 @@ export function stripOneShotTerrainBuffers(frame: RenderFrameTransfer): RenderFr
     nx: frame.nx, ny: frame.ny, dx: frame.dx,
     edgeCurtainCols: frame.edgeCurtainCols, edgeCurtainRows: frame.edgeCurtainRows,
     waterDepth: frame.waterDepth, velX: frame.velX, velY: frame.velY,
-    surfaceMoisture: frame.surfaceMoisture, edgeCurtainRgba: frame.edgeCurtainRgba,
+    surfaceMoisture: frame.surfaceMoisture, snowSwe: frame.snowSwe, edgeCurtainRgba: frame.edgeCurtainRgba,
   };
 }

@@ -13,6 +13,7 @@ export function isDetachedRenderFrame(frame: RenderFrameTransfer): boolean {
     frame.velX.buffer.byteLength === 0 ||
     frame.velY.buffer.byteLength === 0 ||
     frame.surfaceMoisture.buffer.byteLength === 0 ||
+    (frame.snowSwe !== undefined && frame.snowSwe.buffer.byteLength === 0) ||
     frame.edgeCurtainRgba.buffer.byteLength === 0
   );
 }

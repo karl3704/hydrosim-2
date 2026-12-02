@@ -58,7 +58,12 @@ export class EditorSessionCoordinator {
   setTool(activeTool: EditorToolId): void {
     this.endStroke();
     const state = this.ctx.getState();
-    const editor: EditorBrushConfig = { ...state.editor, activeTool, gaugePendingStart: null };
+    const editor: EditorBrushConfig = {
+      ...state.editor,
+      activeTool,
+      gaugePendingStart: null,
+      defencePendingStart: null,
+    };
     this.ctx.renderer.setPrimaryOrbitEnabled?.(activeTool === 'navigate');
     this.ctx.renderer.setHoveredCell?.(state.hoveredCell, getToolPreviewRadius(editor));
     this.ctx.updateState({ editor });
@@ -144,7 +149,7 @@ export class EditorSessionCoordinator {
 
     if (rollbackSnapshot) this.pendingRollbacks.push(rollbackSnapshot);
     if (flags.overlayDirty) {
-      this.ctx.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, state.season));
+      this.ctx.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, state.season, state.v2));
     }
     const nextScenario = flags.scenarioMetaDirty
       ? { ...state.activeScenario, boundaries: [...buf.boundaries], gauges: [...buf.gauges] }
@@ -166,22 +171,17 @@ export class EditorSessionCoordinator {
     const buf = this.ctx.getBuffer();
     if (!state.activeScenario || !buf) return false;
     const outcome = buildBrushCommandsForCell({
-      grid: buf.grid,
-      config: state.editor,
-      cell,
-      prevCell: options.prevCell,
-      elevation: buf.elevation,
-      existingGaugeCount: buf.gauges.length,
-      existingGaugeIds: buf.gauges.map((g) => g.id),
-      invert: options.invert,
+      grid: buf.grid, config: state.editor, cell, prevCell: options.prevCell, elevation: buf.elevation,
+      existingGaugeCount: buf.gauges.length, existingGaugeIds: buf.gauges.map((g) => g.id),
+      existingBuildingIds: buf.buildings.map((b) => b.id),
+      existingDefenceIds: state.v2?.defences.map((d) => d.id) ?? [], invert: options.invert,
     });
-    if (outcome.nextGaugePendingStart !== state.editor.gaugePendingStart) {
-      this.ctx.updateState({ editor: { ...state.editor, gaugePendingStart: outcome.nextGaugePendingStart } });
+    const nextDefStart = outcome.nextDefencePendingStart ?? null;
+    if (outcome.nextGaugePendingStart !== state.editor.gaugePendingStart || nextDefStart !== state.editor.defencePendingStart) {
+      this.ctx.updateState({ editor: { ...state.editor, gaugePendingStart: outcome.nextGaugePendingStart, defencePendingStart: nextDefStart } });
     }
-    for (const cmd of outcome.commands) {
-      this.applyBrushCommand(cmd, state.editor.barrierKind);
-    }
-    return outcome.commands.length > 0 || outcome.nextGaugePendingStart !== null;
+    for (const cmd of outcome.commands) this.applyBrushCommand(cmd, state.editor.barrierKind);
+    return outcome.commands.length > 0 || outcome.nextGaugePendingStart !== null || nextDefStart !== null;
   }
 
   beginStroke(ndcX: number, ndcY: number, invert = false): boolean {

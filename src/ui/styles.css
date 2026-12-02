@@ -255,6 +255,9 @@ html, body, #root {
   background: var(--hs-surface-subtle);
   border: 1px solid var(--hs-border);
 }
+.hs-tabs-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 
 .hs-tab {
   position: relative;
@@ -721,6 +724,113 @@ html, body, #root {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* ── v2 Honest Uncertainty Bands, Budget Ledger & Active Lists ──────────── */
+.hs-band-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: var(--hs-radius);
+  border: 1px solid var(--hs-border);
+  background: var(--hs-surface-raised);
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-band-headline {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--hs-ink);
+}
+
+.hs-band-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--hs-surface-subtle);
+  border: 1px solid var(--hs-border);
+  overflow: hidden;
+}
+
+.hs-band-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: var(--hs-accent-border);
+}
+
+.hs-band-median-tick {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--hs-accent-strong);
+}
+
+.hs-band-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--hs-ink-secondary);
+}
+
+.hs-v2-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--hs-ink-muted);
+}
+
+.hs-v2-kv-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-v2-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.hs-v2-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: var(--hs-radius-sm);
+  border: 1px solid var(--hs-border);
+  background: var(--hs-surface-raised);
+}
+
+.hs-v2-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hs-v2-row-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--hs-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-v2-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 @media (max-width: 960px) {

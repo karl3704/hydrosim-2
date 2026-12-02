@@ -12,6 +12,7 @@ import {
   type SoilPresetId,
 } from './editorTypes';
 import { SoilProfileEditor } from './SoilProfileEditor';
+import { V2EditorParams } from './V2EditorParams';
 
 export interface EditorToolbarProps {
   readonly t: Translator;
@@ -20,6 +21,8 @@ export interface EditorToolbarProps {
   readonly gaugeCount: number;
   readonly boundaryCount: number;
   readonly barrierCount: number;
+  readonly buildingCount: number;
+  readonly defenceCount: number;
   readonly disabled: boolean;
   readonly onSelectTool: (tool: EditorToolId) => void;
   readonly onUpdateConfig: (patch: Partial<EditorBrushConfig>) => void;
@@ -38,21 +41,27 @@ const TOOL_GROUPS: ReadonlyArray<{
   { labelKey: 'editor.group.terrain', tools: ['raise_lower', 'smooth', 'carve_river'] },
   { labelKey: 'editor.group.surface', tools: ['paint_soil', 'paint_landuse'] },
   { labelKey: 'editor.group.water', tools: ['place_source', 'place_gauge', 'draw_barrier'] },
+  { labelKey: 'editor.group.v2', tools: ['place_building', 'place_defence'] },
 ];
 
 export function EditorToolbar(props: EditorToolbarProps) {
   const {
-    t, config, dx, gaugeCount, boundaryCount, barrierCount, disabled,
+    t, config, dx, gaugeCount, boundaryCount, barrierCount, buildingCount, defenceCount, disabled,
     onSelectTool, onUpdateConfig, onChangeSoilLayer, onApplySoilPreset,
   } = props;
 
   const tool = config.activeTool;
   const showRadius = DISK_TOOLS.has(tool);
   const radiusM = (config.radiusCells * dx).toFixed(0);
+  const isAreaDefence =
+    tool === 'place_defence' &&
+    (config.defenceKind === 'retention_basin' || config.defenceKind === 'afforestation');
   const activeGuideKey: TranslationKey =
     tool === 'draw_barrier' && config.barrierErase
       ? 'editor.guide.draw_barrier_erase'
-      : `editor.guide.${tool}`;
+      : isAreaDefence
+        ? 'editor.guide.place_defence_area'
+        : `editor.guide.${tool}`;
 
   return (
     <div className="hs-editor-panel">
@@ -220,12 +229,12 @@ export function EditorToolbar(props: EditorToolbarProps) {
           ) : null}
 
           <EditorPlacementParams
-            t={t}
-            config={config}
-            gaugeCount={gaugeCount}
-            boundaryCount={boundaryCount}
-            barrierCount={barrierCount}
-            onUpdateConfig={onUpdateConfig}
+            t={t} config={config} gaugeCount={gaugeCount} boundaryCount={boundaryCount}
+            barrierCount={barrierCount} onUpdateConfig={onUpdateConfig}
+          />
+          <V2EditorParams
+            t={t} config={config} dx={dx} buildingCount={buildingCount}
+            defenceCount={defenceCount} onUpdateConfig={onUpdateConfig}
           />
         </section>
       ) : null}

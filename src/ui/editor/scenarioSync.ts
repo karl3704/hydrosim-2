@@ -5,15 +5,16 @@ import { NO_BARRIER, type GridConfig } from '../../core/state/arena';
 import { type SoilLayerTemplate } from '../../core/state/soilProfiles';
 import { type Season } from '../../core/state/vegetationSpecs';
 import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from '../../io/rasterEncoding';
-import { type ScenarioFileV1 } from '../../io/scenarioTypes';
+import { type BuildingRecordV1, type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { type InstancedOverlayConfig } from '../../renderer/instancedLayers';
 import {
   type BarrierSegmentSpec,
   type BarrierVisualKind,
   type GaugeMarkerSpec,
 } from '../../renderer/instancedPlacement';
+import { type BuildingVisualSpec, type RetentionBasinVisualSpec } from '../../renderer/v2Placements';
 import { iterateBrushDiskCells } from '../../worker/brushApplier';
-import { type EditorBrushCommand, type RenderFrameTransfer } from '../../worker/protocol';
+import { type EditorBrushCommand, type RenderFrameTransfer, type V2TelemetrySnapshot } from '../../worker/protocol';
 
 export interface EditableScenarioBuffer {
   readonly grid: GridConfig;
@@ -27,6 +28,8 @@ export interface EditableScenarioBuffer {
   readonly barriers: Map<string, BarrierSegmentSpec>;
   readonly boundaries: BoundarySpec[];
   readonly gauges: GaugeStationSpec[];
+  readonly buildings: BuildingRecordV1[];
+  snowInitMm: number;
   hyetograph: StormHyetograph;
   manualEditsApplied: boolean;
   terrainDirty: boolean;
@@ -68,7 +71,7 @@ export function createEditableScenarioBuffer(scenario: ScenarioFileV1): Editable
   const defenceKindByFace = new Map<string, BarrierVisualKind>();
   const defenceKindByCoord = new Map<string, BarrierVisualKind>();
   for (const def of scenario.v2Data?.defences ?? []) {
-    if (def.kind !== 'levee' && def.kind !== 'floodwall') continue;
+    if (def.kind !== 'levee' && def.kind !== 'floodwall' && def.kind !== 'mobile_barrier') continue;
     if (def.faces && def.faces.length > 0) {
       for (const f of def.faces) defenceKindByFace.set(barrierKey(f.axis, f.x, f.y), def.kind);
     } else {
@@ -88,22 +91,17 @@ export function createEditableScenarioBuffer(scenario: ScenarioFileV1): Editable
   }
 
   return {
-    grid: { ...scenario.grid },
-    elevation,
-    landuse,
-    vegType,
-    vegAge,
+    grid: { ...scenario.grid }, elevation, landuse, vegType, vegAge,
     soilTemplates: scenario.soilTemplates.map((l) => ({ ...l })),
     soilProfiles: (scenario.soilProfiles ?? []).map((col) => col.map((l) => ({ ...l }))),
-    soilProfileIndex,
-    barriers,
+    soilProfileIndex, barriers,
     boundaries: scenario.boundaries.map((b) => ({ ...b, ...(b.series ? { series: b.series.map((pt) => ({ ...pt })) } : {}) })),
     gauges: scenario.gauges.map((g) => ({ ...g, cellsA: [g.cellsA[0], g.cellsA[1]] as const, cellsB: [g.cellsB[0], g.cellsB[1]] as const })),
+    buildings: (scenario.v2Data?.buildings ?? []).map((b) => ({ ...b, footprintCells: b.footprintCells.map(([x, y]) => [x, y] as const) })),
+    snowInitMm: scenario.v2Data?.snowInitMm ?? 0,
     hyetograph: { segments: scenario.hyetograph.segments.map((s) => ({ ...s })) },
     manualEditsApplied: scenario.provenance?.manualEditsApplied ?? false,
-    terrainDirty: false,
-    landuseDirty: false,
-    soilDirty: false,
+    terrainDirty: false, landuseDirty: false, soilDirty: false,
   };
 }
 
@@ -120,9 +118,7 @@ function findOrRegisterSoilProfileIndex(buf: EditableScenarioBuffer, layers: rea
   for (let i = 0; i < buf.soilProfiles.length; i++) {
     if (soilColumnSignature(buf.soilProfiles[i]!) === targetSig) return i + 1;
   }
-  if (buf.soilProfiles.length >= 255) {
-    throw new RangeError('Maximum of 255 custom soil profiles exceeded.');
-  }
+  if (buf.soilProfiles.length >= 255) throw new RangeError('Maximum of 255 custom soil profiles exceeded.');
   buf.soilProfiles.push(layers.map((l) => ({ ...l })));
   return buf.soilProfiles.length;
 }
@@ -156,9 +152,7 @@ export function applyBrushToScenarioBuffer(
       const lu = brush.landuseId & 0xff;
       const age = Math.max(0, brush.vegAgeYears);
       iterateBrushDiskCells(nx, ny, brush.centerX, brush.centerY, brush.radiusCells, (_x, _y, idx) => {
-        buf.landuse[idx] = lu;
-        buf.vegType[idx] = brush.vegType;
-        buf.vegAge[idx] = age;
+        buf.landuse[idx] = lu; buf.vegType[idx] = brush.vegType; buf.vegAge[idx] = age;
       });
       buf.landuseDirty = true;
       return { overlayDirty: true, scenarioMetaDirty: false };
@@ -179,12 +173,38 @@ export function applyBrushToScenarioBuffer(
       return { overlayDirty: true, scenarioMetaDirty: true };
     }
 
-    case 'place_building':
-      return { overlayDirty: false, scenarioMetaDirty: false };
+    case 'place_building': {
+      const next: BuildingRecordV1 = {
+        id: brush.buildingId,
+        footprintCells: brush.cells.map(([x, y]) => [x, y] as const),
+        floorElevationM: brush.floorElevationM ?? 0,
+        stories: brush.stories ?? 2,
+        occupancy: brush.occupancy ?? 'residential',
+      };
+      const idx = buf.buildings.findIndex((b) => b.id === brush.buildingId);
+      if (idx >= 0) buf.buildings[idx] = next;
+      else buf.buildings.push(next);
+      return { overlayDirty: true, scenarioMetaDirty: true };
+    }
+
+    case 'remove_building': {
+      const idx = buf.buildings.findIndex((b) => b.id === brush.buildingId);
+      if (idx >= 0) buf.buildings.splice(idx, 1);
+      return { overlayDirty: true, scenarioMetaDirty: true };
+    }
 
     case 'apply_defence':
       if (brush.defence.kind === 'retention_basin') buf.terrainDirty = true;
-      if (brush.defence.kind === 'afforestation') buf.landuseDirty = true;
+      if (brush.defence.kind === 'afforestation') {
+        const age = Math.max(0, brush.defence.vegAgeYears ?? 25);
+        const vt = brush.defence.vegType ?? 5;
+        for (const [cx, cy] of brush.defence.cells) {
+          if (cx >= 0 && cx < nx && cy >= 0 && cy < ny) {
+            const i = cy * nx + cx; buf.landuse[i] = vt; buf.vegType[i] = vt; buf.vegAge[i] = age;
+          }
+        }
+        buf.landuseDirty = true;
+      }
       return { overlayDirty: true, scenarioMetaDirty: true };
 
     case 'remove_defence':
@@ -194,8 +214,36 @@ export function applyBrushToScenarioBuffer(
   }
 }
 
-/** Produces an InstancedOverlayConfig synchronized with all live manual edits. */
-export function buildInstancedOverlayFromBuffer(buf: EditableScenarioBuffer, season: Season): InstancedOverlayConfig {
+/** Produces an InstancedOverlayConfig synchronized with live manual edits & Worker v2 state. */
+export function buildInstancedOverlayFromBuffer(
+  buf: EditableScenarioBuffer,
+  season: Season,
+  v2?: V2TelemetrySnapshot | null,
+): InstancedOverlayConfig {
   const gauges: GaugeMarkerSpec[] = buf.gauges.map((g) => ({ id: g.id, labelKey: g.labelKey, cellsA: g.cellsA, cellsB: g.cellsB }));
-  return { season, vegType: buf.vegType, vegAge: buf.vegAge, barriers: Array.from(buf.barriers.values()), gauges };
+  const mergedBarriers = new Map<string, BarrierSegmentSpec>(buf.barriers);
+  const retentionBasins: RetentionBasinVisualSpec[] = [];
+
+  for (const def of v2?.defences ?? []) {
+    if (def.kind === 'floodwall' || def.kind === 'levee' || def.kind === 'mobile_barrier') {
+      const kind: BarrierVisualKind =
+        def.kind === 'mobile_barrier' ? (def.deployed ? 'mobile_barrier' : 'mobile_barrier_retracted') : def.kind;
+      for (const f of def.faces) {
+        mergedBarriers.set(barrierKey(f.axis, f.x, f.y), { axis: f.axis, x: f.x, y: f.y, crestM: f.crestM ?? 0, kind });
+      }
+    } else if (def.kind === 'retention_basin' && def.cells.length > 0) {
+      retentionBasins.push({ id: def.id, cells: def.cells, excavationDepthM: def.excavationDepthM });
+    }
+  }
+
+  const buildings: BuildingVisualSpec[] = v2
+    ? v2.buildings.map((b) => ({
+        id: b.id, footprintCells: b.footprintCells, floorElevationM: b.floorElevationM,
+        stories: b.stories, occupancy: b.occupancy, structuralState: b.structuralState,
+      }))
+    : buf.buildings.map((b) => ({
+        id: b.id, footprintCells: b.footprintCells, floorElevationM: b.floorElevationM,
+        stories: b.stories, occupancy: b.occupancy, structuralState: 'intact',
+      }));
+  return { season, vegType: buf.vegType, vegAge: buf.vegAge, barriers: Array.from(mergedBarriers.values()), gauges, buildings, retentionBasins };
 }

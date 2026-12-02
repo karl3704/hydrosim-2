@@ -10,6 +10,7 @@ import * as THREE from 'three';
 
 export const TERRAIN_VERTEX_SHADER = /* glsl */ `
 in vec2 aGridCoord;
+in float aSkirtDrop;
 
 uniform sampler2D uElevationTex;
 uniform vec2 uGridSize;
@@ -42,7 +43,7 @@ void main() {
   float dzdx = (fetchElevation(rightCell, maxCell) - fetchElevation(leftCell, maxCell)) / spanX;
   float dzdz = (fetchElevation(upCell, maxCell) - fetchElevation(downCell, maxCell)) / spanZ;
 
-  vec3 displaced = vec3(position.x, hCenter, position.z);
+  vec3 displaced = vec3(position.x, hCenter - aSkirtDrop, position.z);
   vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
 
   vUv = uv;
@@ -59,6 +60,7 @@ precision highp float;
 
 uniform sampler2D uBaseColorTex;
 uniform sampler2D uMoistureTex;
+uniform sampler2D uSnowTex;
 uniform vec3 uSunDirection;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
@@ -126,6 +128,14 @@ void main() {
   float wetDarken = 1.0 - 0.42 * moisture;
   albedo *= vec3(wetDarken * (1.0 + 0.08 * moisture), wetDarken * (1.0 + 0.04 * moisture), wetDarken);
 
+  // Live alpine snowpack cover from arena.snowSwe with natural cliff shedding & snowline breakup
+  float snowNorm = clamp(texture(uSnowTex, vUv).r, 0.0, 1.0);
+  float cliffShed = 1.0 - smoothstep(0.32, 0.58, slope) * 0.72;
+  float snowNoise = clamp(snowNorm + micro * 0.03 * step(0.005, snowNorm), 0.0, 1.0);
+  float snowMask = clamp(smoothstep(0.015, 0.24, snowNoise) * cliffShed, 0.0, 1.0);
+  vec3 snowAlbedo = vec3(0.93, 0.95, 0.98) * (0.98 + micro * 0.025 * uDetailNoiseStrength);
+  albedo = mix(albedo, snowAlbedo, snowMask);
+
   // Subtle normal perturbation from micro-detail
   vec3 litNormal = normalize(normal + vec3(micro * 0.045 * uDetailNoiseStrength, 0.0, -micro * 0.045 * uDetailNoiseStrength));
 
@@ -134,15 +144,17 @@ void main() {
   float ndotl = max(dot(litNormal, sunDir), 0.0);
   float hemiFactor = clamp(litNormal.y * 0.5 + 0.5, 0.0, 1.0);
 
-  vec3 ambient = mix(uGroundColor, uSkyColor, hemiFactor) * 0.58;
+  vec3 groundAmb = mix(uGroundColor, vec3(0.68, 0.76, 0.86), snowMask * 0.72);
+  vec3 ambient = mix(groundAmb, uSkyColor, hemiFactor) * (0.58 + 0.14 * snowMask);
   vec3 diffuse = uSunColor * ndotl * 0.92;
 
-  // Wet-soil specular glint when topsoil nears saturation
+  // Wet-soil specular glint + subtle crisp snow sheen
   vec3 halfVec = normalize(sunDir + viewDir);
   float specPow = mix(14.0, 48.0, moisture);
-  float spec = pow(max(dot(litNormal, halfVec), 0.0), specPow) * smoothstep(0.45, 1.0, moisture) * 0.24;
+  float wetSpec = pow(max(dot(litNormal, halfVec), 0.0), specPow) * smoothstep(0.45, 1.0, moisture) * 0.24 * (1.0 - snowMask);
+  float snowSpec = pow(max(dot(litNormal, halfVec), 0.0), 32.0) * snowMask * 0.14;
 
-  vec3 color = albedo * (ambient + diffuse) + uSunColor * spec;
+  vec3 color = albedo * (ambient + diffuse) + uSunColor * (wetSpec + snowSpec);
 
   // Optional editor cell / brush radius preview highlight
   if (uHasHoveredCell > 0.5) {
@@ -175,6 +187,7 @@ export interface TerrainMaterialParams {
   readonly elevationTex: THREE.DataTexture;
   readonly baseColorTex: THREE.DataTexture;
   readonly moistureTex: THREE.DataTexture;
+  readonly snowTex: THREE.DataTexture;
   readonly nx: number;
   readonly ny: number;
   readonly dx: number;
@@ -192,6 +205,7 @@ export function createTerrainShaderMaterial(params: TerrainMaterialParams): THRE
       uElevationTex: { value: params.elevationTex },
       uBaseColorTex: { value: params.baseColorTex },
       uMoistureTex: { value: params.moistureTex },
+      uSnowTex: { value: params.snowTex },
       uGridSize: { value: new THREE.Vector2(params.nx, params.ny) },
       uCellSize: { value: params.dx },
       uVerticalExaggeration: { value: params.verticalExaggeration },

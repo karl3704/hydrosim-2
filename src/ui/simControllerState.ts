@@ -2,11 +2,13 @@ import { type TelemetrySnapshot } from '../core/engine/multiRateScheduler';
 import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season } from '../core/state/vegetationSpecs';
+import { type UncertaintyBandEur } from '../core/v2/defences';
 import { type LocalizedText, type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type PresetId } from '../presets/presetRegistry';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
 import { type QualityPresetId, type RendererBridge } from '../renderer/rendererContracts';
+import { type V2TelemetrySnapshot } from '../worker/protocol';
 import {
   DEFAULT_HYDROGRAPH_MAX_SAMPLES,
   createHydrographBuffer,
@@ -49,6 +51,10 @@ export interface SimUiState {
   readonly quality: QualityPresetId;
   readonly curtainExaggeration: number;
   readonly telemetry: TelemetrySnapshot | null;
+  readonly v2: V2TelemetrySnapshot | null;
+  readonly baselineDamageEur: UncertaintyBandEur | null;
+  readonly budgetCapEur: number | null;
+  readonly snowInitMm: number;
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
   readonly hydrograph: HydrographBufferState;
   readonly terrainRevision: number;
@@ -91,6 +97,10 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     quality: initialQuality,
     curtainExaggeration: DEFAULT_CURTAIN_EXAGGERATION,
     telemetry: null,
+    v2: null,
+    baselineDamageEur: null,
+    budgetCapEur: null,
+    snowInitMm: 0,
     gaugePeaks: {},
     hydrograph: createHydrographBuffer(),
     terrainRevision: 0,
@@ -138,13 +148,23 @@ export function buildTelemetryPatch(
   state: SimUiState,
   telemetry: TelemetrySnapshot,
   resetHistory = false,
-): Pick<SimUiState, 'telemetry' | 'gaugePeaks' | 'hydrograph'> {
+  v2?: V2TelemetrySnapshot,
+): Pick<SimUiState, 'telemetry' | 'gaugePeaks' | 'hydrograph' | 'v2'> {
   return {
     telemetry,
+    v2: v2 ?? (resetHistory ? null : state.v2),
     gaugePeaks: mergeGaugePeaks(resetHistory ? {} : state.gaugePeaks, telemetry),
     hydrograph: recordHydrographTelemetry(
       resetHistory ? createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, state.hyetograph) : state.hydrograph,
       telemetry,
     ),
   };
+}
+
+/** Builds a lightweight fingerprint of v2 3D visuals so InstancedLayers only rebuilds on actual changes. */
+export function computeV2VisualSignature(v2: V2TelemetrySnapshot | null | undefined): string {
+  if (!v2) return '';
+  const bSig = v2.buildings.map((b) => `${b.id}:${b.structuralState}`).join(',');
+  const dSig = v2.defences.map((d) => `${d.id}:${d.kind}:${d.deployed ? 1 : 0}:${d.faces.length}:${d.cells.length}`).join(',');
+  return `${bSig}|${dSig}`;
 }

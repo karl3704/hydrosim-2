@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { type TelemetrySnapshot } from '../../core/engine/multiRateScheduler';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
+import { type DefenceKind } from '../../core/v2/defences';
 import { type Locale, type Translator } from '../../i18n/i18n';
+import { type V2TelemetrySnapshot } from '../../worker/protocol';
 import { Hydrograph } from '../charts/Hydrograph';
 import { type HydrographBufferState } from '../charts/hydrographSeries';
 import { type EditorToolId } from '../editor/editorTypes';
@@ -16,6 +18,7 @@ export interface TelemetryHudProps {
   readonly loading: boolean;
   readonly running: boolean;
   readonly telemetry: TelemetrySnapshot | null;
+  readonly v2: V2TelemetrySnapshot | null;
   readonly gaugeSpecs: readonly GaugeStationSpec[];
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
   readonly hydrograph: HydrographBufferState;
@@ -23,6 +26,8 @@ export interface TelemetryHudProps {
   readonly curtainExaggeration: number;
   readonly activeEditorTool: EditorToolId;
   readonly gaugePendingStart: readonly [number, number] | null;
+  readonly defencePendingStart: readonly [number, number] | null;
+  readonly defenceKind: DefenceKind;
   readonly barrierErase: boolean;
   readonly notice: ControllerNotice | null;
   readonly onExitEditorTool: () => void;
@@ -53,12 +58,22 @@ function getActiveToolPromptText(
   t: Translator,
   tool: EditorToolId,
   gaugePendingStart: readonly [number, number] | null,
+  defencePendingStart: readonly [number, number] | null,
+  defenceKind: DefenceKind,
   barrierErase: boolean,
 ): string {
   if (tool === 'place_gauge') {
     return gaugePendingStart
       ? t('editor.gauge.pickSecond', { x: gaugePendingStart[0], y: gaugePendingStart[1] })
       : t('editor.gauge.pickFirst');
+  }
+  if (tool === 'place_defence') {
+    if (defenceKind === 'retention_basin' || defenceKind === 'afforestation') {
+      return t('editor.guide.place_defence_area');
+    }
+    return defencePendingStart
+      ? t('editor.defence.pickSecond', { x: defencePendingStart[0], y: defencePendingStart[1] })
+      : t('editor.defence.pickFirst');
   }
   if (tool === 'draw_barrier' && barrierErase) {
     return t('editor.guide.draw_barrier_erase');
@@ -68,22 +83,9 @@ function getActiveToolPromptText(
 
 export function TelemetryHud(props: TelemetryHudProps) {
   const {
-    locale,
-    t,
-    loading,
-    running,
-    telemetry,
-    gaugeSpecs,
-    gaugePeaks,
-    hydrograph,
-    hoveredCell,
-    curtainExaggeration,
-    activeEditorTool,
-    gaugePendingStart,
-    barrierErase,
-    notice,
-    onExitEditorTool,
-    onDismissNotice,
+    locale, t, loading, running, telemetry, v2, gaugeSpecs, gaugePeaks, hydrograph,
+    hoveredCell, curtainExaggeration, activeEditorTool, gaugePendingStart, defencePendingStart,
+    defenceKind, barrierErase, notice, onExitEditorTool, onDismissNotice,
   } = props;
 
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -141,6 +143,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
               locale={locale}
               t={t}
               telemetry={telemetry}
+              v2={v2}
               gaugeSpecs={gaugeSpecs}
               gaugePeaks={gaugePeaks}
               hoveredCell={hoveredCell}
@@ -155,7 +158,11 @@ export function TelemetryHud(props: TelemetryHudProps) {
               <ToolIcon tool={activeEditorTool} size={16} />
               <div className="hs-tool-prompt-copy">
                 <strong>{t(`editor.tool.${activeEditorTool}`)}</strong>
-                <span>{getActiveToolPromptText(t, activeEditorTool, gaugePendingStart, barrierErase)}</span>
+                <span>
+                  {getActiveToolPromptText(
+                    t, activeEditorTool, gaugePendingStart, defencePendingStart, defenceKind, barrierErase,
+                  )}
+                </span>
               </div>
               <button
                 type="button"

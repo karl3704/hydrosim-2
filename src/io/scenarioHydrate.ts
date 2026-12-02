@@ -131,6 +131,10 @@ export function hydrateScenarioToArena(scenario: ScenarioFileV1): HydratedScenar
     }
   }
 
+  if (scenario.v2Data?.snowInitMm !== undefined && scenario.v2Data.snowInitMm > 0) {
+    arena.snowSwe.fill(Math.fround(scenario.v2Data.snowInitMm / 1000));
+  }
+
   let waterTableResult: WaterTableInitResult | null = null;
   if (scenario.waterTableInit.enabled) {
     waterTableResult = initializeWaterTable(arena, scenario.waterTableInit, {

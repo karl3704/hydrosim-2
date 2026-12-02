@@ -74,6 +74,7 @@ export interface RenderFrameTransfer {
   readonly velX: Float32Array;
   readonly velY: Float32Array;
   readonly surfaceMoisture: Float32Array;
+  readonly snowSwe: Float32Array;
   readonly edgeCurtainRgba: Uint8Array;
   readonly elevation?: Float32Array;
   readonly landuse?: Uint8Array;

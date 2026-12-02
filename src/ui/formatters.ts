@@ -1,4 +1,5 @@
 import { type Season } from '../core/state/vegetationSpecs';
+import { type UncertaintyBandEur } from '../core/v2/defences';
 import { type QualityPresetId } from '../renderer/rendererContracts';
 
 export const MASS_ERROR_LIMIT = 1e-6;
@@ -89,4 +90,37 @@ export function formatDurationCompact(totalSec: number | null): string {
   if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
   if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
   return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+}
+
+/** Formats Euro amounts cleanly with adaptive k/M suffixes (used for defence budgets & uncertainty bounds). */
+export function formatEurCompact(eur: number): string {
+  if (!Number.isFinite(eur)) return '—';
+  const sign = eur < 0 ? '−' : '';
+  const abs = Math.abs(eur);
+  if (abs >= 1_000_000) return `${sign}€${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 10_000) return `${sign}€${(abs / 1_000).toFixed(0)}k`;
+  if (abs >= 1_000) return `${sign}€${(abs / 1_000).toFixed(1)}k`;
+  return `${sign}€${Math.round(abs)}`;
+}
+
+/**
+ * Formats an EU-JRC damage uncertainty band strictly as a [low – high] range.
+ * Never returns a bare point scalar without bounds when median > 0.
+ */
+export function formatEurBand(band: UncertaintyBandEur): string {
+  if (!Number.isFinite(band.low) || !Number.isFinite(band.high)) return '—';
+  if (band.high <= 0 && band.low >= 0) return '€0';
+  return `${formatEurCompact(band.low)} – ${formatEurCompact(band.high)}`;
+}
+
+/** Formats a Benefit-Cost Ratio (BCR) uncertainty band as `low – high×`. */
+export function formatBcrBand(band: { readonly low: number; readonly median: number; readonly high: number }): string {
+  if (!Number.isFinite(band.low) || !Number.isFinite(band.high)) return '—';
+  return `${band.low.toFixed(2)} – ${band.high.toFixed(2)}×`;
+}
+
+/** Formats snow water equivalent [mm]. */
+export function formatSnowMm(mm: number): string {
+  if (!Number.isFinite(mm) || mm <= 0) return '0 mm';
+  return mm >= 10 ? `${mm.toFixed(0)} mm` : `${mm.toFixed(1)} mm`;
 }

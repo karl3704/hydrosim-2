@@ -15,7 +15,12 @@ import {
   translateDynamic,
 } from '../../src/i18n/i18n';
 import { PRESET_IDS, createPresetScenario } from '../../src/presets/presetRegistry';
-import { EDITOR_TOOL_IDS, SOIL_PRESET_IDS } from '../../src/ui/editor/editorTypes';
+import {
+  BUILDING_OCCUPANCY_OPTIONS,
+  DEFENCE_KIND_OPTIONS,
+  EDITOR_TOOL_IDS,
+  SOIL_PRESET_IDS,
+} from '../../src/ui/editor/editorTypes';
 import { HYETOGRAPH_PRESET_IDS } from '../../src/ui/editor/hyetographPresets';
 import { SPEED_PRESETS } from '../../src/ui/formatters';
 
@@ -71,6 +76,15 @@ describe('i18n EN/DE parity and helpers', () => {
     }
     for (const stormPreset of HYETOGRAPH_PRESET_IDS) {
       expect(isTranslationKey(`storm.preset.${stormPreset}`), `Missing storm preset ${stormPreset}`).toBe(true);
+    }
+    for (const occ of BUILDING_OCCUPANCY_OPTIONS) {
+      expect(isTranslationKey(`v2.occupancy.${occ}`), `Missing building occupancy ${occ}`).toBe(true);
+    }
+    for (const kind of DEFENCE_KIND_OPTIONS) {
+      expect(isTranslationKey(`v2.defence.${kind}`), `Missing defence kind ${kind}`).toBe(true);
+    }
+    for (const state of ['intact', 'damaged', 'collapsed'] as const) {
+      expect(isTranslationKey(`v2.state.${state}`), `Missing building state ${state}`).toBe(true);
     }
   });
 

@@ -41,6 +41,7 @@ function createTransferHarness(): {
         expect(event.frame.velX.buffer.byteLength).toBe(0);
         expect(event.frame.velY.buffer.byteLength).toBe(0);
         expect(event.frame.surfaceMoisture.buffer.byteLength).toBe(0);
+        expect(event.frame.snowSwe.buffer.byteLength).toBe(0);
         expect(event.frame.edgeCurtainRgba.buffer.byteLength).toBe(0);
         if (event.frame.elevation) expect(event.frame.elevation.buffer.byteLength).toBe(0);
         if (event.frame.landuse) expect(event.frame.landuse.buffer.byteLength).toBe(0);
@@ -56,16 +57,13 @@ function createTransferHarness(): {
     postMessage: (command: WorkerCommand, transfer?: Transferable[]) => {
       const xfer = transfer ?? [];
       lastMainToWorkerTransferCounts.push(xfer.length);
-      const delivered = xfer.length > 0 ? structuredClone(command, { transfer: xfer }) : structuredClone(command);
-      runtime.handleCommand(delivered);
+      runtime.handleCommand(xfer.length > 0 ? structuredClone(command, { transfer: xfer }) : structuredClone(command));
     },
     addEventListener: (_type, listener) => listeners.add(listener),
     removeEventListener: (_type, listener) => listeners.delete(listener),
     terminate: () => runtime.dispose(),
   };
-
-  const client = new SimWorkerClient(port);
-  return { client, runtime, events, lastWorkerToMainTransferCounts, lastMainToWorkerTransferCounts };
+  return { client: new SimWorkerClient(port), runtime, events, lastWorkerToMainTransferCounts, lastMainToWorkerTransferCounts };
 }
 
 describe('FrameBufferPool & framePacker', () => {
@@ -77,6 +75,7 @@ describe('FrameBufferPool & framePacker', () => {
     arena.qx[0] = 1.0; // u = 2.0 m/s
     arena.qy[0] = -0.25; // v = -0.5 m/s
     arena.layerTheta[0] = arena.layerPorosity[0]!; // 100% saturated topsoil at cell (0,0)
+    arena.snowSwe[0] = 0.14; // 140 mm SWE snowpack
 
     const pool = new FrameBufferPool(config);
     const slot = pool.acquire()!;
@@ -87,6 +86,8 @@ describe('FrameBufferPool & framePacker', () => {
     expect(frame.velY[0]).toBeCloseTo(-0.5, 6);
     expect(frame.velX[1]).toBe(0);
     expect(frame.surfaceMoisture[0]).toBeCloseTo(1.0, 6);
+    expect(frame.snowSwe[0]).toBeCloseTo(0.14, 6);
+    expect(frame.snowSwe[1]).toBe(0);
     expect(frame.elevation?.length).toBe(256);
     expect(frame.landuse?.length).toBe(256);
 
@@ -99,7 +100,7 @@ describe('FrameBufferPool & framePacker', () => {
     expect(frame.edgeCurtainRgba[7]!).toBeLessThan(255);
 
     const xfer = collectFrameTransferables(frame);
-    expect(xfer.length).toBe(8); // 5 reusable + elevation + landuse + edgeLayerDepthM
+    expect(xfer.length).toBe(9); // 6 reusable + elevation + landuse + edgeLayerDepthM
     expect(frame.edgeLayerDepthM?.length).toBe(dims.cols * 6);
   });
 
@@ -175,6 +176,7 @@ describe('Zero-Copy Transferable Ping-Pong Worker Cycle', () => {
     expect(frame0.velX.buffer.byteLength).toBe(0);
     expect(frame0.velY.buffer.byteLength).toBe(0);
     expect(frame0.surfaceMoisture.buffer.byteLength).toBe(0);
+    expect(frame0.snowSwe.buffer.byteLength).toBe(0);
     expect(frame0.edgeCurtainRgba.buffer.byteLength).toBe(0);
     expect(runtime.getPoolStats()).toMatchObject({ availableCount: 1, inFlightCount: 1, totalAcquired: 2, totalReleased: 1 });
 

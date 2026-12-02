@@ -30,7 +30,7 @@ describe('Procedural 3D assets (proceduralAssets.ts)', () => {
   it('builds valid normalized BufferGeometries with finite unit normals and ground-seated bases', () => {
     const lib = createProceduralAssetLibrary();
     const all = Object.entries(lib) as [string, THREE.BufferGeometry][];
-    expect(all.length).toBe(8);
+    expect(all.length).toBe(13);
 
     for (const [name, geo] of all) {
       const pos = geo.getAttribute('position');
@@ -56,6 +56,15 @@ describe('Procedural 3D assets (proceduralAssets.ts)', () => {
     expect(lib.leveeSegment.boundingBox!.max.y).toBeCloseTo(1, 4);
     expect(lib.floodwallSegment.boundingBox!.min.y).toBeCloseTo(0, 4);
     expect(lib.floodwallSegment.boundingBox!.max.y).toBeCloseTo(1, 4);
+    expect(lib.mobileBarrierSegment.boundingBox!.min.y).toBeCloseTo(0, 4);
+    expect(lib.mobileBarrierSegment.boundingBox!.max.y).toBeCloseTo(1, 4);
+    expect(lib.retentionBasinMarker.boundingBox!.min.y).toBeCloseTo(0, 4);
+    expect(lib.retentionBasinMarker.boundingBox!.max.y).toBeCloseTo(1, 4);
+    expect(lib.buildingIntact.boundingBox!.min.y).toBeCloseTo(0, 4);
+    expect(lib.buildingIntact.boundingBox!.max.y).toBeCloseTo(1, 4);
+    expect(lib.buildingDamaged.boundingBox!.min.y).toBeCloseTo(0, 4);
+    expect(lib.buildingCollapsed.boundingBox!.min.y).toBeCloseTo(0, 4);
+    expect(lib.buildingCollapsed.boundingBox!.max.y).toBeLessThan(0.5);
     expect(lib.gaugePost.boundingBox!.min.y).toBeCloseTo(0, 4);
     expect(lib.gaugePost.boundingBox!.max.y).toBeCloseTo(1, 4);
     // Horizontal transect beam is centered at origin along Z in [-0.5, 0.5]

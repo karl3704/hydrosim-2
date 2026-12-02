@@ -1,5 +1,21 @@
 import * as THREE from 'three';
+import {
+  createBuildingCollapsedGeometry,
+  createBuildingDamagedGeometry,
+  createBuildingIntactGeometry,
+  createMobileBarrierSegmentGeometry,
+  createRetentionBasinMarkerGeometry,
+  mergeNormalizedGeometries,
+} from './buildingAssets';
 
+export {
+  createBuildingCollapsedGeometry,
+  createBuildingDamagedGeometry,
+  createBuildingIntactGeometry,
+  createMobileBarrierSegmentGeometry,
+  createRetentionBasinMarkerGeometry,
+  mergeNormalizedGeometries,
+};
 export {
   computeFoliageColorHex,
   computeTreeDimensions,
@@ -17,40 +33,13 @@ export interface ProceduralAssetLibrary {
   readonly shrubCanopy: THREE.BufferGeometry;
   readonly leveeSegment: THREE.BufferGeometry;
   readonly floodwallSegment: THREE.BufferGeometry;
+  readonly mobileBarrierSegment: THREE.BufferGeometry;
+  readonly retentionBasinMarker: THREE.BufferGeometry;
   readonly gaugePost: THREE.BufferGeometry;
   readonly gaugeBeam: THREE.BufferGeometry;
-}
-
-/** Merges multiple geometries into one flat-shaded non-indexed BufferGeometry and disposes inputs. */
-export function mergeNormalizedGeometries(parts: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const nonIndexed = parts.map((g) => {
-    const out = g.index ? g.toNonIndexed() : g.clone();
-    out.computeVertexNormals();
-    g.dispose();
-    return out;
-  });
-
-  let totalVerts = 0;
-  for (const g of nonIndexed) totalVerts += g.getAttribute('position').count;
-
-  const positions = new Float32Array(totalVerts * 3);
-  const normals = new Float32Array(totalVerts * 3);
-  let offset = 0;
-  for (const g of nonIndexed) {
-    const pos = g.getAttribute('position');
-    const norm = g.getAttribute('normal');
-    positions.set(pos.array as Float32Array, offset);
-    normals.set(norm.array as Float32Array, offset);
-    offset += pos.count * 3;
-    g.dispose();
-  }
-
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  merged.computeBoundingBox();
-  merged.computeBoundingSphere();
-  return merged;
+  readonly buildingIntact: THREE.BufferGeometry;
+  readonly buildingDamaged: THREE.BufferGeometry;
+  readonly buildingCollapsed: THREE.BufferGeometry;
 }
 
 /** Tapered low-poly tree trunk spanning y in [0, 0.56]. */
@@ -172,8 +161,13 @@ export function createProceduralAssetLibrary(): ProceduralAssetLibrary {
     shrubCanopy: createShrubCanopyGeometry(),
     leveeSegment: createLeveeSegmentGeometry(),
     floodwallSegment: createFloodwallSegmentGeometry(),
+    mobileBarrierSegment: createMobileBarrierSegmentGeometry(),
+    retentionBasinMarker: createRetentionBasinMarkerGeometry(),
     gaugePost: createGaugePostGeometry(),
     gaugeBeam: createGaugeBeamGeometry(),
+    buildingIntact: createBuildingIntactGeometry(),
+    buildingDamaged: createBuildingDamagedGeometry(),
+    buildingCollapsed: createBuildingCollapsedGeometry(),
   };
 }
 
@@ -184,6 +178,11 @@ export function disposeProceduralAssetLibrary(lib: ProceduralAssetLibrary): void
   lib.shrubCanopy.dispose();
   lib.leveeSegment.dispose();
   lib.floodwallSegment.dispose();
+  lib.mobileBarrierSegment.dispose();
+  lib.retentionBasinMarker.dispose();
   lib.gaugePost.dispose();
   lib.gaugeBeam.dispose();
+  lib.buildingIntact.dispose();
+  lib.buildingDamaged.dispose();
+  lib.buildingCollapsed.dispose();
 }

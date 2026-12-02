@@ -82,6 +82,14 @@ export class SimWorkerClient {
     this.send({ type: 'SET_HYETOGRAPH', hyetograph });
   }
 
+  setBudgetCap(budgetCapEur: number | null): void {
+    this.send({ type: 'SET_BUDGET_CAP', budgetCapEur });
+  }
+
+  setSnowInit(snowInitMm: number): void {
+    this.send({ type: 'SET_SNOW_INIT', snowInitMm });
+  }
+
   applyBrush(brush: EditorBrushCommand): void {
     this.send({ type: 'APPLY_BRUSH', brush });
   }

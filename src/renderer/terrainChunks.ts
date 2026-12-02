@@ -220,6 +220,7 @@ export function buildChunkGeometry(
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geometry.setAttribute('aGridCoord', new THREE.BufferAttribute(gridCoords, 2));
+  geometry.setAttribute('aSkirtDrop', new THREE.BufferAttribute(new Float32Array(vertCount), 1));
 
   const lod0 = new THREE.BufferAttribute(buildChunkGridIndices(cols, rows, LOD_STRIDES[0]), 1);
   const lod1 = new THREE.BufferAttribute(buildChunkGridIndices(cols, rows, LOD_STRIDES[1]), 1);

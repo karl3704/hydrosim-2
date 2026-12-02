@@ -5,7 +5,9 @@ import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type GridConfig } from '../core/state/arena';
 import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season, type VegTypeId } from '../core/state/vegetationSpecs';
-import { type DefenceSpec } from '../core/v2/defences';
+import { type BuildingOccupancy, type BuildingStructuralState } from '../core/v2/buildingRegistry';
+import { type FloodDamageAssessment } from '../core/v2/damage';
+import { type DefenceBudgetLedger, type DefenceFaceInput, type DefenceKind, type DefenceSpec } from '../core/v2/defences';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
 
 export type EditorBrushCommand =
@@ -65,6 +67,13 @@ export type EditorBrushCommand =
       readonly kind: 'place_building';
       readonly buildingId: number;
       readonly cells: readonly (readonly [number, number])[];
+      readonly occupancy?: BuildingOccupancy;
+      readonly stories?: number;
+      readonly floorElevationM?: number;
+    }
+  | {
+      readonly kind: 'remove_building';
+      readonly buildingId: number;
     }
   | {
       readonly kind: 'apply_defence';
@@ -80,6 +89,48 @@ export type EditorBrushCommand =
       readonly deployed: boolean;
     };
 
+/** Live v2 building status mirrored from Worker -> Main Thread for 3D rendering & damage UI. */
+export interface V2BuildingSnapshot {
+  readonly id: number;
+  readonly occupancy: BuildingOccupancy;
+  readonly stories: number;
+  readonly floorElevationM: number;
+  readonly footprintCells: readonly (readonly [number, number])[];
+  readonly structuralState: BuildingStructuralState;
+  readonly cellarVolumeM3: number;
+  readonly cellarCapacityM3: number;
+  readonly maxFloodLoad: number;
+}
+
+/** Live v2 defence summary mirrored from Worker -> Main Thread for 3D visuals & budget UI. */
+export interface V2DefenceSnapshot {
+  readonly id: string;
+  readonly kind: DefenceKind;
+  readonly deployed: boolean;
+  readonly deploymentCount: number;
+  readonly lengthM: number;
+  readonly areaM2: number;
+  readonly storageVolumeM3: number;
+  readonly excavationDepthM: number;
+  readonly capexEur: number;
+  readonly annualOpexEur: number;
+  readonly npvTotalCostEur: number;
+  readonly faces: readonly DefenceFaceInput[];
+  readonly cells: readonly (readonly [number, number])[];
+}
+
+/** Live v2 buildings, defences, honest EU-JRC damage bands & snowpack telemetry snapshot. */
+export interface V2TelemetrySnapshot {
+  readonly buildings: readonly V2BuildingSnapshot[];
+  readonly defences: readonly V2DefenceSnapshot[];
+  readonly defenceLedger: DefenceBudgetLedger;
+  readonly damage: FloodDamageAssessment;
+  readonly totalSnowSweM3: number;
+  readonly snowCoveredAreaM2: number;
+  readonly meanSnowSweMm: number;
+  readonly maxSnowSweMm: number;
+}
+
 /** Compact render-only transfer payload bouncing between Worker and Main Thread via Transferable ping-pong. */
 export interface RenderFrameTransfer {
   readonly loadEpoch: number;
@@ -94,6 +145,7 @@ export interface RenderFrameTransfer {
   readonly velX: Float32Array;
   readonly velY: Float32Array;
   readonly surfaceMoisture: Float32Array;
+  readonly snowSwe: Float32Array;
   readonly edgeCurtainRgba: Uint8Array;
   /** Included ONLY when terrainRevision increments (scenario load or editor edit). */
   readonly elevation?: Float32Array;
@@ -111,6 +163,8 @@ export type WorkerCommand =
   | { readonly type: 'SET_SEASON'; readonly season: Season }
   | { readonly type: 'APPLY_BRUSH'; readonly brush: EditorBrushCommand }
   | { readonly type: 'SET_HYETOGRAPH'; readonly hyetograph: StormHyetograph }
+  | { readonly type: 'SET_BUDGET_CAP'; readonly budgetCapEur: number | null }
+  | { readonly type: 'SET_SNOW_INIT'; readonly snowInitMm: number }
   | { readonly type: 'RETURN_FRAME_BUFFER'; readonly buffers: RenderFrameTransfer };
 
 export type WorkerEvent =
@@ -121,17 +175,20 @@ export type WorkerEvent =
       readonly grid: GridConfig;
       readonly terrainRevision: number;
       readonly telemetry: TelemetrySnapshot;
+      readonly v2?: V2TelemetrySnapshot;
     }
   | {
       readonly type: 'FRAME';
       readonly loadEpoch: number;
       readonly frame: RenderFrameTransfer;
       readonly telemetry: TelemetrySnapshot;
+      readonly v2?: V2TelemetrySnapshot;
     }
   | {
       readonly type: 'TELEMETRY';
       readonly loadEpoch: number;
       readonly telemetry: TelemetrySnapshot;
+      readonly v2?: V2TelemetrySnapshot;
     }
   | {
       readonly type: 'RUN_STATE';
