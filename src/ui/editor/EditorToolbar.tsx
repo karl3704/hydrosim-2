@@ -2,9 +2,9 @@ import { type SoilLayerTemplate } from '../../core/state/soilProfiles';
 import { VEGETATION_SPECS, type VegTypeId } from '../../core/state/vegetationSpecs';
 import { type TranslationKey } from '../../i18n/en';
 import { type Translator } from '../../i18n/i18n';
+import { ToolIcon } from '../icons';
 import { EditorPlacementParams } from './EditorPlacementParams';
 import {
-  EDITOR_TOOL_IDS,
   MAX_BRUSH_RADIUS_CELLS,
   MIN_BRUSH_RADIUS_CELLS,
   type EditorBrushConfig,
@@ -31,6 +31,15 @@ const DISK_TOOLS = new Set<EditorToolId>([
   'raise_lower', 'smooth', 'carve_river', 'paint_soil', 'paint_landuse',
 ]);
 
+const TOOL_GROUPS: ReadonlyArray<{
+  readonly labelKey: TranslationKey;
+  readonly tools: readonly EditorToolId[];
+}> = [
+  { labelKey: 'editor.group.terrain', tools: ['raise_lower', 'smooth', 'carve_river'] },
+  { labelKey: 'editor.group.surface', tools: ['paint_soil', 'paint_landuse'] },
+  { labelKey: 'editor.group.water', tools: ['place_source', 'place_gauge', 'draw_barrier'] },
+];
+
 export function EditorToolbar(props: EditorToolbarProps) {
   const {
     t, config, dx, gaugeCount, boundaryCount, barrierCount, disabled,
@@ -40,28 +49,54 @@ export function EditorToolbar(props: EditorToolbarProps) {
   const tool = config.activeTool;
   const showRadius = DISK_TOOLS.has(tool);
   const radiusM = (config.radiusCells * dx).toFixed(0);
+  const activeGuideKey: TranslationKey =
+    tool === 'draw_barrier' && config.barrierErase
+      ? 'editor.guide.draw_barrier_erase'
+      : `editor.guide.${tool}`;
 
   return (
     <div className="hs-editor-panel">
       <section className="hs-section">
         <h2 className="hs-section-title">{t('editor.tools.title')}</h2>
-        <div className="hs-grid-2" role="group" aria-label={t('editor.tools.title')}>
-          {EDITOR_TOOL_IDS.map((toolId) => (
-            <button
-              key={toolId}
-              type="button"
-              disabled={disabled}
-              className={`hs-btn hs-btn-compact ${tool === toolId ? 'hs-btn-active' : ''}`}
-              aria-pressed={tool === toolId}
-              onClick={() => onSelectTool(toolId)}
-            >
-              {t(`editor.tool.${toolId}`)}
-            </button>
-          ))}
+
+        <button
+          type="button"
+          disabled={disabled}
+          className={`hs-btn hs-tool-btn ${tool === 'navigate' ? 'hs-btn-active' : ''}`}
+          aria-pressed={tool === 'navigate'}
+          onClick={() => onSelectTool('navigate')}
+        >
+          <ToolIcon tool="navigate" />
+          <span>{t('editor.tool.navigate')}</span>
+        </button>
+
+        {TOOL_GROUPS.map((group) => (
+          <div key={group.labelKey} className="hs-preset-list">
+            <span className="hs-group-label">{t(group.labelKey)}</span>
+            <div className="hs-grid-2" role="group" aria-label={t(group.labelKey)}>
+              {group.tools.map((toolId) => (
+                <button
+                  key={toolId}
+                  type="button"
+                  disabled={disabled}
+                  className={`hs-btn hs-tool-btn ${tool === toolId ? 'hs-btn-active' : ''}`}
+                  aria-pressed={tool === toolId}
+                  onClick={() => onSelectTool(toolId)}
+                >
+                  <ToolIcon tool={toolId} />
+                  <span>{t(`editor.tool.${toolId}`)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+
+        <div className="hs-guide-box">
+          <span>{t(activeGuideKey)}</span>
+          {tool !== 'navigate' ? (
+            <span className="hs-guide-sub">{t('editor.cameraHint')}</span>
+          ) : null}
         </div>
-        <span className="hs-preset-desc">
-          {tool === 'navigate' ? t('editor.hint.navigate') : t('editor.hint.paint')}
-        </span>
       </section>
 
       {tool !== 'navigate' ? (
@@ -72,7 +107,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             <label className="hs-slider-field">
               <div className="hs-field-row">
                 <span>{t('editor.param.radius')}</span>
-                <span className="hs-preset-meta">
+                <span className="hs-field-value">
                   {t('editor.param.radiusValue', { cells: config.radiusCells, meters: radiusM })}
                 </span>
               </div>
@@ -110,7 +145,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
               <label className="hs-slider-field">
                 <div className="hs-field-row">
                   <span>{t('editor.param.deltaM')}</span>
-                  <span className="hs-preset-meta">{config.deltaM.toFixed(1)} m</span>
+                  <span className="hs-field-value">{config.deltaM.toFixed(1)} m</span>
                 </div>
                 <input
                   type="range" min={0.1} max={5} step={0.1} value={config.deltaM}
@@ -124,7 +159,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             <label className="hs-slider-field">
               <div className="hs-field-row">
                 <span>{t('editor.param.strength')}</span>
-                <span className="hs-preset-meta">{Math.round(config.smoothStrength * 100)}%</span>
+                <span className="hs-field-value">{Math.round(config.smoothStrength * 100)}%</span>
               </div>
               <input
                 type="range" min={0.05} max={1} step={0.05} value={config.smoothStrength}
@@ -137,7 +172,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             <label className="hs-slider-field">
               <div className="hs-field-row">
                 <span>{t('editor.param.carveDepth')}</span>
-                <span className="hs-preset-meta">{config.carveDepthM.toFixed(1)} m</span>
+                <span className="hs-field-value">{config.carveDepthM.toFixed(1)} m</span>
               </div>
               <input
                 type="range" min={0.1} max={5} step={0.1} value={config.carveDepthM}
@@ -174,7 +209,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
               <label className="hs-slider-field">
                 <div className="hs-field-row">
                   <span>{t('editor.param.vegAge')}</span>
-                  <span className="hs-preset-meta">{t('editor.param.vegAgeValue', { years: config.vegAgeYears })}</span>
+                  <span className="hs-field-value">{t('editor.param.vegAgeValue', { years: config.vegAgeYears })}</span>
                 </div>
                 <input
                   type="range" min={0} max={60} step={1} value={config.vegAgeYears}

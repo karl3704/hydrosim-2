@@ -68,13 +68,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
       </section>
 
       <section className="hs-section">
-        <div className="hs-field-row">
-          <h2 className="hs-section-title">{t('storm.timeline.title')}</h2>
-          <span className="hs-preset-meta">
-            {formatHyetographDuration(summary.totalDurationSec)} · {summary.totalDepthMm.toFixed(1)} mm
-          </span>
-        </div>
-
+        <h2 className="hs-section-title">{t('storm.timeline.title')}</h2>
         <HyetographChart
           t={t}
           hyetograph={hyetograph}
@@ -82,8 +76,17 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
           selectedIndex={selectedIndex}
           onSelectSegment={setSelectedIndex}
         />
+        <p className="hs-helper-text">{t('storm.timeline.hint')}</p>
 
         <div className="hs-kv-grid">
+          <div className="hs-kv-row">
+            <span>{t('storm.summary.total')}</span>
+            <strong>{summary.totalDepthMm.toFixed(1)} mm</strong>
+          </div>
+          <div className="hs-kv-row">
+            <span>{t('storm.summary.duration')}</span>
+            <span>{formatHyetographDuration(summary.totalDurationSec)}</span>
+          </div>
           <div className="hs-kv-row">
             <span>{t('storm.summary.peak')}</span>
             <strong>{summary.peakIntensityMmPerHr.toFixed(1)} mm/h</strong>
@@ -101,7 +104,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
           <div className="hs-segmented" role="group" aria-label={t('storm.segments.unit')}>
             <button
               type="button"
-              className={`hs-btn hs-btn-compact ${unit === 'min' ? 'hs-btn-active' : ''}`}
+              className={`hs-btn ${unit === 'min' ? 'hs-btn-active' : ''}`}
               aria-pressed={unit === 'min'}
               onClick={() => setUnit('min')}
             >
@@ -109,7 +112,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
             </button>
             <button
               type="button"
-              className={`hs-btn hs-btn-compact ${unit === 'hr' ? 'hs-btn-active' : ''}`}
+              className={`hs-btn ${unit === 'hr' ? 'hs-btn-active' : ''}`}
               aria-pressed={unit === 'hr'}
               onClick={() => setUnit('hr')}
             >
@@ -127,7 +130,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
         </div>
 
         {hyetograph.segments.length === 0 ? (
-          <span className="hs-preset-desc">{t('storm.segments.empty')}</span>
+          <p className="hs-helper-text">{t('storm.segments.empty')}</p>
         ) : (
           <div className="hs-seg-list">
             {hyetograph.segments.map((seg, idx) => {
@@ -189,7 +192,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
                   />
                   <button
                     type="button"
-                    className="hs-btn hs-btn-icon"
+                    className="hs-btn hs-btn-icon hs-btn-ghost"
                     disabled={disabled}
                     aria-label={t('storm.seg.removeAria', { index: idx + 1 })}
                     onClick={(ev) => {
@@ -208,7 +211,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
 
         <button
           type="button"
-          className="hs-btn"
+          className="hs-btn hs-btn-compact"
           disabled={disabled}
           onClick={handleAddSegment}
         >

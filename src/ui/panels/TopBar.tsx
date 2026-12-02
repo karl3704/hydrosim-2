@@ -1,9 +1,22 @@
+import { type TranslationKey } from '../../i18n/en';
 import { SUPPORTED_LOCALES, type Locale, type Translator } from '../../i18n/i18n';
+import { type PresetId, type PresetMeta } from '../../presets/presetRegistry';
 import { SPEED_PRESETS } from '../formatters';
+import {
+  BrandWaveIcon,
+  CenterViewIcon,
+  PauseIcon,
+  PlayIcon,
+  ResetIcon,
+  SidebarIcon,
+  StepIcon,
+} from '../icons';
 
 export interface TopBarProps {
   readonly locale: Locale;
   readonly t: Translator;
+  readonly presets: readonly PresetMeta[];
+  readonly activePresetId: PresetId | null;
   readonly scenarioTitle: string | null;
   readonly running: boolean;
   readonly loading: boolean;
@@ -11,6 +24,7 @@ export interface TopBarProps {
   readonly sidebarOpen: boolean;
   readonly hasScenario: boolean;
   readonly onToggleSidebar: () => void;
+  readonly onSelectPreset: (id: PresetId) => void;
   readonly onTogglePlayPause: () => void;
   readonly onStepOnce: () => void;
   readonly onReset: () => void;
@@ -19,10 +33,17 @@ export interface TopBarProps {
   readonly onChangeLocale: (locale: Locale) => void;
 }
 
+function getSpeedLabel(t: Translator, speed: number): string {
+  const key = `sim.speed.${speed}` as TranslationKey;
+  return t(key);
+}
+
 export function TopBar(props: TopBarProps) {
   const {
     locale,
     t,
+    presets,
+    activePresetId,
     scenarioTitle,
     running,
     loading,
@@ -30,6 +51,7 @@ export function TopBar(props: TopBarProps) {
     sidebarOpen,
     hasScenario,
     onToggleSidebar,
+    onSelectPreset,
     onTogglePlayPause,
     onStepOnce,
     onReset,
@@ -39,77 +61,114 @@ export function TopBar(props: TopBarProps) {
   } = props;
 
   const controlsDisabled = !hasScenario || loading;
+  const selectValue = activePresetId ?? '__custom__';
 
   return (
     <header className="hs-topbar">
-      <div className="hs-brand-group">
+      <div className="hs-topbar-left">
         <button
           type="button"
-          className="hs-btn"
+          className={`hs-btn ${sidebarOpen ? 'hs-btn-active' : ''}`}
           aria-expanded={sidebarOpen}
           aria-controls="hs-control-sidebar"
           onClick={onToggleSidebar}
+          title={sidebarOpen ? t('panel.toggleClose') : t('panel.toggleOpen')}
         >
-          {sidebarOpen ? t('panel.toggleClose') : t('panel.toggleOpen')}
+          <SidebarIcon />
+          <span>{sidebarOpen ? t('panel.toggleClose') : t('panel.toggleOpen')}</span>
         </button>
-        <span className="hs-brand">{t('app.title')}</span>
-        {scenarioTitle ? <span className="hs-scenario-pill" title={scenarioTitle}>{scenarioTitle}</span> : null}
+
+        <span className="hs-brand">
+          <span className="hs-brand-icon">
+            <BrandWaveIcon />
+          </span>
+          <span>{t('app.title')}</span>
+        </span>
+
+        <span className="hs-divider-v" aria-hidden="true" />
+
+        <select
+          className="hs-select hs-scenario-select"
+          aria-label={t('panel.scenarioSelectAria')}
+          value={selectValue}
+          disabled={loading}
+          onChange={(ev) => {
+            const val = ev.target.value;
+            if (val !== '__custom__') onSelectPreset(val as PresetId);
+          }}
+        >
+          {activePresetId === null && scenarioTitle ? (
+            <option value="__custom__">
+              {t('panel.customScenarioOption', { name: scenarioTitle })}
+            </option>
+          ) : null}
+          {presets.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.name[locale]}
+            </option>
+          ))}
+        </select>
       </div>
 
-      <div className="hs-transport-group" role="group" aria-label={t('sim.speed')}>
+      <div className="hs-topbar-center" role="group" aria-label={t('sim.speed')}>
         <button
           type="button"
           className={`hs-btn ${running ? 'hs-btn-active' : 'hs-btn-primary'}`}
           disabled={controlsDisabled}
           onClick={onTogglePlayPause}
         >
-          {running ? t('sim.pause') : t('sim.play')}
+          {running ? <PauseIcon /> : <PlayIcon />}
+          <span>{running ? t('sim.pause') : t('sim.play')}</span>
         </button>
+
         <button
           type="button"
           className="hs-btn"
           disabled={controlsDisabled}
           onClick={onStepOnce}
         >
-          {t('sim.step')}
+          <StepIcon />
+          <span>{t('sim.step')}</span>
         </button>
+
         <button
           type="button"
           className="hs-btn"
           disabled={controlsDisabled}
           onClick={onReset}
         >
-          {t('sim.reset')}
+          <ResetIcon />
+          <span>{t('sim.reset')}</span>
         </button>
 
-        <label className="hs-brand-group">
-          <span className="hs-metric-label">{t('sim.speed')}</span>
-          <select
-            className="hs-select"
-            aria-label={t('sim.speed')}
-            value={String(speedMultiplier)}
-            disabled={controlsDisabled}
-            onChange={(ev) => onChangeSpeed(Number(ev.target.value))}
-          >
-            {SPEED_PRESETS.map((speed) => (
-              <option key={speed} value={String(speed)}>
-                {t('sim.speedOption', { value: speed })}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <button
-          type="button"
-          className="hs-btn"
-          disabled={!hasScenario}
-          onClick={onResetCamera}
+        <select
+          className="hs-select"
+          aria-label={t('sim.speed')}
+          title={t('sim.speed')}
+          value={String(speedMultiplier)}
+          disabled={controlsDisabled}
+          onChange={(ev) => onChangeSpeed(Number(ev.target.value))}
         >
-          {t('sim.cameraReset')}
-        </button>
+          {SPEED_PRESETS.map((speed) => (
+            <option key={speed} value={String(speed)}>
+              {getSpeedLabel(t, speed)}
+            </option>
+          ))}
+        </select>
       </div>
 
-      <div className="hs-right-group">
+      <div className="hs-topbar-right">
+        <button
+          type="button"
+          className="hs-btn hs-btn-ghost"
+          disabled={!hasScenario}
+          onClick={onResetCamera}
+          title={t('sim.cameraReset')}
+        >
+          <CenterViewIcon />
+          <span>{t('sim.cameraReset')}</span>
+        </button>
+
         <div className="hs-segmented" role="group" aria-label={t('lang.label')}>
           {SUPPORTED_LOCALES.map((code) => (
             <button

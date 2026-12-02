@@ -16,7 +16,7 @@ export interface HydrographSvgProps {
   readonly onPointerLeave: () => void;
 }
 
-/** Pure dual-axis SVG storm hydrograph plot (inverted rainfall bars + gauge Q(t) + limbs + lag bracket). */
+/** Light cartographic dual-axis SVG storm hydrograph plot (rain bars + gauge Q(t) + limbs + lag). */
 export function HydrographSvg(props: HydrographSvgProps) {
   const { t, geom, hoverX, onPointerMove, onPointerLeave } = props;
   const { width, height, padL, padT } = HYDROGRAPH_VIEWBOX;
@@ -40,28 +40,28 @@ export function HydrographSvg(props: HydrographSvgProps) {
               y1={tick.pos}
               x2={plotRight}
               y2={tick.pos}
-              stroke={idx === 0 ? 'rgba(148,179,209,0.42)' : 'rgba(148,179,209,0.16)'}
+              stroke={idx === 0 ? '#c4bfb2' : '#e6e3da'}
               strokeDasharray={idx === 0 ? undefined : '3 3'}
               strokeWidth={1}
             />
-            <text x={padL - 4} y={tick.pos + 3} fill="#9eb3c8" fontSize="9" textAnchor="end">
+            <text x={padL - 5} y={tick.pos + 3} fill="#5b6a77" fontSize="9" textAnchor="end">
               {tick.label}
             </text>
           </g>
         ))}
 
-        <line x1={padL} y1={padT} x2={padL} y2={plotBottom} stroke="rgba(148,179,209,0.35)" strokeWidth={1} />
-        <line x1={plotRight} y1={padT} x2={plotRight} y2={plotBottom} stroke="rgba(56,189,248,0.28)" strokeWidth={1} />
+        <line x1={padL} y1={padT} x2={padL} y2={plotBottom} stroke="#c4bfb2" strokeWidth={1} />
+        <line x1={plotRight} y1={padT} x2={plotRight} y2={plotBottom} stroke="#9ec5db" strokeWidth={1} />
 
-        <text x={padL - 4} y={10} fill="#9eb3c8" fontSize="8.5" textAnchor="end">
+        <text x={padL - 4} y={10} fill="#5b6a77" fontSize="8.5" fontWeight="600" textAnchor="end">
           {t('hydro.axis.discharge')}
         </text>
-        <text x={plotRight + 4} y={10} fill="#7dd3fc" fontSize="8.5" textAnchor="start">
+        <text x={plotRight + 4} y={10} fill="#166088" fontSize="8.5" fontWeight="600" textAnchor="start">
           {t('hydro.axis.rain')}
         </text>
 
         {geom.rainTicks.map((tick, idx) => (
-          <text key={`r-${idx}`} x={plotRight + 4} y={tick.pos + 3} fill="#7dd3fc" fontSize="8.5">
+          <text key={`r-${idx}`} x={plotRight + 4} y={tick.pos + 3} fill="#166088" fontSize="8.5">
             {tick.label}
           </text>
         ))}
@@ -73,12 +73,12 @@ export function HydrographSvg(props: HydrographSvgProps) {
             y={padT}
             width={bar.width}
             height={bar.height}
-            fill="rgba(56, 189, 248, 0.34)"
+            fill="rgba(22, 96, 136, 0.24)"
           />
         ))}
 
-        {geom.risingAreaPath ? <path d={geom.risingAreaPath} fill="rgba(245, 158, 11, 0.16)" /> : null}
-        {geom.fallingAreaPath ? <path d={geom.fallingAreaPath} fill="rgba(34, 197, 94, 0.14)" /> : null}
+        {geom.risingAreaPath ? <path d={geom.risingAreaPath} fill="rgba(180, 83, 9, 0.12)" /> : null}
+        {geom.fallingAreaPath ? <path d={geom.fallingAreaPath} fill="rgba(33, 115, 70, 0.11)" /> : null}
 
         {geom.peakRainX !== null ? (
           <line
@@ -86,7 +86,7 @@ export function HydrographSvg(props: HydrographSvgProps) {
             y1={padT}
             x2={geom.peakRainX}
             y2={plotBottom}
-            stroke="rgba(125, 211, 252, 0.55)"
+            stroke="rgba(22, 96, 136, 0.45)"
             strokeDasharray="2 3"
             strokeWidth={1}
           />
@@ -99,12 +99,12 @@ export function HydrographSvg(props: HydrographSvgProps) {
               y1={geom.lagBracket.y}
               x2={geom.lagBracket.xPeakQ}
               y2={geom.lagBracket.y}
-              stroke="#fde68a"
+              stroke="#9a4a0c"
               strokeWidth={1.3}
             />
-            <line x1={geom.lagBracket.xRain} y1={geom.lagBracket.y - 3} x2={geom.lagBracket.xRain} y2={geom.lagBracket.y + 3} stroke="#fde68a" strokeWidth={1.3} />
-            <line x1={geom.lagBracket.xPeakQ} y1={geom.lagBracket.y - 3} x2={geom.lagBracket.xPeakQ} y2={geom.lagBracket.y + 3} stroke="#fde68a" strokeWidth={1.3} />
-            <text x={geom.lagBracket.midX} y={geom.lagBracket.y - 4} fill="#fde68a" fontSize="8.5" textAnchor="middle">
+            <line x1={geom.lagBracket.xRain} y1={geom.lagBracket.y - 3} x2={geom.lagBracket.xRain} y2={geom.lagBracket.y + 3} stroke="#9a4a0c" strokeWidth={1.3} />
+            <line x1={geom.lagBracket.xPeakQ} y1={geom.lagBracket.y - 3} x2={geom.lagBracket.xPeakQ} y2={geom.lagBracket.y + 3} stroke="#9a4a0c" strokeWidth={1.3} />
+            <text x={geom.lagBracket.midX} y={geom.lagBracket.y - 4} fill="#9a4a0c" fontSize="8.5" fontWeight="600" textAnchor="middle">
               {formatDurationCompact(geom.lagBracket.lagTimeSec)}
             </text>
           </g>
@@ -116,7 +116,7 @@ export function HydrographSvg(props: HydrographSvgProps) {
               <polyline
                 fill="none"
                 stroke={s.color}
-                strokeOpacity={s.isFocused ? 1 : 0.55}
+                strokeOpacity={s.isFocused ? 1 : 0.45}
                 strokeWidth={s.isFocused ? 2.1 : 1.3}
                 strokeLinejoin="round"
                 points={s.points}
@@ -125,10 +125,10 @@ export function HydrographSvg(props: HydrographSvgProps) {
                 <circle
                   cx={s.peakMarker.x}
                   cy={s.peakMarker.y}
-                  r={s.isFocused ? 3.2 : 2.2}
+                  r={s.isFocused ? 3.3 : 2.2}
                   fill={s.color}
-                  stroke="#0c141d"
-                  strokeWidth={1}
+                  stroke="#ffffff"
+                  strokeWidth={1.2}
                 />
               ) : null}
             </g>
@@ -141,7 +141,7 @@ export function HydrographSvg(props: HydrographSvgProps) {
             y1={padT}
             x2={hoverX}
             y2={plotBottom}
-            stroke="rgba(238, 245, 251, 0.7)"
+            stroke="rgba(28, 37, 44, 0.45)"
             strokeDasharray="3 2"
             strokeWidth={1}
           />
@@ -152,7 +152,7 @@ export function HydrographSvg(props: HydrographSvgProps) {
             key={`x-${idx}`}
             x={tick.pos}
             y={height - 5}
-            fill="#9eb3c8"
+            fill="#5b6a77"
             fontSize="9"
             textAnchor={idx === 0 ? 'start' : idx === geom.xTicks.length - 1 ? 'end' : 'middle'}
           >

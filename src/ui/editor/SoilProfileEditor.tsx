@@ -25,9 +25,9 @@ export function SoilProfileEditor(props: SoilProfileEditorProps) {
   return (
     <div className="hs-soil-editor">
       <div className="hs-field-row">
-        <span className="hs-metric-label">{t('editor.soil.presets')}</span>
+        <span className="hs-group-label">{t('editor.soil.presets')}</span>
         <span className="hs-preset-meta">
-          {t('editor.soil.totalDepth', { count: layers.length, depth: totalDepthM.toFixed(2) })}
+          {t('editor.soil.totalDepth', { count: layers.length, depth: totalDepthM.toFixed(1) })}
         </span>
       </div>
 
@@ -44,6 +44,14 @@ export function SoilProfileEditor(props: SoilProfileEditorProps) {
         ))}
       </div>
 
+      <div className="hs-soil-header" aria-hidden="true">
+        <span />
+        <span>{t('editor.soil.colLayer')}</span>
+        <span>{t('editor.soil.colMaterial')}</span>
+        <span>{t('editor.soil.colDepth')}</span>
+        <span>{t('editor.soil.colMoisture')}</span>
+      </div>
+
       <div className="hs-soil-list" role="list" aria-label={t('editor.soil.layersTitle')}>
         {layers.map((layer, idx) => {
           const mat = SOIL_MATERIALS[layer.materialId] ?? SOIL_MATERIALS[4]!;
@@ -55,7 +63,7 @@ export function SoilProfileEditor(props: SoilProfileEditorProps) {
                 style={{ backgroundColor: toHexColor(mat.colorHex) }}
                 aria-hidden="true"
               />
-              <span className="hs-soil-idx">L{idx + 1}</span>
+              <span className="hs-soil-idx">{idx + 1}</span>
               <select
                 className="hs-select hs-select-compact"
                 aria-label={t('editor.soil.layerMaterial', { index: idx + 1 })}
@@ -86,7 +94,7 @@ export function SoilProfileEditor(props: SoilProfileEditorProps) {
               />
               <input
                 type="number"
-                className="hs-input-num hs-input-pct"
+                className="hs-input-num"
                 aria-label={t('editor.soil.layerSaturation', { index: idx + 1 })}
                 min={0}
                 max={100}
@@ -94,7 +102,9 @@ export function SoilProfileEditor(props: SoilProfileEditorProps) {
                 value={satPct}
                 onChange={(ev) => {
                   const v = Number(ev.target.value);
-                  if (Number.isFinite(v)) onChangeLayer(idx, { initialSaturation: Math.max(0, Math.min(1, v / 100)) });
+                  if (Number.isFinite(v)) {
+                    onChangeLayer(idx, { initialSaturation: Math.max(0, Math.min(1, v / 100)) });
+                  }
                 }}
                 title={t('editor.soil.saturationHint')}
               />
@@ -102,7 +112,7 @@ export function SoilProfileEditor(props: SoilProfileEditorProps) {
           );
         })}
       </div>
-      <span className="hs-preset-desc">{t('editor.soil.columnsLegend')}</span>
+      <p className="hs-helper-text">{t('editor.soil.columnsLegend')}</p>
     </div>
   );
 }

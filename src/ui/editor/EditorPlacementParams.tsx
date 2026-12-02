@@ -16,7 +16,7 @@ export interface EditorPlacementParamsProps {
   readonly onUpdateConfig: (patch: Partial<EditorBrushConfig>) => void;
 }
 
-/** Parameter sub-panel for place_source, place_gauge, and draw_barrier tools. */
+/** Plain-language options for River Inflow/Edge, Measuring Station, and Levee/Floodwall tools. */
 export function EditorPlacementParams(props: EditorPlacementParamsProps) {
   const { t, config, gaugeCount, boundaryCount, barrierCount, onUpdateConfig } = props;
   const tool = config.activeTool;
@@ -53,7 +53,7 @@ export function EditorPlacementParams(props: EditorPlacementParamsProps) {
         <label className="hs-slider-field">
           <div className="hs-field-row">
             <span>{t('editor.param.spanCells')}</span>
-            <span className="hs-preset-meta">{config.sourceSpanCells}</span>
+            <span className="hs-field-value">{config.sourceSpanCells}</span>
           </div>
           <input
             type="range" min={2} max={32} step={1} value={config.sourceSpanCells}
@@ -64,7 +64,7 @@ export function EditorPlacementParams(props: EditorPlacementParamsProps) {
           <label className="hs-slider-field">
             <div className="hs-field-row">
               <span>{config.sourceType === 'inflow' ? t('editor.param.inflowQ') : t('editor.param.stageDepth')}</span>
-              <span className="hs-preset-meta">
+              <span className="hs-field-value">
                 {config.sourceValue.toFixed(1)} {config.sourceType === 'inflow' ? 'm³/s' : 'm'}
               </span>
             </div>
@@ -75,7 +75,7 @@ export function EditorPlacementParams(props: EditorPlacementParamsProps) {
             />
           </label>
         ) : null}
-        <span className="hs-preset-desc">{t('editor.stats.boundaries', { count: boundaryCount })}</span>
+        <p className="hs-helper-text">{t('editor.stats.boundaries', { count: boundaryCount })}</p>
       </>
     );
   }
@@ -83,7 +83,7 @@ export function EditorPlacementParams(props: EditorPlacementParamsProps) {
   if (tool === 'place_gauge') {
     return (
       <>
-        <div className="hs-banner">
+        <div className={`hs-banner ${config.gaugePendingStart ? 'hs-banner-warn' : 'hs-banner-info'}`}>
           <span>
             {config.gaugePendingStart
               ? t('editor.gauge.pickSecond', { x: config.gaugePendingStart[0], y: config.gaugePendingStart[1] })
@@ -109,7 +109,7 @@ export function EditorPlacementParams(props: EditorPlacementParamsProps) {
             onChange={(ev) => onUpdateConfig({ gaugeLabel: ev.target.value })}
           />
         </label>
-        <span className="hs-preset-desc">{t('editor.stats.gauges', { count: gaugeCount })}</span>
+        <p className="hs-helper-text">{t('editor.stats.gauges', { count: gaugeCount })}</p>
       </>
     );
   }
@@ -120,16 +120,16 @@ export function EditorPlacementParams(props: EditorPlacementParamsProps) {
         <div className="hs-grid-2">
           <button
             type="button"
-            className={`hs-btn hs-btn-compact ${config.barrierKind === 'floodwall' ? 'hs-btn-active' : ''}`}
-            aria-pressed={config.barrierKind === 'floodwall'}
+            className={`hs-btn hs-btn-compact ${!config.barrierErase && config.barrierKind === 'floodwall' ? 'hs-btn-active' : ''}`}
+            aria-pressed={!config.barrierErase && config.barrierKind === 'floodwall'}
             onClick={() => onUpdateConfig({ barrierKind: 'floodwall', barrierErase: false })}
           >
             {t('editor.barrier.floodwall')}
           </button>
           <button
             type="button"
-            className={`hs-btn hs-btn-compact ${config.barrierKind === 'levee' ? 'hs-btn-active' : ''}`}
-            aria-pressed={config.barrierKind === 'levee'}
+            className={`hs-btn hs-btn-compact ${!config.barrierErase && config.barrierKind === 'levee' ? 'hs-btn-active' : ''}`}
+            aria-pressed={!config.barrierErase && config.barrierKind === 'levee'}
             onClick={() => onUpdateConfig({ barrierKind: 'levee', barrierErase: false })}
           >
             {t('editor.barrier.levee')}
@@ -138,7 +138,7 @@ export function EditorPlacementParams(props: EditorPlacementParamsProps) {
         <label className="hs-slider-field">
           <div className="hs-field-row">
             <span>{t('editor.param.barrierHeight')}</span>
-            <span className="hs-preset-meta">+{config.barrierHeightM.toFixed(1)} m</span>
+            <span className="hs-field-value">+{config.barrierHeightM.toFixed(1)} m</span>
           </div>
           <input
             type="range" min={0.2} max={8} step={0.2} value={config.barrierHeightM}
@@ -154,7 +154,7 @@ export function EditorPlacementParams(props: EditorPlacementParamsProps) {
         >
           {t('editor.barrier.erase')}
         </button>
-        <span className="hs-preset-desc">{t('editor.stats.barriers', { count: barrierCount })}</span>
+        <p className="hs-helper-text">{t('editor.stats.barriers', { count: barrierCount })}</p>
       </>
     );
   }

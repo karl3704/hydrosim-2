@@ -41,7 +41,7 @@ function pointerEventToNdc(
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => loadInitialLocale());
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
-    typeof window === 'undefined' ? true : window.innerWidth > 860,
+    typeof window === 'undefined' ? false : window.innerWidth >= 1360,
   );
   const [simState, setSimState] = useState<SimUiState>(() => createInitialUiState('pi5'));
 
@@ -154,6 +154,8 @@ export function App() {
       <TopBar
         locale={locale}
         t={t}
+        presets={presets}
+        activePresetId={simState.activePresetId}
         scenarioTitle={scenarioTitle}
         running={simState.running}
         loading={simState.loading}
@@ -161,6 +163,7 @@ export function App() {
         sidebarOpen={sidebarOpen}
         hasScenario={simState.activeScenario !== null}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        onSelectPreset={handleSelectPreset}
         onTogglePlayPause={() => controllerRef.current?.togglePlayPause()}
         onStepOnce={() => controllerRef.current?.stepOnce()}
         onReset={() => controllerRef.current?.resetScenario()}
@@ -220,7 +223,6 @@ export function App() {
             t={t}
             loading={simState.loading}
             running={simState.running}
-            speedMultiplier={simState.speedMultiplier}
             telemetry={simState.telemetry}
             gaugeSpecs={simState.activeScenario?.gauges ?? []}
             gaugePeaks={simState.gaugePeaks}
@@ -228,6 +230,8 @@ export function App() {
             hoveredCell={simState.hoveredCell}
             curtainExaggeration={simState.curtainExaggeration}
             activeEditorTool={simState.editor.activeTool}
+            gaugePendingStart={simState.editor.gaugePendingStart}
+            barrierErase={simState.editor.barrierErase}
             notice={simState.notice}
             onExitEditorTool={() => controllerRef.current?.setEditorTool('navigate')}
             onDismissNotice={() => controllerRef.current?.clearNotice()}

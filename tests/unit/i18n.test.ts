@@ -17,6 +17,7 @@ import {
 import { PRESET_IDS, createPresetScenario } from '../../src/presets/presetRegistry';
 import { EDITOR_TOOL_IDS, SOIL_PRESET_IDS } from '../../src/ui/editor/editorTypes';
 import { HYETOGRAPH_PRESET_IDS } from '../../src/ui/editor/hyetographPresets';
+import { SPEED_PRESETS } from '../../src/ui/formatters';
 
 function extractPlaceholders(value: string): string[] {
   const matches = value.match(/\{\w+\}/g) ?? [];
@@ -60,6 +61,10 @@ describe('i18n EN/DE parity and helpers', () => {
     }
     for (const toolId of EDITOR_TOOL_IDS) {
       expect(isTranslationKey(`editor.tool.${toolId}`), `Missing tool key ${toolId}`).toBe(true);
+      expect(isTranslationKey(`editor.guide.${toolId}`), `Missing tool guide key ${toolId}`).toBe(true);
+    }
+    for (const speed of SPEED_PRESETS) {
+      expect(isTranslationKey(`sim.speed.${speed}`), `Missing speed label key ${speed}`).toBe(true);
     }
     for (const soilPreset of SOIL_PRESET_IDS) {
       expect(isTranslationKey(`editor.soil.preset.${soilPreset}`), `Missing soil preset ${soilPreset}`).toBe(true);

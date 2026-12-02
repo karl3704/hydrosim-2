@@ -88,14 +88,14 @@ export function ControlSidebar(props: ControlSidebarProps) {
           <section className="hs-section">
             <h2 className="hs-section-title">{t('panel.presets.title')}</h2>
             {activePresetId === null && activeScenario ? (
-              <div className="hs-banner">
+              <div className="hs-banner hs-banner-info">
                 <span>
                   <strong>{t('panel.presets.customLoaded')}:</strong> {activeScenario.name[locale]}
                 </span>
               </div>
             ) : null}
             {hasManualEdits ? (
-              <div className="hs-banner">
+              <div className="hs-banner hs-banner-info">
                 <span>{t('editor.modifiedBadge')}</span>
               </div>
             ) : null}
@@ -103,6 +103,8 @@ export function ControlSidebar(props: ControlSidebarProps) {
             <div className="hs-preset-list">
               {presets.map((preset) => {
                 const isActive = activePresetId === preset.id;
+                const widthM = preset.defaultGrid.nx * preset.defaultGrid.dx;
+                const heightM = preset.defaultGrid.ny * preset.defaultGrid.dx;
                 return (
                   <button
                     key={preset.id}
@@ -113,15 +115,13 @@ export function ControlSidebar(props: ControlSidebarProps) {
                   >
                     <div className="hs-preset-head">
                       <span>{preset.name[locale]}</span>
-                      {preset.recommendedHardware === 'pi5' ? (
-                        <span className="hs-badge">{t('panel.presets.pi5Badge')}</span>
-                      ) : null}
                     </div>
                     <span className="hs-preset-desc">{preset.description[locale]}</span>
                     <span className="hs-preset-meta">
-                      {t('panel.presets.gridMeta', {
-                        nx: preset.defaultGrid.nx, ny: preset.defaultGrid.ny,
-                        dx: preset.defaultGrid.dx, layers: preset.defaultGrid.nLayers,
+                      {t('panel.presets.mapMeta', {
+                        widthM,
+                        heightM,
+                        layers: preset.defaultGrid.nLayers,
                       })}
                     </span>
                   </button>
@@ -131,33 +131,14 @@ export function ControlSidebar(props: ControlSidebarProps) {
           </section>
 
           <section className="hs-section">
-            <h2 className="hs-section-title">{t('panel.quality.title')}</h2>
-            <div className="hs-grid-3" role="group" aria-label={t('panel.quality.title')}>
-              {QUALITY_PRESET_IDS.map((tier) => (
-                <button
-                  key={tier}
-                  type="button"
-                  className={`hs-btn ${quality === tier ? 'hs-btn-active' : ''}`}
-                  aria-pressed={quality === tier}
-                  onClick={() => onSelectQuality(tier)}
-                >
-                  {t(`panel.quality.${tier}`)}
-                </button>
-              ))}
-            </div>
-            <span className="hs-preset-desc">
-              {t('panel.quality.treeBudget', { count: qualityConfig.maxInstancedTrees })}
-            </span>
-          </section>
-
-          <section className="hs-section">
             <h2 className="hs-section-title">{t('panel.season.title')}</h2>
+            <p className="hs-helper-text">{t('panel.season.hint')}</p>
             <div className="hs-grid-2" role="group" aria-label={t('panel.season.title')}>
               {SEASON_IDS.map((s) => (
                 <button
                   key={s}
                   type="button"
-                  className={`hs-btn ${season === s ? 'hs-btn-active' : ''}`}
+                  className={`hs-btn hs-btn-compact ${season === s ? 'hs-btn-active' : ''}`}
                   aria-pressed={season === s}
                   onClick={() => onSelectSeason(s)}
                 >
@@ -170,10 +151,10 @@ export function ControlSidebar(props: ControlSidebarProps) {
           <section className="hs-section">
             <h2 className="hs-section-title">{t('panel.io.title')}</h2>
             <div className="hs-grid-2">
-              <button type="button" className="hs-btn" disabled={!activeScenario} onClick={onExportJson}>
+              <button type="button" className="hs-btn hs-btn-compact" disabled={!activeScenario} onClick={onExportJson}>
                 {t('panel.io.export')}
               </button>
-              <button type="button" className="hs-btn" onClick={() => fileInputRef.current?.click()}>
+              <button type="button" className="hs-btn hs-btn-compact" onClick={() => fileInputRef.current?.click()}>
                 {t('panel.io.import')}
               </button>
             </div>
@@ -189,12 +170,39 @@ export function ControlSidebar(props: ControlSidebarProps) {
               <div className="hs-banner hs-banner-warn" role="alert">
                 <span>
                   {t('warning.ramHigh', {
-                    nx: activeScenario.grid.nx, ny: activeScenario.grid.ny, layers: activeScenario.grid.nLayers,
+                    nx: activeScenario.grid.nx,
+                    ny: activeScenario.grid.ny,
+                    layers: activeScenario.grid.nLayers,
                   })}
                 </span>
               </div>
             ) : null}
           </section>
+
+          <details className="hs-details">
+            <summary className="hs-details-summary">
+              <span>{t('panel.quality.title')}</span>
+              <span className="hs-preset-meta">{t(`panel.quality.${quality}`)}</span>
+            </summary>
+            <div className="hs-details-body">
+              <div className="hs-grid-3" role="group" aria-label={t('panel.quality.title')}>
+                {QUALITY_PRESET_IDS.map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    className={`hs-btn hs-btn-compact ${quality === tier ? 'hs-btn-active' : ''}`}
+                    aria-pressed={quality === tier}
+                    onClick={() => onSelectQuality(tier)}
+                  >
+                    {t(`panel.quality.${tier}`)}
+                  </button>
+                ))}
+              </div>
+              <p className="hs-helper-text">
+                {t('panel.quality.treeBudget', { count: qualityConfig.maxInstancedTrees })}
+              </p>
+            </div>
+          </details>
         </>
       ) : null}
 

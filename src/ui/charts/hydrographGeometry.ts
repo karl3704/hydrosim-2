@@ -8,7 +8,7 @@ export const HYDROGRAPH_PLOT_W = HYDROGRAPH_VIEWBOX.width - HYDROGRAPH_VIEWBOX.p
 export const HYDROGRAPH_PLOT_H = HYDROGRAPH_VIEWBOX.height - HYDROGRAPH_VIEWBOX.padT - HYDROGRAPH_VIEWBOX.padB;
 
 export const GAUGE_SERIES_COLORS: readonly string[] = [
-  '#38bdf8', '#f59e0b', '#a855f7', '#22c55e', '#fb7185', '#2dd4bf',
+  '#166088', '#c26a19', '#6d4c9f', '#217346', '#be3b52', '#0f766e',
 ] as const;
 
 export interface RainBarRect {

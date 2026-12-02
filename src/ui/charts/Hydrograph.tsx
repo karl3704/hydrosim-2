@@ -8,6 +8,7 @@ import {
   formatRainRate,
   formatSimTime,
 } from '../formatters';
+import { ChartIcon, ChevronIcon } from '../icons';
 import {
   GAUGE_SERIES_COLORS,
   HYDROGRAPH_VIEWBOX,
@@ -26,16 +27,18 @@ export interface HydrographProps {
   readonly gaugeSpecs: readonly GaugeStationSpec[];
 }
 
-function phaseBadgeClass(phase: HydrographLimbPhase): string {
-  if (phase === 'rising') return 'hs-badge hs-badge-warn';
-  if (phase === 'peak') return 'hs-badge hs-badge-err';
-  if (phase === 'falling') return 'hs-badge hs-badge-ok';
-  return 'hs-badge';
+function phaseTagClass(phase: HydrographLimbPhase): string {
+  if (phase === 'rising') return 'hs-tag hs-tag-warn';
+  if (phase === 'peak') return 'hs-tag hs-tag-err';
+  if (phase === 'falling') return 'hs-tag hs-tag-ok';
+  return 'hs-tag';
 }
 
 export function Hydrograph(props: HydrographProps) {
   const { locale, t, buffer, gaugeSpecs } = props;
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 900 : false,
+  );
   const [selectedGaugeId, setSelectedGaugeId] = useState<string | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -77,28 +80,35 @@ export function Hydrograph(props: HydrographProps) {
 
   return (
     <section
-      className={`hs-hud-card hs-hydro-card ${collapsed ? 'is-collapsed' : ''}`}
+      className={`hs-float-card hs-hydro-card ${collapsed ? 'is-collapsed' : ''}`}
       aria-label={t('hydro.title')}
     >
-      <div className="hs-hud-panel-head">
+      <div className="hs-panel-head">
         <div className="hs-hydro-title-group">
+          <ChartIcon size={14} />
           <span>{t('hydro.title')}</span>
-          {focusedMetrics ? (
-            <span className={phaseBadgeClass(phase)}>{t(`hydro.phase.${phase}`)}</span>
+          {focusedMetrics && !collapsed ? (
+            <span className={phaseTagClass(phase)}>{t(`hydro.phase.${phase}`)}</span>
+          ) : null}
+          {focusedMetrics && collapsed && focusedMetrics.peakDischargeM3s > 0 ? (
+            <span className="hs-preset-meta">
+              {formatDischarge(focusedMetrics.peakDischargeM3s)}
+            </span>
           ) : null}
         </div>
         <button
           type="button"
-          className="hs-btn hs-btn-compact hs-btn-icon"
+          className="hs-btn hs-btn-compact hs-btn-ghost"
           aria-expanded={!collapsed}
           onClick={() => setCollapsed((v) => !v)}
         >
-          {collapsed ? t('hydro.expand') : t('hydro.collapse')}
+          <span>{collapsed ? t('hydro.expand') : t('hydro.collapse')}</span>
+          <ChevronIcon size={13} open={!collapsed} />
         </button>
       </div>
 
       {collapsed ? null : gaugeSpecs.length === 0 ? (
-        <span className="hs-preset-desc">{t('hydro.emptyGauges')}</span>
+        <p className="hs-helper-text">{t('hydro.emptyGauges')}</p>
       ) : (
         <>
           <div className="hs-hydro-chips" role="group" aria-label={t('hydro.selectGaugeAria')}>
