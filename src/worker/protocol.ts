@@ -5,6 +5,7 @@ import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type GridConfig } from '../core/state/arena';
 import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season, type VegTypeId } from '../core/state/vegetationSpecs';
+import { type DefenceSpec } from '../core/v2/defences';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
 
 export type EditorBrushCommand =
@@ -64,6 +65,19 @@ export type EditorBrushCommand =
       readonly kind: 'place_building';
       readonly buildingId: number;
       readonly cells: readonly (readonly [number, number])[];
+    }
+  | {
+      readonly kind: 'apply_defence';
+      readonly defence: DefenceSpec;
+    }
+  | {
+      readonly kind: 'remove_defence';
+      readonly defenceId: string;
+    }
+  | {
+      readonly kind: 'toggle_mobile_barrier';
+      readonly defenceId: string;
+      readonly deployed: boolean;
     };
 
 /** Compact render-only transfer payload bouncing between Worker and Main Thread via Transferable ping-pong. */

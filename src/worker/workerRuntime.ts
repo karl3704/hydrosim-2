@@ -2,6 +2,7 @@ import { type BoundarySpec } from '../core/engine/computeBackend';
 import { SimEngine } from '../core/engine/simEngine';
 import { type GaugeStationSpec } from '../core/hydro/gauges';
 import { CpuTsBackend } from '../core/swe/stepSwe';
+import { createDefenceSystem, type DefenceSystem } from '../core/v2/defences';
 import { hydrateScenarioToArena, validateScenarioFileV1, type ScenarioFileV1 } from '../io/scenarioCodec';
 import { applyEditorBrush } from './brushApplier';
 import {
@@ -44,6 +45,7 @@ export class SimWorkerRuntime {
 
   private activeScenario: ScenarioFileV1 | null = null;
   private engine: SimEngine | null = null;
+  private defenceSystem: DefenceSystem | null = null;
   private pool: FrameBufferPool | null = null;
   private boundaries: BoundarySpec[] = [];
   private gauges: GaugeStationSpec[] = [];
@@ -66,6 +68,7 @@ export class SimWorkerRuntime {
   getLoadEpoch(): number { return this.loadEpoch; }
   getTerrainRevision(): number { return this.terrainRevision; }
   getPoolStats(): FramePoolStats | null { return this.pool ? this.pool.getStats() : null; }
+  getDefenceSystem(): DefenceSystem | null { return this.defenceSystem; }
   isRunning(): boolean { return this.running; }
 
   handleCommand(cmd: WorkerCommand): void {
@@ -131,6 +134,7 @@ export class SimWorkerRuntime {
       syncVegetationOnInit: false,
     });
     this.activeScenario = scenario;
+    this.defenceSystem = createDefenceSystem(arena);
     this.loadEpoch++;
     this.pool = new FrameBufferPool(arena.config, DOUBLE_BUFFER_SLOTS, this.loadEpoch);
     this.terrainRevision++;
@@ -179,7 +183,7 @@ export class SimWorkerRuntime {
       this.emitFrameOrTelemetry(0);
       return;
     }
-    const res = applyEditorBrush(engine, brush);
+    const res = applyEditorBrush(engine, brush, this.defenceSystem ?? undefined);
     if (res.massResetNeeded) engine.resetMassLedger();
     if (res.terrainChanged) this.terrainRevision++;
     this.emitFrameOrTelemetry(0);
@@ -239,8 +243,6 @@ export class SimWorkerRuntime {
     this.stopTimer();
     this.running = false;
     this.engine?.dispose();
-    this.engine = null;
-    this.pool = null;
-    this.activeScenario = null;
+    this.engine = null; this.defenceSystem = null; this.pool = null; this.activeScenario = null;
   }
 }

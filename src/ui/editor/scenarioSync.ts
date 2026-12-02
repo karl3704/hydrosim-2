@@ -181,6 +181,16 @@ export function applyBrushToScenarioBuffer(
 
     case 'place_building':
       return { overlayDirty: false, scenarioMetaDirty: false };
+
+    case 'apply_defence':
+      if (brush.defence.kind === 'retention_basin') buf.terrainDirty = true;
+      if (brush.defence.kind === 'afforestation') buf.landuseDirty = true;
+      return { overlayDirty: true, scenarioMetaDirty: true };
+
+    case 'remove_defence':
+    case 'toggle_mobile_barrier':
+      buf.terrainDirty = true;
+      return { overlayDirty: true, scenarioMetaDirty: true };
   }
 }
 

@@ -3,6 +3,13 @@ import { barrierXIndex, barrierYIndex, cellIndex, type SimStateArena } from '../
 import { applySoilProfileToCell } from '../core/state/soilProfiles';
 import { markCellActive } from '../core/state/tileMask';
 import { applyVegetationToCell } from '../core/vegetation/interception';
+import {
+  applyDefence,
+  createDefenceSystem,
+  removeDefence,
+  setMobileBarrierDeployed,
+  type DefenceSystem,
+} from '../core/v2/defences';
 import { type EditorBrushCommand } from './protocol';
 
 export interface BrushApplyResult {
@@ -56,7 +63,11 @@ function iterateBrushDisk(
 }
 
 /** Applies a typed EditorBrushCommand directly onto the Worker's SimStateArena. */
-export function applyEditorBrush(engine: SimEngine, brush: EditorBrushCommand): BrushApplyResult {
+export function applyEditorBrush(
+  engine: SimEngine,
+  brush: EditorBrushCommand,
+  defenceSystem?: DefenceSystem,
+): BrushApplyResult {
   const { arena } = engine;
   const { nx, ny } = arena.config;
 
@@ -133,6 +144,21 @@ export function applyEditorBrush(engine: SimEngine, brush: EditorBrushCommand): 
           markCellActive(arena, x, y, 'cardinal');
         }
       }
+      return { terrainChanged: true, massResetNeeded: false };
+    }
+    case 'apply_defence': {
+      const target = defenceSystem ?? createDefenceSystem(arena);
+      applyDefence(arena, target, brush.defence, engine.getSeason());
+      return { terrainChanged: true, massResetNeeded: false };
+    }
+    case 'remove_defence': {
+      if (!defenceSystem) throw new RangeError('Cannot remove defence without an active DefenceSystem.');
+      const removed = removeDefence(arena, defenceSystem, brush.defenceId, engine.getSeason());
+      return { terrainChanged: removed, massResetNeeded: false };
+    }
+    case 'toggle_mobile_barrier': {
+      if (!defenceSystem) throw new RangeError('Cannot toggle mobile barrier without an active DefenceSystem.');
+      setMobileBarrierDeployed(arena, defenceSystem, brush.defenceId, brush.deployed, engine.getSeason());
       return { terrainChanged: true, massResetNeeded: false };
     }
     case 'place_source':
