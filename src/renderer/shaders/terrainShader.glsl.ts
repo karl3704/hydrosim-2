@@ -1,0 +1,198 @@
+import * as THREE from 'three';
+
+/**
+ * GLSL ES 3.0 (WebGL2) terrain shaders for smooth height-displaced chunked terrain:
+ * - Exact R32F texelFetch displacement + central-difference analytical normals (zero chunk seams)
+ * - Bilinear landuse/slope-rock base color + multi-octave procedural world-space micro-noise
+ * - Live wet-soil surface-moisture darkening & saturation sheen
+ * - Hemisphere + directional sun lighting, aerial perspective fog, and optional hovered-cell highlight
+ */
+
+export const TERRAIN_VERTEX_SHADER = /* glsl */ `
+in vec2 aGridCoord;
+
+uniform sampler2D uElevationTex;
+uniform vec2 uGridSize;
+uniform float uCellSize;
+uniform float uVerticalExaggeration;
+
+out vec2 vUv;
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec2 vGridCoord;
+
+float fetchElevation(ivec2 cell, ivec2 maxCell) {
+  ivec2 clamped = clamp(cell, ivec2(0), maxCell);
+  return texelFetch(uElevationTex, clamped, 0).r * uVerticalExaggeration;
+}
+
+void main() {
+  ivec2 maxCell = ivec2(round(uGridSize)) - ivec2(1);
+  ivec2 cell = ivec2(round(aGridCoord));
+  float hCenter = fetchElevation(cell, maxCell);
+
+  ivec2 leftCell = ivec2(max(cell.x - 1, 0), cell.y);
+  ivec2 rightCell = ivec2(min(cell.x + 1, maxCell.x), cell.y);
+  ivec2 downCell = ivec2(cell.x, max(cell.y - 1, 0));
+  ivec2 upCell = ivec2(cell.x, min(cell.y + 1, maxCell.y));
+
+  float spanX = float(max(1, rightCell.x - leftCell.x)) * uCellSize;
+  float spanZ = float(max(1, upCell.y - downCell.y)) * uCellSize;
+
+  float dzdx = (fetchElevation(rightCell, maxCell) - fetchElevation(leftCell, maxCell)) / spanX;
+  float dzdz = (fetchElevation(upCell, maxCell) - fetchElevation(downCell, maxCell)) / spanZ;
+
+  vec3 displaced = vec3(position.x, hCenter, position.z);
+  vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
+
+  vUv = uv;
+  vWorldPos = worldPos.xyz;
+  vNormal = normalize(vec3(-dzdx, 1.0, -dzdz));
+  vGridCoord = aGridCoord;
+
+  gl_Position = projectionMatrix * viewMatrix * worldPos;
+}
+`;
+
+export const TERRAIN_FRAGMENT_SHADER = /* glsl */ `
+precision highp float;
+
+uniform sampler2D uBaseColorTex;
+uniform sampler2D uMoistureTex;
+uniform vec3 uSunDirection;
+uniform vec3 uSunColor;
+uniform vec3 uSkyColor;
+uniform vec3 uGroundColor;
+uniform vec3 uFogColor;
+uniform vec2 uFogRange;
+uniform float uDetailNoiseStrength;
+uniform vec2 uHoveredCell;
+uniform float uHasHoveredCell;
+
+in vec2 vUv;
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vGridCoord;
+
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbmNoise(vec2 p) {
+  float value = 0.0;
+  float amp = 0.55;
+  value += amp * valueNoise(p);
+  p = p * 2.07 + vec2(13.7, 7.1);
+  amp *= 0.5;
+  value += amp * valueNoise(p);
+  p = p * 2.13 + vec2(5.3, 19.4);
+  amp *= 0.5;
+  value += amp * valueNoise(p);
+  return value;
+}
+
+void main() {
+  vec3 normal = normalize(vNormal);
+  vec4 baseSample = texture(uBaseColorTex, vUv);
+  vec3 albedo = baseSample.rgb;
+
+  // Procedural world-space micro-noise for organic surface detail at close range
+  float micro = (fbmNoise(vWorldPos.xz * 0.22) - 0.5) * 2.0;
+  float strata = sin(vWorldPos.y * 1.45 + micro * 1.2) * 0.5 + 0.5;
+  float slope = clamp(1.0 - normal.y, 0.0, 1.0);
+  float rockFactor = smoothstep(0.10, 0.35, slope);
+
+  float detailMod = 1.0 + uDetailNoiseStrength * (micro * 0.10 + rockFactor * (strata - 0.5) * 0.08);
+  albedo *= detailMod;
+
+  // Live wet-soil surface-moisture darkening & subtle saturation sheen
+  float moisture = clamp(texture(uMoistureTex, vUv).r, 0.0, 1.0);
+  float wetDarken = 1.0 - 0.42 * moisture;
+  albedo *= vec3(wetDarken * (1.0 + 0.08 * moisture), wetDarken * (1.0 + 0.04 * moisture), wetDarken);
+
+  // Subtle normal perturbation from micro-detail
+  vec3 litNormal = normalize(normal + vec3(micro * 0.045 * uDetailNoiseStrength, 0.0, -micro * 0.045 * uDetailNoiseStrength));
+
+  vec3 sunDir = normalize(uSunDirection);
+  vec3 viewDir = normalize(cameraPosition - vWorldPos);
+  float ndotl = max(dot(litNormal, sunDir), 0.0);
+  float hemiFactor = clamp(litNormal.y * 0.5 + 0.5, 0.0, 1.0);
+
+  vec3 ambient = mix(uGroundColor, uSkyColor, hemiFactor) * 0.58;
+  vec3 diffuse = uSunColor * ndotl * 0.92;
+
+  // Wet-soil specular glint when topsoil nears saturation
+  vec3 halfVec = normalize(sunDir + viewDir);
+  float specPow = mix(14.0, 48.0, moisture);
+  float spec = pow(max(dot(litNormal, halfVec), 0.0), specPow) * smoothstep(0.45, 1.0, moisture) * 0.24;
+
+  vec3 color = albedo * (ambient + diffuse) + uSunColor * spec;
+
+  // Optional editor cell highlight ring
+  if (uHasHoveredCell > 0.5) {
+    vec2 cellDelta = abs(vGridCoord - uHoveredCell);
+    float dist = max(cellDelta.x, cellDelta.y);
+    float ring = smoothstep(0.65, 0.45, dist) * smoothstep(0.25, 0.40, dist);
+    color = mix(color, vec3(0.98, 0.86, 0.28), ring * 0.65);
+  }
+
+  // Distance atmospheric aerial perspective fog
+  float camDist = length(cameraPosition - vWorldPos);
+  float fogFactor = smoothstep(uFogRange.x, uFogRange.y, camDist);
+  color = mix(color, uFogColor, fogFactor * 0.85);
+
+  fragColor = vec4(color, 1.0);
+}
+`;
+
+export interface TerrainMaterialParams {
+  readonly elevationTex: THREE.DataTexture;
+  readonly baseColorTex: THREE.DataTexture;
+  readonly moistureTex: THREE.DataTexture;
+  readonly nx: number;
+  readonly ny: number;
+  readonly dx: number;
+  readonly verticalExaggeration: number;
+  readonly detailNoiseStrength: number;
+}
+
+export function createTerrainShaderMaterial(params: TerrainMaterialParams): THREE.ShaderMaterial {
+  const maxSpan = Math.max(params.nx, params.ny) * params.dx;
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader: TERRAIN_VERTEX_SHADER,
+    fragmentShader: TERRAIN_FRAGMENT_SHADER,
+    uniforms: {
+      uElevationTex: { value: params.elevationTex },
+      uBaseColorTex: { value: params.baseColorTex },
+      uMoistureTex: { value: params.moistureTex },
+      uGridSize: { value: new THREE.Vector2(params.nx, params.ny) },
+      uCellSize: { value: params.dx },
+      uVerticalExaggeration: { value: params.verticalExaggeration },
+      uSunDirection: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() },
+      uSunColor: { value: new THREE.Color(0xfff6e5) },
+      uSkyColor: { value: new THREE.Color(0xaecae6) },
+      uGroundColor: { value: new THREE.Color(0x4b463c) },
+      uFogColor: { value: new THREE.Color(0xcfe0ee) },
+      uFogRange: { value: new THREE.Vector2(maxSpan * 1.1, maxSpan * 3.8) },
+      uDetailNoiseStrength: { value: params.detailNoiseStrength },
+      uHoveredCell: { value: new THREE.Vector2(-1, -1) },
+      uHasHoveredCell: { value: 0.0 },
+    },
+  });
+}
