@@ -38,12 +38,12 @@ const TREE_LAYER_KEYS: readonly LayerMeshKey[] = [
   'treeTrunks', 'deciduousCanopies', 'coniferousCanopies', 'shrubCanopies',
 ];
 
-/** Desaturates and dims 3D trees in analytical map layers (e.g. Waterways) so flow stages read clearly. */
+/** Desaturates and dims 3D trees in analytical map layers (Waterways, Soil Moisture, Subsurface). */
 export function applyInstancedMapLayerStyle(
   materials: Record<LayerMeshKey, THREE.MeshLambertMaterial>,
   mode: MapLayerMode,
 ): void {
-  const dim = mode === 'waterways';
+  const dim = mode !== 'realistic';
   for (const key of TREE_LAYER_KEYS) {
     const mat = materials[key];
     mat.transparent = dim;

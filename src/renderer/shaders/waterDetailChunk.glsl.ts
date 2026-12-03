@@ -203,4 +203,15 @@ vec4 shadeWaterwaysLayer(
   float feather = smoothstep(uDryThreshold, uFeatherDepth, depth + edgeJitter * min(depth * 0.28, 0.0022));
   return vec4(col, clamp(baseAlpha * feather, 0.0, 0.95));
 }
+
+vec4 shadeOverlayWaterOutline(float depth, float channelMask, float edgeFactor) {
+  float outline = max(
+    smoothstep(0.18, 0.55, edgeFactor) * smoothstep(0.003, 0.015, depth),
+    smoothstep(0.32, 0.52, channelMask) * (1.0 - smoothstep(0.56, 0.78, channelMask)) * smoothstep(0.005, 0.03, depth)
+  );
+  float fill = smoothstep(0.015, 0.08, depth) * 0.08;
+  float alpha = clamp(max(outline * 0.78, fill), 0.0, 0.82);
+  vec3 col = mix(vec3(0.24, 0.48, 0.72), vec3(0.07, 0.22, 0.42), clamp(outline, 0.0, 1.0));
+  return vec4(col, alpha);
+}
 `;

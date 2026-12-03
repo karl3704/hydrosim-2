@@ -1,9 +1,13 @@
 import { useEffect, useMemo } from 'react';
 import { type Locale, type Translator } from '../i18n/i18n';
 import { MAP_LAYER_MODES, type MapLayerMode } from '../renderer/mapLayers';
+import { type SurfaceProbeSample } from '../renderer/rendererContracts';
+import { ColumnInspector } from './inspector/ColumnInspector';
+import { type HoverProbeTarget } from './inspector/useColumnSelection';
 import { TelemetryHud } from './panels/TelemetryHud';
 import { extractInstancedOverlayFromScenario } from './scenarioOverlay';
 import { type SimUiState } from './simControllerState';
+import { HoverProbe } from './viewport/HoverProbe';
 import { MapLayerSwitcher } from './viewport/MapLayerSwitcher';
 import { MapLegend, normalizeLegendDefenceKinds } from './viewport/MapLegend';
 
@@ -13,7 +17,12 @@ export interface ViewportOverlaysProps {
   readonly simState: SimUiState;
   readonly showStartHint: boolean;
   readonly forceExpandHydrograph?: boolean;
+  readonly areaSelectMode: boolean;
+  readonly hoverProbe: HoverProbeTarget | null;
+  readonly sampleSurface: (x: number, y: number) => SurfaceProbeSample | null;
   readonly onChangeMapLayer: (mode: MapLayerMode) => void;
+  readonly onToggleAreaSelect: () => void;
+  readonly onCloseInspector: () => void;
   readonly onExitEditorTool: () => void;
   readonly onDismissNotice: () => void;
   readonly onDismissStartHint: () => void;
@@ -28,14 +37,16 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 /**
  * Viewport-anchored overlays extracted from App.tsx:
- * - WebGL2 unavailability fallback
- * - Live TelemetryHud & collapsible Hydrograph
- * - Bottom-right MapLayerSwitcher (keys 1-2) and single context-sensitive MapLegend
+ * - WebGL2 unavailability fallback, Live TelemetryHud & collapsible Hydrograph
+ * - Right-anchored ColumnInspector & zero-Worker-message HoverProbe
+ * - Bottom-right MapLayerSwitcher (keys 1-4) and single context-sensitive MapLegend
  */
 export function ViewportOverlays(props: ViewportOverlaysProps) {
   const {
     locale, t, simState, showStartHint, forceExpandHydrograph,
-    onChangeMapLayer, onExitEditorTool, onDismissNotice, onDismissStartHint, onQuickStart,
+    areaSelectMode, hoverProbe, sampleSurface,
+    onChangeMapLayer, onToggleAreaSelect, onCloseInspector,
+    onExitEditorTool, onDismissNotice, onDismissStartHint, onQuickStart,
   } = props;
 
   useEffect(() => {
@@ -43,9 +54,9 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
       if (isEditableElement(ev.target)) return;
-      const idx = ev.key === '1' ? 0 : ev.key === '2' ? 1 : -1;
-      if (idx >= 0 && idx < MAP_LAYER_MODES.length) {
-        onChangeMapLayer(MAP_LAYER_MODES[idx]!);
+      const digit = Number(ev.key);
+      if (ev.key.length === 1 && digit >= 1 && digit <= MAP_LAYER_MODES.length) {
+        onChangeMapLayer(MAP_LAYER_MODES[digit - 1]!);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -64,6 +75,8 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
     if (combined.length === 0 && simState.barrierCount > 0) combined.push('floodwall');
     return normalizeLegendDefenceKinds(combined);
   }, [baseBarrierKinds, simState.v2?.defences, simState.barrierCount]);
+
+  const probeSample = hoverProbe ? sampleSurface(hoverProbe.cellX, hoverProbe.cellY) : null;
 
   return (
     <>
@@ -111,6 +124,25 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
         onDismissNotice={onDismissNotice}
         onDismissStartHint={onDismissStartHint}
         onQuickStart={onQuickStart}
+      />
+
+      <ColumnInspector
+        locale={locale}
+        t={t}
+        snapshot={simState.inspection}
+        hasSelection={simState.inspectionRect !== null}
+        dxM={simState.activeScenario?.grid.dx ?? 2}
+        areaSelectMode={areaSelectMode}
+        onToggleAreaSelect={onToggleAreaSelect}
+        onClose={onCloseInspector}
+      />
+
+      <HoverProbe
+        locale={locale}
+        t={t}
+        target={hoverProbe}
+        sample={probeSample}
+        mapLayer={simState.mapLayer}
       />
     </>
   );

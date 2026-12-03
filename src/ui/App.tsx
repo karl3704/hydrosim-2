@@ -10,6 +10,7 @@ import { SceneManager } from '../renderer/sceneManager';
 import { createSimWorkerClient } from '../worker/workerClient';
 import { pointerEventToNdc, triggerJsonDownload } from './domHelpers';
 import { detectInitialQualityPreset } from './formatters';
+import { useColumnSelection } from './inspector/useColumnSelection';
 import { ControlSidebar, type SidebarTabId } from './panels/ControlSidebar';
 import { TopBar } from './panels/TopBar';
 import { buildScenarioFilename } from './scenarioOverlay';
@@ -86,7 +87,16 @@ export function App() {
     };
   }, [initialQuality]);
 
+  const isEditing = simState.editor.activeTool !== 'navigate';
+  const columnSelection = useColumnSelection({
+    controllerRef,
+    canvasRef,
+    isNavigateMode: !isEditing,
+    hasSelection: simState.inspectionRect !== null,
+  });
+
   const handlePointerDown = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
+    if (columnSelection.onCanvasPointerDown(event)) return;
     const controller = controllerRef.current;
     const canvas = canvasRef.current;
     if (!controller || !canvas || event.button !== 0) return;
@@ -94,9 +104,10 @@ export function App() {
     const ndc = pointerEventToNdc(event, canvas);
     if (!ndc) return;
     controller.beginCanvasStroke(ndc[0], ndc[1], event.altKey);
-  }, []);
+  }, [columnSelection]);
 
   const handlePointerMove = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
+    if (columnSelection.onCanvasPointerMove(event)) return;
     const controller = controllerRef.current;
     const canvas = canvasRef.current;
     if (!controller || !canvas) return;
@@ -107,15 +118,22 @@ export function App() {
     } else {
       controller.handlePointerHover(ndc[0], ndc[1]);
     }
-  }, []);
+  }, [columnSelection]);
 
-  const handlePointerUp = useCallback(() => {
+  const handlePointerUp = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
+    columnSelection.onCanvasPointerUp(event);
     controllerRef.current?.endCanvasStroke();
-  }, []);
+  }, [columnSelection]);
 
   const handlePointerLeave = useCallback(() => {
+    columnSelection.onCanvasPointerLeave();
     controllerRef.current?.clearPointerHover();
-  }, []);
+  }, [columnSelection]);
+
+  const sampleSurface = useCallback(
+    (x: number, y: number) => controllerRef.current?.sampleSurfaceAtCell(x, y) ?? null,
+    [],
+  );
 
   const handleExportJson = useCallback(() => {
     const res = controllerRef.current?.exportScenarioJson(true);
@@ -190,7 +208,6 @@ export function App() {
   });
 
   const scenarioTitle = simState.activeScenario ? simState.activeScenario.name[locale] : null;
-  const isEditing = simState.editor.activeTool !== 'navigate';
   const pendingPresetName = pendingPresetId ? (getPresetMeta(pendingPresetId)?.name[locale] ?? pendingPresetId) : null;
 
   return (
@@ -280,7 +297,8 @@ export function App() {
 
         <main ref={viewportRef} data-tutorial-id="scene" className="hs-viewport" aria-label={t('app.subtitle')}>
           <canvas
-            ref={canvasRef} data-tutorial-id="camera" className={`hs-canvas ${isEditing ? 'hs-canvas-edit' : ''}`}
+            ref={canvasRef} data-tutorial-id="camera"
+            className={`hs-canvas ${isEditing ? 'hs-canvas-edit' : columnSelection.areaSelectMode ? 'hs-canvas-select-area' : ''}`}
             onPointerDown={handlePointerDown} onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp} onPointerLeave={handlePointerLeave}
           />
@@ -289,7 +307,12 @@ export function App() {
             locale={locale} t={t} simState={simState}
             showStartHint={showStartHint && tutorial.tutorialState.activeModule === null}
             forceExpandHydrograph={forceExpandHydrograph}
+            areaSelectMode={columnSelection.areaSelectMode}
+            hoverProbe={columnSelection.hoverProbe}
+            sampleSurface={sampleSurface}
             onChangeMapLayer={handleChangeMapLayer}
+            onToggleAreaSelect={columnSelection.toggleAreaSelectMode}
+            onCloseInspector={columnSelection.closeInspector}
             onExitEditorTool={() => controllerRef.current?.setEditorTool('navigate')}
             onDismissNotice={() => controllerRef.current?.clearNotice()}
             onDismissStartHint={dismissStartHint}

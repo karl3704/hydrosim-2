@@ -1,3 +1,5 @@
+import { type ColumnRect, type OverlayScalarKind } from '../core/inspect/columnTypes';
+
 /** Quality tier identifier matching Raspberry Pi 5, standard laptops, and high-RAM desktops. */
 export type QualityPresetId = 'pi5' | 'balanced' | 'high';
 
@@ -84,6 +86,26 @@ export interface RenderFrameTransfer {
   readonly topSoilMaterial?: Uint8Array;
   readonly channelMask?: Uint8Array;
   readonly edgeLayerDepthM?: Float32Array;
+  readonly overlayScalar?: Float32Array;
+  readonly overlayKind?: OverlayScalarKind;
+  readonly bedrockDepthM?: Float32Array;
+}
+
+/** Zero-Worker-message surface sample read directly from main-thread renderer buffers for HoverProbe. */
+export interface SurfaceProbeSample {
+  readonly cellX: number;
+  readonly cellY: number;
+  readonly elevationM: number;
+  readonly waterDepthM: number;
+  readonly velXMs: number;
+  readonly velYMs: number;
+  readonly speedMs: number;
+  readonly surfaceMoisture: number;
+  readonly channelMask: number;
+  readonly landuseId: number;
+  readonly topSoilMaterialId: number;
+  readonly overlayScalar: number | null;
+  readonly bedrockDepthM: number | null;
 }
 
 /** Extensibility hook for downstream renderer layers (water surface, geology curtain, instanced assets). */
@@ -107,5 +129,9 @@ export interface RendererBridge {
   setQualityPreset(preset: QualityPresetId): void;
   /** Projects Normalized Device Coordinates ([-1, 1]) onto the terrain and returns [cx, cy] or null. */
   raycastCell(ndcX: number, ndcY: number): [number, number] | null;
+  /** Highlights an inspected single cell or rectangular area on the 3D terrain surface. */
+  setSelectionRect?(rect: ColumnRect | null): void;
+  /** Samples live surface flow & moisture at grid cell (x, y) without Worker round-trips. */
+  sampleSurface?(x: number, y: number): SurfaceProbeSample | null;
   dispose(): void;
 }

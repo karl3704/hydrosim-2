@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mapLayerModeToUniform, type MapLayerMode } from '../mapLayers';
+import { OVERLAY_LAYER_GLSL_CHUNK } from './overlayChunk.glsl';
 import { WET_FILM_GLSL_CHUNK } from './wetFilmChunk.glsl';
 
 /**
@@ -64,6 +65,8 @@ uniform sampler2D uBaseColorTex;
 uniform sampler2D uMoistureTex;
 uniform sampler2D uSnowTex;
 uniform sampler2D uFlowTex;
+uniform sampler2D uOverlayTex;
+uniform sampler2D uBedrockTex;
 uniform vec2 uGridSize;
 uniform float uTime;
 uniform vec3 uSunDirection;
@@ -74,6 +77,10 @@ uniform vec3 uFogColor;
 uniform vec2 uFogRange;
 uniform float uDetailNoiseStrength;
 uniform float uMapLayerMode;
+uniform float uHasOverlay;
+uniform float uHasBedrock;
+uniform vec4 uSelectionRect;
+uniform float uHasSelection;
 uniform vec2 uHoveredCell;
 uniform float uHasHoveredCell;
 uniform float uBrushRadius;
@@ -116,6 +123,7 @@ float fbmNoise(vec2 p) {
 }
 
 ${WET_FILM_GLSL_CHUNK}
+${OVERLAY_LAYER_GLSL_CHUNK}
 
 void main() {
   vec3 normal = normalize(vNormal);
@@ -151,11 +159,17 @@ void main() {
   vec3 viewDir = normalize(cameraPosition - vWorldPos);
   vec3 color;
   if (uMapLayerMode > 0.5) {
-    // Neutral Swiss warm-paper hillshade (#efece6) for analytical Waterways map layer
+    // Neutral Swiss warm-paper hillshade (#efece6) for analytical map layers (1=waterways, 2=soilMoisture, 3=subsurface)
     float hillNdotL = max(dot(normal, sunDir), 0.0);
-    float shade = 0.76 + 0.26 * hillNdotL - slope * 0.14;
-    color = vec3(0.937, 0.925, 0.902) * clamp(shade, 0.62, 1.04);
-    color = applyWetFilmShading(color, normal, viewDir, sunDir, vWorldPos, vGridCoord, 0.0);
+    float shade = clamp(0.76 + 0.26 * hillNdotL - slope * 0.14, 0.62, 1.04);
+    if (uMapLayerMode < 1.5) {
+      color = vec3(0.937, 0.925, 0.902) * shade;
+      color = applyWetFilmShading(color, normal, viewDir, sunDir, vWorldPos, vGridCoord, 0.0);
+    } else if (uMapLayerMode < 2.5) {
+      color = shadeSoilMoistureOverlay(shade, vUv, vGridCoord);
+    } else {
+      color = shadeSubsurfaceOverlay(shade, vGridCoord, vWorldPos);
+    }
   } else {
     float ndotl = max(dot(litNormal, sunDir), 0.0);
     float hemiFactor = clamp(litNormal.y * 0.5 + 0.5, 0.0, 1.0);
@@ -169,6 +183,9 @@ void main() {
     color = albedo * (ambient + diffuse) + uSunColor * (wetSpec + snowSpec);
     color = applyWetFilmShading(color, litNormal, viewDir, sunDir, vWorldPos, vGridCoord, snowMask);
   }
+
+  // Optional inspected column / rectangular area outline
+  color = applySelectionRectHighlight(color, vGridCoord);
 
   // Optional editor cell / brush radius preview highlight
   if (uHasHoveredCell > 0.5) {
@@ -203,6 +220,8 @@ export interface TerrainMaterialParams {
   readonly moistureTex: THREE.DataTexture;
   readonly snowTex: THREE.DataTexture;
   readonly flowTex: THREE.DataTexture;
+  readonly overlayTex: THREE.DataTexture;
+  readonly bedrockTex: THREE.DataTexture;
   readonly nx: number;
   readonly ny: number;
   readonly dx: number;
@@ -223,6 +242,8 @@ export function createTerrainShaderMaterial(params: TerrainMaterialParams): THRE
       uMoistureTex: { value: params.moistureTex },
       uSnowTex: { value: params.snowTex },
       uFlowTex: { value: params.flowTex },
+      uOverlayTex: { value: params.overlayTex },
+      uBedrockTex: { value: params.bedrockTex },
       uGridSize: { value: new THREE.Vector2(params.nx, params.ny) },
       uCellSize: { value: params.dx },
       uTime: { value: 0 },
@@ -235,6 +256,10 @@ export function createTerrainShaderMaterial(params: TerrainMaterialParams): THRE
       uFogRange: { value: new THREE.Vector2(maxSpan * 1.1, maxSpan * 3.8) },
       uDetailNoiseStrength: { value: params.detailNoiseStrength },
       uMapLayerMode: { value: mapLayerModeToUniform(params.mapLayerMode ?? 'realistic') },
+      uHasOverlay: { value: 0.0 },
+      uHasBedrock: { value: 0.0 },
+      uSelectionRect: { value: new THREE.Vector4(-1, -1, -1, -1) },
+      uHasSelection: { value: 0.0 },
       uHoveredCell: { value: new THREE.Vector2(-1, -1) },
       uHasHoveredCell: { value: 0.0 },
       uBrushRadius: { value: 0.5 },

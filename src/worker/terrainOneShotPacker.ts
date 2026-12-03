@@ -44,10 +44,11 @@ export function appendOneShotTransferables(
   pushUnique(frame.topSoilMaterial?.buffer as ArrayBuffer | undefined);
   pushUnique(frame.channelMask?.buffer as ArrayBuffer | undefined);
   pushUnique(frame.edgeLayerDepthM?.buffer as ArrayBuffer | undefined);
+  pushUnique(frame.bedrockDepthM?.buffer as ArrayBuffer | undefined);
   return target;
 }
 
-/** Strips optional one-shot terrain/stratigraphy fields before returning a reusable slot to the Worker. */
+/** Strips optional one-shot terrain/stratigraphy/bedrock fields while keeping pooled overlayScalar for ping-pong return. */
 export function stripOneShotTerrainBuffers(frame: RenderFrameTransfer): RenderFrameTransfer {
   return {
     loadEpoch: frame.loadEpoch,
@@ -65,5 +66,6 @@ export function stripOneShotTerrainBuffers(frame: RenderFrameTransfer): RenderFr
     snowSwe: frame.snowSwe,
     hasSnow: frame.hasSnow,
     edgeCurtainRgba: frame.edgeCurtainRgba,
+    ...(frame.overlayScalar ? { overlayScalar: frame.overlayScalar } : {}),
   };
 }

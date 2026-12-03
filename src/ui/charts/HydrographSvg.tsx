@@ -143,6 +143,15 @@ export function HydrographSvg(props: HydrographSvgProps) {
           )}
         </g>
 
+        {geom.series.some((s) => s.clippedAbove) ? (
+          <g className="hs-hydro-clipped-note" aria-label={t('hydro.clippedHint')}>
+            <rect x={padL + 6} y={padT + 2} width={118} height={13} rx={3} fill="rgba(248, 247, 243, 0.92)" stroke="#c4bfb2" strokeWidth={0.7} />
+            <text x={padL + 11} y={padT + 11} fill="#5b6a77" fontSize="8" fontWeight="600">
+              {`↑ ${t('hydro.clippedHint')}`}
+            </text>
+          </g>
+        ) : null}
+
         {hoverX !== null ? (
           <line
             x1={hoverX}

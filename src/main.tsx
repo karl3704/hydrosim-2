@@ -4,6 +4,7 @@ import { App } from './ui/App';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import './ui/styles.css';
 import './ui/styles/mapLayers.css';
+import './ui/styles/inspector.css';
 
 const rootElement = document.getElementById('root');
 if (rootElement) {

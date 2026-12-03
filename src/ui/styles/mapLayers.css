@@ -5,11 +5,12 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
-  max-width: min(420px, 100%);
+  max-width: min(560px, 100%);
 }
 
 .hs-layer-switcher {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 3px;
   padding: 3px;
@@ -114,5 +115,25 @@
     transparent 20%,
     rgba(165, 208, 245, 0.5) 50%,
     transparent 80%
+  );
+}
+
+.hs-ramp-swatch {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(28, 37, 44, 0.18);
+}
+
+.hs-swatch-bedrock-hatch {
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(28, 37, 44, 0.25);
+  background-color: #efece6;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(71, 79, 89, 0.65) 0 1.5px,
+    transparent 1.5px 4.5px
   );
 }

@@ -1,3 +1,4 @@
+import { type OverlayScalarKind } from '../core/inspect/columnTypes';
 import { type BuildingOccupancy, type BuildingStructuralState } from '../core/v2/buildingRegistry';
 import {
   type DefenceDamageRoiSummary,
@@ -106,4 +107,10 @@ export interface RenderFrameTransfer {
   readonly channelMask?: Uint8Array;
   /** Included ONLY when terrainRevision increments (cumulative layer bottom depths [m], cols * nLayers). */
   readonly edgeLayerDepthM?: Float32Array;
+  /** Pooled reusable scalar overlay transferred ONLY when mapLayer is soilMoisture or subsurface. */
+  readonly overlayScalar?: Float32Array;
+  /** Identifies the semantics of overlayScalar ('rootZoneSaturation' | 'groundwaterDepthM'). */
+  readonly overlayKind?: OverlayScalarKind;
+  /** One-shot depth to BEDROCK [m] (-1 if absent), transferred ONLY when subsurface layer is active on revision change. */
+  readonly bedrockDepthM?: Float32Array;
 }

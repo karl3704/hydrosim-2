@@ -1,3 +1,4 @@
+import { type OverlayScalarKind } from '../core/inspect/columnTypes';
 import { type GridConfig, type SimStateArena } from '../core/state/arena';
 import { desingularizeVelocity } from '../core/swe/hllFlux';
 import {
@@ -41,6 +42,10 @@ export interface PackRenderFrameOptions {
   readonly snowRefElevationM?: number;
   readonly channelMask?: Uint8Array | null;
   readonly scenarioId?: string;
+  readonly overlayKind?: OverlayScalarKind;
+  readonly overlayBuffer?: Float32Array | null;
+  readonly fillOverlay?: (out: Float32Array) => void;
+  readonly bedrockDepthM?: Float32Array;
 }
 
 export interface FramePoolStats {
@@ -50,6 +55,8 @@ export interface FramePoolStats {
   readonly totalAcquired: number;
   readonly totalReleased: number;
   readonly droppedStaleCount: number;
+  readonly allocatedOverlayCount: number;
+  readonly availableOverlayCount: number;
 }
 
 export function createRenderFrameSlot(config: GridConfig): RenderFrameSlot {
@@ -97,6 +104,9 @@ export class FrameBufferPool {
   private readonly cellCount: number;
   private readonly curtainBytes: number;
   private readonly available: RenderFrameSlot[] = [];
+  private readonly availableOverlays: Float32Array[] = [];
+  private readonly maxOverlaySlots: number;
+  private allocatedOverlayCount = 0;
   private inFlightCount = 0;
   private totalAcquired = 0;
   private totalReleased = 0;
@@ -106,11 +116,25 @@ export class FrameBufferPool {
     this.config = config;
     this.loadEpoch = loadEpoch;
     this.cellCount = config.nx * config.ny;
+    this.maxOverlaySlots = slotCount;
     const { cols, rows } = getEdgeCurtainDimensions(config);
     this.curtainBytes = cols * rows * 4;
     for (let i = 0; i < slotCount; i++) {
       this.available.push(createRenderFrameSlot(config));
     }
+  }
+
+  /** Lazily acquires a pooled Float32Array[cellCount] for soilMoisture/subsurface overlayScalar ping-pong. */
+  acquireOverlay(): Float32Array {
+    const recycled = this.availableOverlays.pop();
+    if (recycled) {
+      if (recycled.buffer.byteLength === 0) {
+        throw new Error('FrameBufferPool encountered a detached overlayScalar buffer still marked available.');
+      }
+      return recycled;
+    }
+    this.allocatedOverlayCount = Math.min(this.maxOverlaySlots + 1, this.allocatedOverlayCount + 1);
+    return new Float32Array(this.cellCount);
   }
 
   acquire(): RenderFrameSlot | null {
@@ -150,6 +174,20 @@ export class FrameBufferPool {
       }
     }
 
+    if (buffers.overlayScalar !== undefined) {
+      if (buffers.overlayScalar.buffer.byteLength === 0) {
+        throw new RangeError('Cannot release detached overlayScalar buffer back into pool.');
+      }
+      if (buffers.overlayScalar.length === this.cellCount) {
+        if (this.availableOverlays.some((b) => b.buffer === buffers.overlayScalar!.buffer)) {
+          throw new RangeError('Duplicate overlayScalar ArrayBuffer returned to FrameBufferPool.');
+        }
+        if (this.availableOverlays.length < this.maxOverlaySlots) {
+          this.availableOverlays.push(buffers.overlayScalar);
+        }
+      }
+    }
+
     this.available.push({
       waterDepth: buffers.waterDepth,
       velX: buffers.velX,
@@ -172,6 +210,8 @@ export class FrameBufferPool {
       totalAcquired: this.totalAcquired,
       totalReleased: this.totalReleased,
       droppedStaleCount: this.droppedStaleCount,
+      allocatedOverlayCount: this.allocatedOverlayCount,
+      availableOverlayCount: this.availableOverlays.length,
     };
   }
 }
@@ -217,6 +257,11 @@ export function packRenderFrame(
   const oneShot = options.includeTerrain
     ? packTerrainOneShotBuffers(arena, cols, rows, options.channelMask, options.scenarioId)
     : undefined;
+  let overlayScalar: Float32Array | undefined;
+  if (options.overlayKind && options.overlayBuffer && options.fillOverlay) {
+    options.fillOverlay(options.overlayBuffer);
+    overlayScalar = options.overlayBuffer;
+  }
 
   return {
     loadEpoch: options.loadEpoch ?? 0, simTimeSec: options.simTimeSec, terrainRevision: options.terrainRevision,
@@ -226,19 +271,23 @@ export function packRenderFrame(
     ...(options.airTempC !== undefined ? { airTempC: options.airTempC } : {}),
     ...(options.snowRefElevationM !== undefined ? { snowRefElevationM: options.snowRefElevationM } : {}),
     ...(oneShot ?? {}),
+    ...(overlayScalar && options.overlayKind ? { overlayScalar, overlayKind: options.overlayKind } : {}),
+    ...(options.bedrockDepthM ? { bedrockDepthM: options.bedrockDepthM } : {}),
   };
 }
 
-/** Collects only the 6 reusable ping-pong ArrayBuffers for Main Thread -> Worker return. */
+/** Collects reusable ping-pong ArrayBuffers (6 core + optional pooled overlayScalar) for Main -> Worker return. */
 export function collectReusableTransferables(frame: RenderFrameTransfer): ArrayBuffer[] {
-  return Array.from(new Set<ArrayBuffer>([
+  const buffers: ArrayBuffer[] = [
     frame.waterDepth.buffer as ArrayBuffer,
     frame.velX.buffer as ArrayBuffer,
     frame.velY.buffer as ArrayBuffer,
     frame.surfaceMoisture.buffer as ArrayBuffer,
     frame.snowSwe.buffer as ArrayBuffer,
     frame.edgeCurtainRgba.buffer as ArrayBuffer,
-  ]));
+  ];
+  if (frame.overlayScalar) buffers.push(frame.overlayScalar.buffer as ArrayBuffer);
+  return Array.from(new Set<ArrayBuffer>(buffers));
 }
 
 /** Collects all unique ArrayBuffers to transfer from Worker -> Main Thread. */

@@ -1,4 +1,5 @@
 import { type TelemetrySnapshot } from '../core/engine/multiRateScheduler';
+import { type ColumnProfileSnapshot, type ColumnRect } from '../core/inspect/columnTypes';
 import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season } from '../core/state/vegetationSpecs';
@@ -9,7 +10,7 @@ import { type PresetId } from '../presets/presetRegistry';
 import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import { type MapLayerMode } from '../renderer/mapLayers';
-import { type QualityPresetId, type RendererBridge } from '../renderer/rendererContracts';
+import { type QualityPresetId, type RendererBridge, type SurfaceProbeSample } from '../renderer/rendererContracts';
 import { type DamageBaselineRecord, type V2TelemetrySnapshot } from '../worker/protocol';
 import {
   DEFAULT_HYDROGRAPH_MAX_SAMPLES,
@@ -122,6 +123,8 @@ export interface SimUiState {
   readonly terrainRevision: number;
   readonly frameCount: number;
   readonly hoveredCell: readonly [number, number] | null;
+  readonly inspectionRect: ColumnRect | null;
+  readonly inspection: ColumnProfileSnapshot | null;
   readonly editor: EditorBrushConfig;
   readonly hyetograph: StormHyetograph;
   readonly boundaryCount: number;
@@ -149,6 +152,8 @@ export interface SceneControllerTarget extends RendererBridge {
   setOnUserCameraMove?(cb: (() => void) | null): void;
   setSimulationRunning?(running: boolean): void;
   setMapLayerMode?(mode: MapLayerMode): void;
+  setSelectionRect?(rect: ColumnRect | null): void;
+  sampleSurface?(x: number, y: number): SurfaceProbeSample | null;
   getCurtainExaggeration?(): number;
   setCurtainExaggeration?(factor: number): void;
 }
@@ -163,6 +168,7 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     telemetry: null, v2: null, baselineDamageEur: null, baselineRecord: null,
     roiReturnPeriodMode: 100, budgetCapEur: null, snowInitMm: 0, gaugePeaks: {},
     hydrograph: createHydrographBuffer(), terrainRevision: 0, frameCount: 0, hoveredCell: null,
+    inspectionRect: null, inspection: null,
     editor: createDefaultEditorConfig(6), hyetograph: { segments: [] },
     boundaryCount: 0, barrierCount: 0, hasManualEdits: false, ramWarning: false,
     webglError: null, notice: null,

@@ -1,4 +1,5 @@
 import { type StormHyetograph } from '../core/hydro/hyetograph';
+import { type ColumnRect } from '../core/inspect/columnTypes';
 import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season } from '../core/state/vegetationSpecs';
 import { type RoiReturnPeriodMode } from '../core/v2/damage';
@@ -13,20 +14,19 @@ import { type PresetGridOverride } from '../presets/proceduralHelpers';
 import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
 import { type BarrierVisualKind } from '../renderer/instancedPlacement';
 import { type MapLayerMode } from '../renderer/mapLayers';
-import { type QualityPresetId } from '../renderer/rendererContracts';
+import { type QualityPresetId, type SurfaceProbeSample } from '../renderer/rendererContracts';
 import { type EditorBrushCommand, type V2TelemetrySnapshot, type WorkerEvent } from '../worker/protocol';
 import { type SimWorkerClient } from '../worker/workerClient';
 import { EditorSessionCoordinator } from './editor/editorController';
-import { getToolPreviewRadius, type EditorBrushConfig, type EditorToolId, type SoilPresetId } from './editor/editorTypes';
+import { type EditorBrushConfig, type EditorToolId, type SoilPresetId } from './editor/editorTypes';
 import { materializeScenarioFromBuffer } from './editor/scenarioExport';
-import {
-  buildInstancedOverlayFromBuffer, createEditableScenarioBuffer, type EditableScenarioBuffer,
-} from './editor/scenarioSync';
+import { buildInstancedOverlayFromBuffer, createEditableScenarioBuffer, type EditableScenarioBuffer } from './editor/scenarioSync';
 import { MAX_UI_SNOW_INIT_MM, clampUiSpeedMultiplier } from './formatters';
 import {
   buildLidarImportedNotice, buildScenarioLoadPatch, buildScenarioResetPatch,
   classifyJsonImportError, classifyLidarImportError, dispatchWorkerEvent, safeReturnFrame,
 } from './simControllerHelpers';
+import { SimInspectCoordinator } from './simControllerInspect';
 import {
   buildDamageBaselineRecord, computeBuildingCentroid, computeV2VisualSignature,
   createAchievedSpeedTracker, createInitialUiState, resetAchievedSpeedTracker,
@@ -47,12 +47,13 @@ export interface SimControllerOptions {
 /**
  * Headless UI controller coordinating SimWorkerClient <-> SceneManager:
  * - Zero-copy RendererBridge Transferable ping-pong frame recycling with loadEpoch fencing
- * - Preset, ScenarioFileV1 JSON, local offline LiDAR DEM, 3D Editor & v2 visual/budget sync
+ * - Preset, ScenarioFileV1 JSON, local offline LiDAR DEM, 3D Editor, v2 & Column Inspection sync
  */
 export class SimController {
   private readonly worker: SimWorkerClient;
   private readonly renderer: SceneControllerTarget;
   private readonly editorCoordinator: EditorSessionCoordinator;
+  private readonly inspectCoordinator: SimInspectCoordinator;
   private readonly listeners = new Set<SimUiStateListener>();
   private readonly tutorialEvents = new TutorialEventEmitter();
   private readonly unsubscribeWorker: () => void;
@@ -81,6 +82,11 @@ export class SimController {
       hoverAtNdc: (x, y) => this.handlePointerHover(x, y),
       onToolSelected: (tool) => this.tutorialEvents.emit({ type: 'tool_selected', tool }),
       onBrushDispatched: (brush) => this.tutorialEvents.emitFromBrush(brush),
+    });
+    this.inspectCoordinator = new SimInspectCoordinator({
+      worker: this.worker, renderer: this.renderer,
+      getState: () => this.state, updateState: (patch) => this.updateState(patch),
+      endEditorStroke: () => this.editorCoordinator.endStroke(),
     });
     this.unsubscribeWorker = this.worker.onEvent((event) => this.handleWorkerEvent(event));
   }
@@ -138,9 +144,7 @@ export class SimController {
     }
   }
 
-  reportLidarImportError(err: unknown): void {
-    if (!this.disposed) this.updateState({ notice: classifyLidarImportError(err) });
-  }
+  reportLidarImportError(err: unknown): void { if (!this.disposed) this.updateState({ notice: classifyLidarImportError(err) }); }
 
   exportScenarioJson(pretty = true): { readonly json: string; readonly scenario: ScenarioFileV1 } | null {
     if (this.disposed || !this.state.activeScenario || !this.scenarioBuf) return null;
@@ -201,11 +205,15 @@ export class SimController {
     if (this.state.activeScenario) this.worker.setSeason(season);
   }
   setQuality(quality: QualityPresetId): void { if (!this.disposed) { this.renderer.setQualityPreset(quality); this.updateState({ quality }); } }
-  setMapLayer(mode: MapLayerMode): void {
-    if (this.disposed || mode === this.state.mapLayer) return;
-    this.renderer.setMapLayerMode?.(mode);
-    this.updateState({ mapLayer: mode });
-  }
+  setMapLayer(mode: MapLayerMode): void { if (!this.disposed) this.inspectCoordinator.setMapLayer(mode); }
+  setInspectionRect(rect: ColumnRect | null): void { if (!this.disposed) this.inspectCoordinator.setInspectionRect(rect); }
+  previewSelectionRect(rect: ColumnRect | null): void { if (!this.disposed) this.inspectCoordinator.previewSelectionRect(rect); }
+  setPrimaryOrbitEnabled(enabled: boolean): void { if (!this.disposed) this.inspectCoordinator.setPrimaryOrbitEnabled(enabled); }
+  raycastCellAtNdc(ndcX: number, ndcY: number): readonly [number, number] | null { return this.disposed ? null : this.inspectCoordinator.raycastCell(ndcX, ndcY); }
+  sampleSurfaceAtCell(x: number, y: number): SurfaceProbeSample | null { return this.disposed ? null : this.inspectCoordinator.sampleSurface(x, y); }
+  handlePointerHover(ndcX: number, ndcY: number): readonly [number, number] | null { return this.disposed ? null : this.inspectCoordinator.handlePointerHover(ndcX, ndcY); }
+  clearPointerHover(): void { if (!this.disposed) this.inspectCoordinator.clearPointerHover(); }
+
   setEditorTool(tool: EditorToolId): void { if (!this.disposed) this.editorCoordinator.setTool(tool); }
   updateEditorConfig(patch: Partial<EditorBrushConfig>): void { if (!this.disposed) this.editorCoordinator.updateConfig(patch); }
   setEditorSoilLayer(idx: number, patch: Partial<SoilLayerTemplate>): void { if (!this.disposed) this.editorCoordinator.setSoilLayer(idx, patch); }
@@ -258,18 +266,6 @@ export class SimController {
     this.updateState({ roiReturnPeriodMode: mode });
     if (this.state.activeScenario) this.worker.setRoiConfig(this.state.baselineRecord, mode);
   }
-  handlePointerHover(ndcX: number, ndcY: number): readonly [number, number] | null {
-    if (this.disposed) return null;
-    const cell = this.renderer.raycastCell(ndcX, ndcY);
-    this.renderer.setHoveredCell?.(cell, getToolPreviewRadius(this.state.editor));
-    if (this.state.hoveredCell?.[0] !== cell?.[0] || this.state.hoveredCell?.[1] !== cell?.[1]) this.updateState({ hoveredCell: cell });
-    return cell;
-  }
-  clearPointerHover(): void {
-    if (this.disposed) return;
-    this.editorCoordinator.endStroke(); this.renderer.setHoveredCell?.(null);
-    if (this.state.hoveredCell !== null) this.updateState({ hoveredCell: null });
-  }
 
   private syncV2Overlay(v2: V2TelemetrySnapshot | undefined): void {
     if (!v2 || !this.scenarioBuf) return;
@@ -300,7 +296,9 @@ export class SimController {
       getActiveLoadEpoch: () => this.activeLoadEpoch, setActiveLoadEpoch: (e) => { this.activeLoadEpoch = e; },
       getPendingLoadCount: () => this.pendingLoadCount, decPendingLoadCount: () => { this.pendingLoadCount = Math.max(0, this.pendingLoadCount - 1); },
       consumePendingCameraFocus: () => { const f = this.pendingCameraFocus; this.pendingCameraFocus = false; return f; },
-      syncV2Overlay: (v2) => this.syncV2Overlay(v2), updateState: (patch) => this.updateState(patch),
+      syncV2Overlay: (v2) => this.syncV2Overlay(v2),
+      onScenarioLoadedSync: (same) => this.inspectCoordinator.syncAfterScenarioLoaded(same),
+      updateState: (patch) => this.updateState(patch),
     }, event);
   }
   dispose(): void {

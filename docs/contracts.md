@@ -132,6 +132,8 @@ export type WorkerCommand =
   | { type: 'SET_BUDGET_CAP'; budgetCapEur: number | null }
   | { type: 'SET_SNOW_INIT'; snowInitMm: number }
   | { type: 'SET_ROI_CONFIG'; baseline: DamageBaselineRecord | null; returnPeriodMode: RoiReturnPeriodMode }
+  | { type: 'SET_MAP_LAYER'; mode: MapLayerMode }
+  | { type: 'SET_INSPECTION'; rect: ColumnRect | null }
   | { type: 'RETURN_FRAME_BUFFER'; buffers: RenderFrameTransfer }; // Ping-pong return!
 
 export interface RenderFrameTransfer {
@@ -158,6 +160,28 @@ export interface RenderFrameTransfer {
   readonly topSoilMaterial?: Uint8Array;     // One-shot: layer-0 SoilMaterialId per cell (64 KB at 256²)
   readonly channelMask?: Uint8Array;         // One-shot: R8 river/thalweg mask (0 or 255, 64 KB at 256²)
   readonly edgeLayerDepthM?: Float32Array;   // One-shot: cumulative layer bottom depths [m] [cols * rows]
+  readonly overlayScalar?: Float32Array;     // Pooled ping-pong: transferred ONLY in soilMoisture / subsurface
+  readonly overlayKind?: 'rootZoneSaturation' | 'groundwaterDepthM';
+  readonly bedrockDepthM?: Float32Array;     // One-shot: depth to BEDROCK [m] (-1 if absent), ONLY in subsurface
+}
+
+export type MapLayerMode = 'realistic' | 'waterways' | 'soilMoisture' | 'subsurface';
+export interface ColumnRect { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number; }
+export interface StatBand { readonly mean: number; readonly min: number; readonly max: number; }
+export interface ColumnProfileSnapshot {
+  readonly rect: ColumnRect; readonly cellCount: number; readonly areaM2: number;
+  readonly surface: {
+    elevationM: StatBand; waterDepthM: StatBand; speedMs: StatBand;
+    velocityXMs: number; velocityYMs: number; snowSweM: StatBand; dominantLanduse: number;
+  };
+  readonly layers: ReadonlyArray<{
+    index: number; dominantMaterialId: number; dominantFraction: number;
+    topDepthM: StatBand; thicknessM: StatBand; saturation: StatBand; ksGeoMeanMs: number;
+  }>;
+  readonly rootZoneSaturation: StatBand;
+  readonly groundwaterDepthM: StatBand | null; readonly perchedFraction: number;
+  readonly bedrockDepthM: StatBand | null;
+  readonly cumInfiltrationM: StatBand; readonly infiltrationRateMmPerHr: StatBand;
 }
 
 export interface TelemetrySnapshot {
@@ -171,7 +195,7 @@ export interface TelemetrySnapshot {
 }
 ```
 
-Every `WorkerEvent` (`SCENARIO_LOADED`, `FRAME`, `TELEMETRY`, `RUN_STATE`, `ERROR`) carries `loadEpoch: number`. Both `FrameBufferPool.release()` and `SimController` reject foreign epochs so in-flight frames across asynchronous loads/resets cannot pollute the new double-buffer pool or overwrite editor state.
+Every `WorkerEvent` (`SCENARIO_LOADED`, `FRAME`, `TELEMETRY`, `RUN_STATE`, `ERROR`) carries `loadEpoch: number`. `FRAME` and `TELEMETRY` also carry optional `inspection?: ColumnProfileSnapshot | null` (throttled to `<= 4 Hz` during playback, immediate after `SET_INSPECTION`, edits, or `STEP_ONCE`). Both `FrameBufferPool.release()` and `SimController` reject foreign epochs so in-flight frames across asynchronous loads/resets cannot pollute the new double-buffer pool or overwrite editor state.
 
 ---
 
@@ -190,5 +214,5 @@ Used uniformly for **1-click Presets**, **Teacher Save/Load JSON**, and **v3 Ope
 ---
 
 ## 5. Renderer & Editor Contracts (`src/renderer/` & `src/ui/`)
-- **`RendererBridge`:** `mount(canvas)`, `resize(w, h)`, `applyFrame(frame: RenderFrameTransfer): RenderFrameTransfer | null` (returns previous buffer for ping-pong), `setQualityPreset('pi5' | 'balanced' | 'high')`, `raycastCell(ndcX, ndcY): [number, number] | null`, `dispose()`. The geological cross-section curtain maps `(topY - worldY) / curtainExaggeration` (explicit default `3×`, labeled in EN/DE) through the one-shot R32F `edgeLayerDepthM` texture with exact CPU mirror `resolveCurtainLayerAtDepth()`.
+- **`RendererBridge`:** `mount(canvas)`, `resize(w, h)`, `applyFrame(frame: RenderFrameTransfer): RenderFrameTransfer | null` (returns previous buffer for ping-pong), `setQualityPreset('pi5' | 'balanced' | 'high')`, `raycastCell(ndcX, ndcY): [number, number] | null`, `setSelectionRect?(rect: ColumnRect | null)`, `sampleSurface?(x, y): SurfaceProbeSample | null` (reads main-thread `FlowFieldTextures` & `TerrainMesh` with zero Worker messages), `dispose()`. The geological cross-section curtain maps `(topY - worldY) / curtainExaggeration` (explicit default `3×`, labeled in EN/DE) through the one-shot R32F `edgeLayerDepthM` texture with exact CPU mirror `resolveCurtainLayerAtDepth()`.
 - **`EditorBrushCommand`:** Discriminated union for `raise_lower`, `smooth`, `carve_river`, `paint_soil`, `paint_landuse`, `place_source`, `place_gauge`, and `draw_barrier`, `place_building`. Edits apply inside the Worker (`src/worker/brushApplier.ts` & `workerRuntime.ts`), increment `terrainRevision` on terrain/landuse/soil/barrier edits, and roll back optimistically in the UI if the Worker emits `ERROR`.

@@ -4,13 +4,14 @@ import { type GaugeStationSpec } from '../core/hydro/gauges';
 import { CpuTsBackend } from '../core/swe/stepSwe';
 import { type DefenceSystem } from '../core/v2/defences';
 import { hydrateScenarioToArena, validateScenarioFileV1, type ScenarioFileV1 } from '../io/scenarioCodec';
-import { applyEditorBrush } from './brushApplier';
-import { buildInitialChannelMask, markCarvedChannelCells } from './channelMaskPacker';
+import { buildInitialChannelMask } from './channelMaskPacker';
 import {
   DOUBLE_BUFFER_SLOTS, FrameBufferPool, collectFrameTransferables, packRenderFrame, type FramePoolStats,
 } from './framePacker';
+import { InspectionWorkerState } from './inspectionState';
 import { type WorkerCommand, type WorkerEvent } from './protocol';
 import { V2WorkerState } from './v2WorkerState';
+import { routeWorkerCommand, type WorkerCommandRouterHost } from './workerCommandRouter';
 
 export type TimerHandle = ReturnType<typeof setTimeout>;
 
@@ -32,7 +33,7 @@ const FRAME_EMIT_MIN_INTERVAL_MS = 32;
 const HIGH_DUTY_SLICE_MS = 16;
 
 /**
- * Headless Worker controller owning SimEngine, V2WorkerState & Double-Buffered FrameBufferPool.
+ * Headless Worker controller owning SimEngine, V2WorkerState, InspectionWorkerState & FrameBufferPool.
  * Decoupled from browser globals via WorkerRuntimeHost for 100% Node unit-testability.
  */
 export class SimWorkerRuntime {
@@ -42,6 +43,8 @@ export class SimWorkerRuntime {
   private readonly clearIntervalFn: ((handle: TimerHandle) => void) | null;
   private readonly tickIntervalMs: number;
   private readonly maxWallMsPerTick: number;
+  private readonly inspection = new InspectionWorkerState();
+  private readonly routerHost: WorkerCommandRouterHost;
 
   private activeScenario: ScenarioFileV1 | null = null;
   private engine: SimEngine | null = null;
@@ -70,6 +73,25 @@ export class SimWorkerRuntime {
     this.clearIntervalFn = host.clearIntervalFn ?? null;
     this.tickIntervalMs = host.tickIntervalMs ?? DEFAULT_TICK_INTERVAL_MS;
     this.maxWallMsPerTick = host.maxWallMsPerTick ?? DEFAULT_MAX_WALL_MS;
+    this.routerHost = {
+      inspection: this.inspection,
+      getActiveScenario: () => this.activeScenario,
+      getEngine: () => this.engine,
+      requireEngine: () => this.requireEngine(),
+      requireV2: () => this.requireV2(),
+      getPool: () => this.pool,
+      getBoundaries: () => this.boundaries,
+      setBoundaries: (next) => { this.boundaries = next; },
+      getGauges: () => this.gauges,
+      setGauges: (next) => { this.gauges = next; },
+      getChannelMask: () => this.channelMaskState,
+      incrementTerrainRevision: () => { this.terrainRevision++; },
+      loadScenario: (raw, isReset) => this.loadScenario(raw, isReset),
+      setRunState: (running, speed) => this.setRunState(running, speed),
+      stepOnce: (dtMaxSec) => this.stepOnce(dtMaxSec),
+      emitFrameOrTelemetry: (stepMs, force) => this.emitFrameOrTelemetry(stepMs, force),
+      emitInspectionImmediate: () => this.emitInspectionImmediate(),
+    };
   }
 
   getLoadEpoch(): number { return this.loadEpoch; }
@@ -80,21 +102,7 @@ export class SimWorkerRuntime {
 
   handleCommand(cmd: WorkerCommand): void {
     try {
-      switch (cmd.type) {
-        case 'LOAD_SCENARIO': this.loadScenario(cmd.scenario); break;
-        case 'RESET_SCENARIO':
-          if (!this.activeScenario) throw new Error('No active scenario loaded to reset.');
-          this.loadScenario(this.activeScenario); break;
-        case 'SET_RUN_STATE': this.setRunState(cmd.running, cmd.speedMultiplier); break;
-        case 'STEP_ONCE': this.stepOnce(cmd.dtMaxSec); break;
-        case 'SET_SEASON': this.requireEngine().setSeason(cmd.season, true); this.emitFrameOrTelemetry(0, true); break;
-        case 'SET_HYETOGRAPH': this.requireEngine().setHyetograph(cmd.hyetograph); this.emitFrameOrTelemetry(0, true); break;
-        case 'SET_BUDGET_CAP': this.requireV2().setBudgetCap(cmd.budgetCapEur); this.emitFrameOrTelemetry(0, true); break;
-        case 'SET_SNOW_INIT': this.requireV2().setSnowInit(this.requireEngine(), cmd.snowInitMm); this.emitFrameOrTelemetry(0, true); break;
-        case 'SET_ROI_CONFIG': this.requireV2().setRoiConfig(cmd.baseline, cmd.returnPeriodMode); this.emitFrameOrTelemetry(0, true); break;
-        case 'APPLY_BRUSH': this.handleBrush(cmd.brush); break;
-        case 'RETURN_FRAME_BUFFER': this.pool?.release(cmd.buffers); break;
-      }
+      routeWorkerCommand(this.routerHost, cmd);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.postEvent({ type: 'ERROR', loadEpoch: this.loadEpoch, message, commandType: cmd.type }, []);
@@ -111,10 +119,11 @@ export class SimWorkerRuntime {
     return this.v2State;
   }
 
-  private loadScenario(raw: ScenarioFileV1): void {
+  private loadScenario(raw: ScenarioFileV1, isReset: boolean): void {
     this.stopTimer();
     this.running = false;
     const scenario = validateScenarioFileV1(raw);
+    const sameId = this.activeScenario?.id === scenario.id;
     this.engine?.dispose();
 
     const { arena } = hydrateScenarioToArena(scenario);
@@ -124,19 +133,16 @@ export class SimWorkerRuntime {
     const v2 = new V2WorkerState(arena, scenario);
     const snowRefElev = scenario.v2Data?.snowRefElevationM;
     this.engine = new SimEngine({
-      arena,
-      boundaries: this.boundaries,
-      gauges: this.gauges,
-      hyetograph: scenario.hyetograph,
-      season: scenario.season,
+      arena, boundaries: this.boundaries, gauges: this.gauges,
+      hyetograph: scenario.hyetograph, season: scenario.season,
       buildings: v2.getBuildingSpecs(),
       ...(snowRefElev !== undefined ? { snowParams: { refElevationM: snowRefElev } } : {}),
-      backend: new CpuTsBackend(),
-      syncVegetationOnInit: false,
+      backend: new CpuTsBackend(), syncVegetationOnInit: false,
     });
     this.activeScenario = scenario;
     this.v2State = v2;
     this.channelMaskState = buildInitialChannelMask(arena, scenario.id);
+    this.inspection.resetForScenario(!isReset && !sameId);
     this.loadEpoch++;
     this.pool = new FrameBufferPool(arena.config, DOUBLE_BUFFER_SLOTS, this.loadEpoch);
     this.terrainRevision++;
@@ -153,8 +159,7 @@ export class SimWorkerRuntime {
 
   private setRunState(running: boolean, speedMultiplier: number): void {
     const clampedSpeed = Number.isFinite(speedMultiplier)
-      ? Math.max(MIN_SPEED_MULTIPLIER, Math.min(MAX_SPEED_MULTIPLIER, speedMultiplier))
-      : 1;
+      ? Math.max(MIN_SPEED_MULTIPLIER, Math.min(MAX_SPEED_MULTIPLIER, speedMultiplier)) : 1;
     this.speedMultiplier = clampedSpeed;
     this.running = running && this.engine !== null;
     if (this.running) this.startTimer();
@@ -169,43 +174,6 @@ export class SimWorkerRuntime {
     if (res.terrainChanged) this.terrainRevision++;
     this.v2State?.recordStep(engine.arena, engine, res.dtUsedSec);
     this.emitFrameOrTelemetry(Math.max(0, this.nowMs() - t0), true);
-  }
-
-  private handleBrush(brush: Extract<WorkerCommand, { type: 'APPLY_BRUSH' }>['brush']): void {
-    const engine = this.requireEngine();
-    if (brush.kind === 'place_source') {
-      const next = [...this.boundaries, brush.boundary];
-      engine.setBoundaries(next);
-      this.boundaries = next;
-      this.emitFrameOrTelemetry(0);
-      return;
-    }
-    if (brush.kind === 'place_gauge') {
-      const next = [...this.gauges, brush.gauge];
-      engine.setGauges(next);
-      this.gauges = next;
-      this.emitFrameOrTelemetry(0);
-      return;
-    }
-    if (brush.kind === 'place_building') {
-      this.requireV2().placeBuilding(engine, brush);
-      this.terrainRevision++;
-      this.emitFrameOrTelemetry(0, true);
-      return;
-    }
-    if (brush.kind === 'remove_building') {
-      if (this.requireV2().removeBuilding(engine, brush.buildingId)) this.terrainRevision++;
-      this.emitFrameOrTelemetry(0, true);
-      return;
-    }
-    const res = applyEditorBrush(engine, brush, this.v2State?.defenceSystem);
-    if (brush.kind === 'carve_river' && this.channelMaskState) {
-      markCarvedChannelCells(this.channelMaskState, engine.arena.config.nx, engine.arena.config.ny, brush.centerX, brush.centerY, brush.radiusCells);
-    }
-    this.v2State?.invalidateDamageCache();
-    if (res.massResetNeeded) engine.resetMassLedger();
-    if (res.terrainChanged) this.terrainRevision++;
-    this.emitFrameOrTelemetry(0, true);
   }
 
   /** Executes one scheduled simulation tick (public so deterministic tests can drive ticks directly). */
@@ -248,11 +216,10 @@ export class SimWorkerRuntime {
     }
 
     const sliceEnd = this.nowMs();
-    const sliceWallMs = Math.max(0, sliceEnd - sliceStart);
     if (sliceEnd - this.lastFrameEmitWallMs >= FRAME_EMIT_MIN_INTERVAL_MS) {
       this.lastFrameEmitWallMs = sliceEnd;
-      const meanStepMs = stepsRun > 0 ? sliceWallMs / stepsRun : sliceWallMs;
-      this.emitFrameOrTelemetry(meanStepMs, false);
+      const sliceWallMs = Math.max(0, sliceEnd - sliceStart);
+      this.emitFrameOrTelemetry(stepsRun > 0 ? sliceWallMs / stepsRun : sliceWallMs, false);
     }
 
     if (!this.running) return;
@@ -260,40 +227,59 @@ export class SimWorkerRuntime {
     if (hitBudget && typeof MessageChannel !== 'undefined') {
       if (!this.yieldChannel) {
         this.yieldChannel = new MessageChannel();
-        this.yieldChannel.port1.onmessage = () => {
-          this.yieldPending = false;
-          this.runLoopSlice();
-        };
+        this.yieldChannel.port1.onmessage = () => { this.yieldPending = false; this.runLoopSlice(); };
       }
-      if (!this.yieldPending) {
-        this.yieldPending = true;
-        this.yieldChannel.port2.postMessage(null);
-      }
+      if (!this.yieldPending) { this.yieldPending = true; this.yieldChannel.port2.postMessage(null); }
       return;
     }
     const nextDelayMs = hitBudget ? 0 : Math.min(16, Math.max(2, Math.floor(1000 / Math.max(30, this.speedMultiplier * 4))));
     this.loopTimeoutHandle = setTimeout(() => this.runLoopSlice(), nextDelayMs);
   }
 
-  private emitFrameOrTelemetry(stepMs: number, forceDamage = false): void {
+  private emitInspectionImmediate(): void {
+    if (!this.engine) return;
+    const now = this.nowMs();
+    const telemetry = this.engine.getTelemetry(0);
+    const v2 = this.v2State?.buildSnapshot(this.engine.arena, this.engine, { forceDamage: false, nowMs: now });
+    const inspection = this.inspection.getInspectRect()
+      ? (this.inspection.maybeComputeInspection(this.engine.arena, now, true) ?? null)
+      : null;
+    this.postEvent({ type: 'TELEMETRY', loadEpoch: this.loadEpoch, telemetry, v2, inspection }, []);
+  }
+
+  private emitFrameOrTelemetry(stepMs: number, forceUpdates = false): void {
     if (!this.engine || !this.pool) return;
+    const now = this.nowMs();
     const telemetry = this.engine.getTelemetry(stepMs);
-    const v2 = this.v2State?.buildSnapshot(this.engine.arena, this.engine, { forceDamage, nowMs: this.nowMs() });
+    const v2 = this.v2State?.buildSnapshot(this.engine.arena, this.engine, { forceDamage: forceUpdates, nowMs: now });
+    const inspection = this.inspection.maybeComputeInspection(this.engine.arena, now, forceUpdates);
     const slot = this.pool.acquire();
     if (!slot) {
-      this.postEvent({ type: 'TELEMETRY', loadEpoch: this.loadEpoch, telemetry, v2 }, []);
+      this.postEvent(
+        { type: 'TELEMETRY', loadEpoch: this.loadEpoch, telemetry, v2, ...(inspection ? { inspection } : {}) },
+        [],
+      );
       return;
     }
     const includeTerrain = this.terrainRevision !== this.lastSentTerrainRevision;
+    const overlayKind = this.inspection.getActiveOverlayKind();
+    const overlayBuffer = overlayKind ? this.pool.acquireOverlay() : null;
+    const bedrockDepthM = this.inspection.takeOneShotBedrockDepth(this.engine.arena, this.terrainRevision);
     const frame = packRenderFrame(this.engine.arena, slot, {
       loadEpoch: this.loadEpoch, simTimeSec: this.engine.getSimTimeSec(),
       terrainRevision: this.terrainRevision, includeTerrain,
       channelMask: this.channelMaskState, scenarioId: this.activeScenario?.id,
+      overlayKind, overlayBuffer,
+      fillOverlay: overlayKind ? (out) => this.inspection.fillOverlayScalar(this.engine!.arena, overlayKind, out) : undefined,
+      bedrockDepthM,
       ...this.engine.getWeatherState(),
     });
     if (includeTerrain) this.lastSentTerrainRevision = this.terrainRevision;
     const transfer = collectFrameTransferables(frame);
-    this.postEvent({ type: 'FRAME', loadEpoch: this.loadEpoch, frame, telemetry, v2 }, transfer);
+    this.postEvent(
+      { type: 'FRAME', loadEpoch: this.loadEpoch, frame, telemetry, v2, ...(inspection ? { inspection } : {}) },
+      transfer,
+    );
   }
 
   private startTimer(): void {
@@ -316,23 +302,17 @@ export class SimWorkerRuntime {
       else clearInterval(this.timerHandle);
       this.timerHandle = null;
     }
-    if (this.loopTimeoutHandle !== null) {
-      clearTimeout(this.loopTimeoutHandle);
-      this.loopTimeoutHandle = null;
-    }
+    if (this.loopTimeoutHandle !== null) { clearTimeout(this.loopTimeoutHandle); this.loopTimeoutHandle = null; }
     if (this.yieldChannel) {
       this.yieldChannel.port1.onmessage = null;
-      this.yieldChannel.port1.close();
-      this.yieldChannel.port2.close();
+      this.yieldChannel.port1.close(); this.yieldChannel.port2.close();
       this.yieldChannel = null;
     }
-    this.yieldPending = false;
-    this.pendingSimDebtSec = 0;
+    this.yieldPending = false; this.pendingSimDebtSec = 0;
   }
 
   dispose(): void {
-    this.stopTimer();
-    this.running = false;
+    this.stopTimer(); this.running = false;
     this.engine?.dispose();
     this.engine = null; this.v2State = null; this.pool = null; this.activeScenario = null; this.channelMaskState = null;
   }

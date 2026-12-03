@@ -23,6 +23,8 @@ export interface DischargeSeriesGeom {
   readonly color: string;
   readonly isFocused: boolean;
   readonly points: string;
+  readonly clippedAbove: boolean;
+  readonly maxDischargeM3s: number;
   readonly peakMarker: { readonly x: number; readonly y: number; readonly dischargeM3s: number } | null;
 }
 
@@ -146,15 +148,21 @@ export function buildHydrographGeometry(
   const series: DischargeSeriesGeom[] = gaugeSpecs.map((spec, idx) => {
     const color = GAUGE_SERIES_COLORS[idx % GAUGE_SERIES_COLORS.length]!;
     const isFocused = spec.id === focusedGaugeId;
+    let seriesMaxQ = buffer.trackers[spec.id]?.peakDischargeM3s ?? 0;
     const points = samples
-      .map((s) => `${simTimeToPlotX(s.simTimeSec, timeMinSec, timeMaxSec).toFixed(1)},${dischargeToPlotY(s.gauges[spec.id]?.dischargeM3s ?? 0, qAxisMax, isFocused).toFixed(1)}`)
+      .map((s) => {
+        const q = s.gauges[spec.id]?.dischargeM3s ?? 0;
+        if (q > seriesMaxQ) seriesMaxQ = q;
+        return `${simTimeToPlotX(s.simTimeSec, timeMinSec, timeMaxSec).toFixed(1)},${dischargeToPlotY(q, qAxisMax, isFocused).toFixed(1)}`;
+      })
       .join(' ');
+    const clippedAbove = !isFocused && seriesMaxQ > qAxisMax * 1.005;
     const tr = buffer.trackers[spec.id];
     const peakVisible = tr !== undefined && tr.peakDischargeM3s > 1e-4 && (isFocused || tr.peakDischargeM3s <= qAxisMax);
     const peakMarker = peakVisible
       ? { x: simTimeToPlotX(tr.timeToPeakSec, timeMinSec, timeMaxSec), y: dischargeToPlotY(tr.peakDischargeM3s, qAxisMax, true), dischargeM3s: tr.peakDischargeM3s }
       : null;
-    return { id: spec.id, color, isFocused, points, peakMarker };
+    return { id: spec.id, color, isFocused, points, clippedAbove, maxDischargeM3s: seriesMaxQ, peakMarker };
   });
 
   const risingAreaPath =

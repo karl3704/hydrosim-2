@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { type ColumnRect } from '../core/inspect/columnTypes';
 import { FlowFieldTextures } from './flowFieldTextures';
 import { type MapLayerMode } from './mapLayers';
 import { type QualityPresetConfig, type RenderFrameTransfer } from './rendererContracts';
@@ -9,7 +10,8 @@ import {
 } from './terrainChunks';
 import {
   applyTerrainAnimTimeUniform, applyTerrainHoverUniforms, applyTerrainLightingUniforms,
-  applyTerrainMapLayerUniform, applyTerrainQualityUniforms, makeTerrainDataTex, type TerrainLightingConfig,
+  applyTerrainMapLayerUniform, applyTerrainOverlayFlagsUniforms, applyTerrainQualityUniforms,
+  applyTerrainSelectionRectUniform, makeTerrainDataTex, type TerrainLightingConfig,
 } from './terrainMaterialBindings';
 import {
   bakeTerrainBaseColorRgba, clamp01, createTerrainGridMetrics, type TerrainGridMetrics,
@@ -61,6 +63,7 @@ export class TerrainMesh {
   private chunks: TerrainChunkNode[] = [];
   private detailNoiseStrength = 0.8;
   private mapLayerMode: MapLayerMode = 'realistic';
+  private selectionRect: ColumnRect | null = null;
   private lastLighting: TerrainLightingConfig | null = null;
 
   constructor(sharedFlowField?: FlowFieldTextures) {
@@ -72,6 +75,7 @@ export class TerrainMesh {
   getMetrics(): TerrainGridMetrics | null { return this.metrics; }
   getChunkCount(): number { return this.chunks.length; }
   getElevationData(): Float32Array { return this.flowField.getElevationData(); }
+  getMoistureBytes(): Uint8Array { return this.moistureBytes; }
   getSnowTextureData(): Uint8Array { return this.snowBytes; }
   getElevationBounds(): { readonly minZ: number; readonly maxZ: number } { return { minZ: this.minZ, maxZ: this.maxZ }; }
 
@@ -114,6 +118,7 @@ export class TerrainMesh {
       this.snowBytes.fill(0);
     }
     this.snowTex!.needsUpdate = true;
+    applyTerrainOverlayFlagsUniforms(this.material, this.flowField.hasOverlayData(), this.flowField.hasBedrockData());
     return terrainUpdated;
   }
 
@@ -157,6 +162,11 @@ export class TerrainMesh {
     applyTerrainHoverUniforms(this.material, cell, brushRadiusCells);
   }
 
+  setSelectionRect(rect: ColumnRect | null): void {
+    this.selectionRect = rect;
+    applyTerrainSelectionRectUniform(this.material, rect);
+  }
+
   raycastWorldRay(origin: THREE.Vector3, direction: THREE.Vector3): [number, number] | null {
     if (!this.metrics || this.chunks.length === 0) return null;
     const hit = raycastHeightfieldCell(
@@ -187,11 +197,14 @@ export class TerrainMesh {
       moistureTex: this.moistureTex,
       snowTex: this.snowTex,
       flowTex: this.flowField.getFlowTex()!,
+      overlayTex: this.flowField.getOverlayTex()!,
+      bedrockTex: this.flowField.getBedrockTex()!,
       nx, ny, dx, verticalExaggeration: this.metrics.verticalExaggeration,
       detailNoiseStrength: this.detailNoiseStrength,
       mapLayerMode: this.mapLayerMode,
     });
     if (this.lastLighting) applyTerrainLightingUniforms(this.material, this.lastLighting);
+    applyTerrainSelectionRectUniform(this.material, this.selectionRect);
 
     const partitions = computeChunkPartitions(this.metrics, DEFAULT_CHUNK_CELLS);
     this.chunks = partitions.map((bounds) => {

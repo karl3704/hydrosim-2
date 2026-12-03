@@ -1,3 +1,4 @@
+import { type ColumnRect, type MapLayerMode } from '../core/inspect/columnTypes';
 import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type Season } from '../core/state/vegetationSpecs';
 import { type RoiReturnPeriodMode } from '../core/v2/damage';
@@ -98,6 +99,14 @@ export class SimWorkerClient {
 
   applyBrush(brush: EditorBrushCommand): void {
     this.send({ type: 'APPLY_BRUSH', brush });
+  }
+
+  setMapLayer(mode: MapLayerMode): void {
+    this.send({ type: 'SET_MAP_LAYER', mode });
+  }
+
+  setInspection(rect: ColumnRect | null): void {
+    this.send({ type: 'SET_INSPECTION', rect });
   }
 
   /**

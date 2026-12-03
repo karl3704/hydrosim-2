@@ -1,6 +1,12 @@
 import { type Translator } from '../../i18n/i18n';
 import { type BarrierVisualKind } from '../../renderer/barrierPlacement';
-import { WATERWAYS_STAGES, type MapLayerMode, type WaterwayStageId } from '../../renderer/mapLayers';
+import {
+  SOIL_MOISTURE_STAGES,
+  SUBSURFACE_GW_STAGES,
+  WATERWAYS_STAGES,
+  type MapLayerMode,
+  type WaterwayStageId,
+} from '../../renderer/mapLayers';
 
 export type LegendDefenceKind = 'levee' | 'floodwall' | 'mobile_barrier' | 'spillway_sill';
 
@@ -26,6 +32,21 @@ const STAGE_LABEL_KEY: Readonly<
   riverChannel: 'map.legend.riverChannel',
 };
 
+const SOIL_LABEL_KEYS = [
+  'map.legend.soilS0',
+  'map.legend.soilS1',
+  'map.legend.soilS2',
+  'map.legend.soilS3',
+  'map.legend.soilS4',
+] as const;
+
+const GW_LABEL_KEYS = [
+  'map.legend.gw0',
+  'map.legend.gw1',
+  'map.legend.gw2',
+  'map.legend.gw3',
+] as const;
+
 const DEFENCE_SWATCH_META: Readonly<
   Record<LegendDefenceKind, { readonly swatchClass: string; readonly labelKey: 'legend.levee' | 'legend.floodwall' | 'legend.mobile' | 'legend.spillwaySill' }>
 > = {
@@ -38,9 +59,7 @@ const DEFENCE_SWATCH_META: Readonly<
 const DEFENCE_ORDER: readonly LegendDefenceKind[] = ['levee', 'floodwall', 'mobile_barrier', 'spillway_sill'];
 
 /** Normalizes barrier visual kinds present in a scenario/v2 state into an ordered unique legend list. */
-export function normalizeLegendDefenceKinds(
-  kinds: Iterable<BarrierVisualKind | string>,
-): LegendDefenceKind[] {
+export function normalizeLegendDefenceKinds(kinds: Iterable<BarrierVisualKind | string>): LegendDefenceKind[] {
   const seen = new Set<LegendDefenceKind>();
   for (const k of kinds) {
     if (k === 'levee' || k === 'floodwall' || k === 'spillway_sill') seen.add(k);
@@ -51,7 +70,7 @@ export function normalizeLegendDefenceKinds(
 
 /**
  * Single context-sensitive bottom-right map legend (Review #7 §4.1 & §5, Review #8 P2-7.1).
- * Always shows at most one legend (<= 5 entries) listing only defence kinds actually present on the map.
+ * Always shows exactly one legend (<= 5 entries) matching the active MapLayerMode.
  */
 export function MapLegend(props: MapLegendProps) {
   const { t, activeLayer, presentDefenceKinds } = props;
@@ -71,6 +90,42 @@ export function MapLegend(props: MapLegendProps) {
               {t(STAGE_LABEL_KEY[stage.id])}
             </span>
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (activeLayer === 'soilMoisture') {
+    return (
+      <div className="hs-float-card hs-map-legend" aria-label={t('map.legend.soilMoistureTitle')}>
+        <span className="hs-legend-title">{t('map.legend.soilMoistureTitle')}</span>
+        <div className="hs-legend-items">
+          {SOIL_MOISTURE_STAGES.map((stage, idx) => (
+            <span key={stage.id} className="hs-legend-item">
+              <span className="hs-legend-swatch hs-ramp-swatch" style={{ backgroundColor: stage.hex }} aria-hidden="true" />
+              {t(SOIL_LABEL_KEYS[idx]!)}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (activeLayer === 'subsurface') {
+    return (
+      <div className="hs-float-card hs-map-legend" aria-label={t('map.legend.subsurfaceTitle')}>
+        <span className="hs-legend-title">{t('map.legend.subsurfaceTitle')}</span>
+        <div className="hs-legend-items">
+          {SUBSURFACE_GW_STAGES.map((stage, idx) => (
+            <span key={stage.id} className="hs-legend-item">
+              <span className="hs-legend-swatch hs-ramp-swatch" style={{ backgroundColor: stage.hex }} aria-hidden="true" />
+              {t(GW_LABEL_KEYS[idx]!)}
+            </span>
+          ))}
+          <span className="hs-legend-item">
+            <span className="hs-legend-swatch hs-swatch-bedrock-hatch" aria-hidden="true" />
+            {t('map.legend.shallowBedrock')}
+          </span>
         </div>
       </div>
     );

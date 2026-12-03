@@ -27,11 +27,13 @@ export interface DiagnosticsDrawerProps {
 
 /** Progressive-disclosure details & validation panel (collapsed by default). */
 export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
-  const { locale, t, telemetry, v2, gaugeSpecs, gaugePeaks, hoveredCell, curtainExaggeration } = props;
+  const { locale, t, telemetry, v2, gaugeSpecs, gaugePeaks, curtainExaggeration } = props;
 
   const mass = telemetry?.massBalance ?? null;
   const massHealthy = mass ? isMassErrorHealthy(mass.relativeError) : true;
   const gaugeById = new Map(telemetry?.gauges.map((g) => [g.id, g]) ?? []);
+  const hasStarted = (telemetry?.simTimeSec ?? 0) > 0;
+  const hasV2Assets = Boolean(v2 && (v2.buildings.length > 0 || v2.defences.length > 0));
 
   return (
     <aside
@@ -63,7 +65,7 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
                   <tr key={spec.id}>
                     <td>{formatGaugeLabel(locale, spec)}</td>
                     <td>{formatDischarge(reading?.dischargeM3s ?? 0, locale)}</td>
-                    <td>{formatDischarge(peak?.peakDischargeM3s ?? 0, locale)}</td>
+                    <td>{hasStarted ? formatDischarge(peak?.peakDischargeM3s ?? 0, locale) : '—'}</td>
                     <td>{formatDepthM(reading?.maxDepthM ?? 0, locale)}</td>
                   </tr>
                 );
@@ -121,10 +123,6 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
             <span>{t('hud.stepTime')}</span>
             <span>{telemetry ? `${telemetry.stepMs.toFixed(1)} ms` : '—'}</span>
           </div>
-          <div className="hs-kv-row">
-            <span>{t('hud.cellHover')}</span>
-            <span>{hoveredCell ? `${hoveredCell[0]}, ${hoveredCell[1]}` : t('hud.cellNone')}</span>
-          </div>
           <div
             className="hs-kv-row"
             title={t('hud.curtainScaleTitle', { scale: curtainExaggeration })}
@@ -135,16 +133,18 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
         </div>
       </section>
 
-      {v2 && (v2.damage.totalDamageEur.high > 0 || v2.buildings.length > 0 || v2.maxSnowSweMm > 0) ? (
+      {v2 && (hasV2Assets || v2.maxSnowSweMm > 0) ? (
         <section className="hs-diag-section" aria-label={t('hud.v2.sectionTitle')}>
           <div className="hs-panel-head">
             <span>{t('hud.v2.sectionTitle')}</span>
           </div>
           <div className="hs-v2-kv-stack">
-            <div className="hs-kv-row">
-              <span>{t('hud.v2.damageRange')}</span>
-              <strong>{formatEurBand(v2.damage.totalDamageEur, locale)}</strong>
-            </div>
+            {hasV2Assets ? (
+              <div className="hs-kv-row">
+                <span>{t('hud.v2.damageRange')}</span>
+                <strong>{formatEurBand(v2.damage.totalDamageEur, locale)}</strong>
+              </div>
+            ) : null}
             {v2.buildings.length > 0 ? (
               <div className="hs-kv-row">
                 <span>{t('hud.v2.buildings')}</span>

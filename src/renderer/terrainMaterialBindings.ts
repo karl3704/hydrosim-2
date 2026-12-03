@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { type ColumnRect } from '../core/inspect/columnTypes';
 import { mapLayerModeToUniform, type MapLayerMode } from './mapLayers';
 import { type QualityPresetConfig } from './rendererContracts';
 
@@ -80,4 +81,29 @@ export function applyTerrainMapLayerUniform(
 ): void {
   if (!material || !material.uniforms.uMapLayerMode) return;
   material.uniforms.uMapLayerMode.value = mapLayerModeToUniform(mode);
+}
+
+export function applyTerrainOverlayFlagsUniforms(
+  material: THREE.ShaderMaterial | null,
+  hasOverlay: boolean,
+  hasBedrock: boolean,
+): void {
+  if (!material) return;
+  if (material.uniforms.uHasOverlay) material.uniforms.uHasOverlay.value = hasOverlay ? 1.0 : 0.0;
+  if (material.uniforms.uHasBedrock) material.uniforms.uHasBedrock.value = hasBedrock ? 1.0 : 0.0;
+}
+
+export function applyTerrainSelectionRectUniform(
+  material: THREE.ShaderMaterial | null,
+  rect: ColumnRect | null,
+): void {
+  if (!material) return;
+  const u = material.uniforms;
+  if (!u.uHasSelection || !u.uSelectionRect) return;
+  if (rect) {
+    (u.uSelectionRect.value as THREE.Vector4).set(rect.x0, rect.y0, rect.x1, rect.y1);
+    u.uHasSelection.value = 1.0;
+  } else {
+    u.uHasSelection.value = 0.0;
+  }
 }

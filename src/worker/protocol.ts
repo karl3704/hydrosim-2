@@ -14,6 +14,10 @@ import {
   type RenderFrameTransfer,
   type V2TelemetrySnapshot,
 } from './protocolFrame';
+import {
+  type ColumnProfileSnapshot,
+  type WorkerInspectCommand,
+} from './protocolInspect';
 
 export type {
   DamageBaselineRecord,
@@ -24,6 +28,16 @@ export type {
   V2RoiTelemetrySnapshot,
   V2TelemetrySnapshot,
 } from './protocolFrame';
+export type {
+  ColumnLayerSummary,
+  ColumnProfileSnapshot,
+  ColumnRect,
+  ColumnSurfaceSummary,
+  MapLayerMode,
+  OverlayScalarKind,
+  StatBand,
+  WorkerInspectCommand,
+} from './protocolInspect';
 
 export type EditorBrushCommand =
   | {
@@ -119,6 +133,7 @@ export type WorkerCommand =
       readonly baseline: DamageBaselineRecord | null;
       readonly returnPeriodMode: RoiReturnPeriodMode;
     }
+  | WorkerInspectCommand
   | { readonly type: 'RETURN_FRAME_BUFFER'; readonly buffers: RenderFrameTransfer };
 
 export type WorkerEvent =
@@ -137,12 +152,14 @@ export type WorkerEvent =
       readonly frame: RenderFrameTransfer;
       readonly telemetry: TelemetrySnapshot;
       readonly v2?: V2TelemetrySnapshot;
+      readonly inspection?: ColumnProfileSnapshot | null;
     }
   | {
       readonly type: 'TELEMETRY';
       readonly loadEpoch: number;
       readonly telemetry: TelemetrySnapshot;
       readonly v2?: V2TelemetrySnapshot;
+      readonly inspection?: ColumnProfileSnapshot | null;
     }
   | {
       readonly type: 'RUN_STATE';

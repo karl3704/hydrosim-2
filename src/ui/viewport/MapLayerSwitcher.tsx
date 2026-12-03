@@ -7,9 +7,32 @@ export interface MapLayerSwitcherProps {
   readonly onChangeLayer: (mode: MapLayerMode) => void;
 }
 
+const LAYER_META: Readonly<
+  Record<
+    MapLayerMode,
+    {
+      readonly labelKey:
+        | 'map.layer.realistic'
+        | 'map.layer.waterways'
+        | 'map.layer.soilMoisture'
+        | 'map.layer.subsurface';
+      readonly hintKey:
+        | 'map.layer.realisticHint'
+        | 'map.layer.waterwaysHint'
+        | 'map.layer.soilMoistureHint'
+        | 'map.layer.subsurfaceHint';
+    }
+  >
+> = {
+  realistic: { labelKey: 'map.layer.realistic', hintKey: 'map.layer.realisticHint' },
+  waterways: { labelKey: 'map.layer.waterways', hintKey: 'map.layer.waterwaysHint' },
+  soilMoisture: { labelKey: 'map.layer.soilMoisture', hintKey: 'map.layer.soilMoistureHint' },
+  subsurface: { labelKey: 'map.layer.subsurface', hintKey: 'map.layer.subsurfaceHint' },
+};
+
 /**
  * Compact Swiss-cartography segmented layer switcher anchored bottom-right.
- * Supports 1-click toggle and keyboard shortcuts 1 (Realistic) / 2 (Waterways).
+ * Supports 1-click toggle and keyboard shortcuts 1–4 (Realistic / Waterways / Soil Moisture / Groundwater & Rock).
  */
 export function MapLayerSwitcher(props: MapLayerSwitcherProps) {
   const { t, activeLayer, onChangeLayer } = props;
@@ -23,8 +46,7 @@ export function MapLayerSwitcher(props: MapLayerSwitcherProps) {
     >
       {MAP_LAYER_MODES.map((mode, idx) => {
         const active = activeLayer === mode;
-        const labelKey = mode === 'realistic' ? 'map.layer.realistic' : 'map.layer.waterways';
-        const hintKey = mode === 'realistic' ? 'map.layer.realisticHint' : 'map.layer.waterwaysHint';
+        const meta = LAYER_META[mode];
         return (
           <button
             key={mode}
@@ -32,11 +54,11 @@ export function MapLayerSwitcher(props: MapLayerSwitcherProps) {
             role="radio"
             aria-checked={active}
             className={`hs-layer-btn ${active ? 'is-active' : ''}`}
-            title={t(hintKey)}
+            title={t(meta.hintKey)}
             onClick={() => onChangeLayer(mode)}
           >
             <span className="hs-layer-key" aria-hidden="true">{idx + 1}</span>
-            <span>{t(labelKey)}</span>
+            <span>{t(meta.labelKey)}</span>
           </button>
         );
       })}

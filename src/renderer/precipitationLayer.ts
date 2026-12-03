@@ -114,7 +114,7 @@ export class PrecipitationLayer implements RendererLayerPlugin {
 
   setSimulationRunning(running: boolean): void { this.simRunning = running; }
   setMapLayerMode(mode: MapLayerMode): void {
-    this.opacityScale = mode === 'waterways' ? 0.25 : 1.0;
+    this.opacityScale = mode !== 'realistic' ? 0.25 : 1.0;
     if (this.material) this.material.uniforms.uOpacityScale!.value = this.opacityScale;
   }
   getVisualIntensity(): number { return this.visualIntensity; }

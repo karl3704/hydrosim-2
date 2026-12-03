@@ -81,6 +81,7 @@ export function Hydrograph(props: HydrographProps) {
   };
 
   const phase = focusedMetrics?.phase ?? 'baseflow';
+  const hasStarted = buffer.lastTimeSec > 0;
 
   return (
     <section
@@ -92,10 +93,10 @@ export function Hydrograph(props: HydrographProps) {
         <div className="hs-hydro-title-group">
           <ChartIcon size={14} />
           <span>{t('hydro.title')}</span>
-          {focusedMetrics && !collapsed && (phase !== 'baseflow' || focusedMetrics.peakDischargeM3s > 1e-3 || focusedMetrics.currentDischargeM3s > 1e-3) ? (
+          {focusedMetrics && hasStarted && !collapsed && (phase !== 'baseflow' || focusedMetrics.peakDischargeM3s > 1e-3 || focusedMetrics.currentDischargeM3s > 1e-3) ? (
             <span className={phaseTagClass(phase)}>{t(`hydro.phase.${phase}`)}</span>
           ) : null}
-          {focusedMetrics && collapsed && focusedMetrics.peakDischargeM3s > 0 ? (
+          {focusedMetrics && hasStarted && collapsed && focusedMetrics.peakDischargeM3s > 0 ? (
             <span className="hs-preset-meta">
               {formatDischarge(focusedMetrics.peakDischargeM3s, locale)}
             </span>
@@ -158,7 +159,7 @@ export function Hydrograph(props: HydrographProps) {
             <div className="hs-hydro-metrics">
               <div className="hs-hydro-stat">
                 <span>{t('hydro.metric.peakQ')}</span>
-                <strong>{formatDischarge(focusedMetrics?.peakDischargeM3s ?? 0)}</strong>
+                <strong>{hasStarted ? formatDischarge(focusedMetrics?.peakDischargeM3s ?? 0, locale) : '—'}</strong>
               </div>
               <div className="hs-hydro-stat">
                 <span>{t('hydro.metric.lagTime')}</span>

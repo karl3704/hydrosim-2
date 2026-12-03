@@ -220,7 +220,9 @@ void main() {
   WaterDetailSample detail = sampleWaterDetail(vWorldPos.xz, vVelocity, vSpeed, vDepth, uTime);
 
   if (uMapLayerMode > 0.5) {
-    vec4 wCol = shadeWaterwaysLayer(vWorldPos, vDepth, vSpeed, channelMask, detail.streak, detail.edgeJitter);
+    vec4 wCol = uMapLayerMode > 1.5
+      ? shadeOverlayWaterOutline(vDepth, channelMask, vEdge)
+      : shadeWaterwaysLayer(vWorldPos, vDepth, vSpeed, channelMask, detail.streak, detail.edgeJitter);
     if (wCol.a <= 0.008) discard;
     float fogW = smoothstep(uFogRange.x, uFogRange.y, length(cameraPosition - vWorldPos));
     fragColor = vec4(mix(wCol.rgb, uFogColor, fogW * 0.45), wCol.a);

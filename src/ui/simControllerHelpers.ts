@@ -71,6 +71,8 @@ export function buildScenarioLoadPatch(
     achievedSpeedMultiplier: null, season: scenario.season, gaugePeaks: {}, snowInitMm: buf.snowInitMm,
     baselineRecord: nextBaseline, baselineDamageEur: nextBaseline ? nextBaseline.damageEur : null,
     hydrograph: createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, buf.hyetograph), hoveredCell: null,
+    inspectionRect: sameScenario ? prev.inspectionRect : null,
+    inspection: sameScenario ? prev.inspection : null,
     editor: {
       ...prev.editor,
       soilLayers: adaptSoilLayersToCount(scenario.soilTemplates, scenario.grid.nLayers),
@@ -111,6 +113,7 @@ export interface WorkerEventDispatchContext {
   decPendingLoadCount(): void;
   consumePendingCameraFocus(): boolean;
   syncV2Overlay(v2: V2TelemetrySnapshot | undefined): void;
+  onScenarioLoadedSync(sameScenario: boolean): void;
   updateState(patch: Partial<SimUiState>): void;
 }
 
@@ -134,6 +137,7 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     if (next.baselineRecord && next.baselineRecord.scenarioId === event.scenarioId) {
       ctx.worker.setRoiConfig(next.baselineRecord, next.roiReturnPeriodMode);
     }
+    ctx.onScenarioLoadedSync(prev.activeScenario?.id === event.scenarioId);
     return;
   }
   if (event.type === 'ERROR') {
@@ -166,6 +170,7 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     ctx.updateState({
       loading: false, terrainRevision: event.frame.terrainRevision, frameCount: prev.frameCount + 1,
       achievedSpeedMultiplier, ...buildTelemetryPatch(prev, event.telemetry, false, event.v2),
+      ...(event.inspection !== undefined ? { inspection: event.inspection } : {}),
     });
     ctx.tutorialEvents.emitFromTelemetry(ctx.getState());
   } else if (event.type === 'TELEMETRY') {
@@ -173,7 +178,11 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     ctx.syncV2Overlay(event.v2);
     const prev = ctx.getState();
     const achievedSpeedMultiplier = sampleAchievedSpeed(ctx.speedTracker, event.telemetry.simTimeSec, getNowMs(), prev.running);
-    ctx.updateState({ achievedSpeedMultiplier, ...buildTelemetryPatch(prev, event.telemetry, false, event.v2) });
+    ctx.updateState({
+      achievedSpeedMultiplier,
+      ...buildTelemetryPatch(prev, event.telemetry, false, event.v2),
+      ...(event.inspection !== undefined ? { inspection: event.inspection } : {}),
+    });
     ctx.tutorialEvents.emitFromTelemetry(ctx.getState());
   } else if (event.type === 'RUN_STATE') {
     if (!event.running) resetAchievedSpeedTracker(ctx.speedTracker);
