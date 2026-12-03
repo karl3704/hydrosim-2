@@ -4,19 +4,35 @@
   top: 12px;
   right: 12px;
   z-index: 14;
-  width: 268px;
-  max-width: min(300px, calc(100% - 24px));
+  width: 300px;
+  max-width: calc(100% - 24px);
   max-height: calc(100% - 118px);
   display: flex;
   flex-direction: column;
   padding: 8px 10px;
   pointer-events: auto;
   overflow: hidden;
+  animation: hs-inspector-in 190ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.hs-inspector-card.is-leaving {
+  pointer-events: none;
+  animation: hs-inspector-out 170ms ease-in both;
+}
+
+@keyframes hs-inspector-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes hs-inspector-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-6px); }
 }
 
 .hs-inspector-card.is-collapsed {
   width: auto;
-  max-width: 268px;
+  max-width: 300px;
 }
 
 .hs-inspector-head {
@@ -93,47 +109,6 @@
 
 .hs-inspector-kv-compact .hs-inspector-kv-row {
   font-size: 11px;
-}
-
-/* Vertical soil column cross-section SVG */
-.hs-col-svg {
-  width: 100%;
-  height: auto;
-  display: block;
-  background: var(--hs-surface);
-  border: 1px solid var(--hs-border);
-  border-radius: var(--hs-radius-sm);
-}
-
-.hs-col-water-label {
-  fill: var(--hs-accent-strong);
-  font-size: 8.5px;
-  font-weight: 600;
-}
-
-.hs-col-depth-txt {
-  fill: var(--hs-ink-muted);
-  font-size: 8.2px;
-  font-variant-numeric: tabular-nums;
-}
-
-.hs-col-mat-txt {
-  fill: var(--hs-ink);
-  font-size: 8.5px;
-  font-weight: 500;
-}
-
-.hs-col-pct-txt {
-  fill: var(--hs-accent-strong);
-  font-size: 8.2px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.hs-col-gw-label {
-  fill: #0e5a82;
-  font-size: 8px;
-  font-weight: 600;
 }
 
 .hs-inspector-details {

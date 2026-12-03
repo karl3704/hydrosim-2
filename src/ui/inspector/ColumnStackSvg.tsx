@@ -1,208 +1,169 @@
-import { type Translator } from '../../i18n/i18n';
+import { useMemo } from 'react';
+import { type Locale, type Translator } from '../../i18n/i18n';
+import { formatFixedLocale } from '../formatters';
+import { ColumnIsoBlock, type ColumnHoverId } from './ColumnIsoBlock';
+import { ISO_FRAME, layoutIsoColumn, type IsoColumnLayout } from './columnIsoGeometry';
 import { type ColumnInspectorViewModel } from './columnViewModel';
+import { formatDepthMShort } from './hoverProbeFormat';
+import { SoilPatternDefs } from './soilPatterns';
 
 export interface ColumnStackSvgProps {
   readonly t: Translator;
+  readonly locale: Locale;
   readonly viewModel: ColumnInspectorViewModel;
+  readonly trueScale: boolean;
+  readonly hoverId: ColumnHoverId;
+  readonly onHover: (id: ColumnHoverId) => void;
 }
 
-const SVG_W = 248;
-const BAR_X = 4;
-const BAR_W = 72;
-const LABEL_X = 84;
-const PCT_X = 244;
-const MIN_ROW_H = 18;
-const TARGET_STACK_H = 148;
+const { blockX: X, faceW: W, ox: OX, oy: OY, labelX: LX, scaleRightX: SX } = ISO_FRAME;
+const MAX_NAME_CHARS = 26;
 
-interface PositionedLayer {
+function truncate(s: string, n: number): string {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+/** Static gradients shared by the block (soft light, side shade, pore water, ground shadow). */
+function ShadingDefs() {
+  return (
+    <>
+      <linearGradient id="hs-iso-front-light" x1="0" x2="1" y1="0" y2="0">
+        <stop offset="0" stopColor="#ffffff" stopOpacity={0.16} />
+        <stop offset="0.55" stopColor="#ffffff" stopOpacity={0} />
+        <stop offset="1" stopColor="#000000" stopOpacity={0.07} />
+      </linearGradient>
+      <linearGradient id="hs-iso-side-shade" x1="0" x2="1" y1="0" y2="0">
+        <stop offset="0" stopColor="#1b1712" stopOpacity={0.26} />
+        <stop offset="1" stopColor="#1b1712" stopOpacity={0.38} />
+      </linearGradient>
+      <linearGradient id="hs-iso-water-fill" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stopColor="#6fb4ec" stopOpacity={0.6} />
+        <stop offset="0.08" stopColor="#3d8fd6" stopOpacity={0.36} />
+        <stop offset="1" stopColor="#2367a8" stopOpacity={0.4} />
+      </linearGradient>
+      <radialGradient id="hs-iso-shadow">
+        <stop offset="0" stopColor="#2a251d" stopOpacity={0.28} />
+        <stop offset="1" stopColor="#2a251d" stopOpacity={0} />
+      </radialGradient>
+    </>
+  );
+}
+
+interface MarkerProps {
   readonly y: number;
-  readonly h: number;
-  readonly topM: number;
-  readonly bottomM: number;
+  readonly label: string;
+  readonly depthLabel: string;
+  readonly kind: 'gw' | 'perched' | 'rock';
+  readonly pillAbove: boolean;
+  readonly active: boolean;
+  readonly onEnter: () => void;
 }
 
-/**
- * Computes proportional vertical row heights with a readable minimum floor so thin topsoil
- * layers (0.15-0.25 m) remain clearly legible alongside thick bedrock horizons.
- */
-function layoutLayerBands(
-  layers: ColumnInspectorViewModel['layers'],
-  startY: number,
-): { readonly positions: PositionedLayer[]; readonly stackHeight: number } {
-  const n = layers.length;
-  if (n === 0) return { positions: [], stackHeight: 0 };
-  const rawTotal = layers.reduce((acc, l) => acc + Math.max(0.05, l.thicknessM), 0);
-  const minTotal = n * MIN_ROW_H;
-  const flexBudget = Math.max(0, TARGET_STACK_H - minTotal);
-
-  const positions: PositionedLayer[] = [];
-  let y = startY;
-  for (const l of layers) {
-    const weight = Math.max(0.05, l.thicknessM) / Math.max(1e-6, rawTotal);
-    const h = MIN_ROW_H + weight * flexBudget;
-    positions.push({ y, h, topM: l.topDepthM, bottomM: l.topDepthM + Math.max(0, l.thicknessM) });
-    y += h;
-  }
-  return { positions, stackHeight: y - startY };
+/** Horizontal marker wrapping front + side face, with a pill name and its depth on the scale. */
+function DepthMarker({ y, label, depthLabel, kind, pillAbove, active, onEnter }: MarkerProps) {
+  const py = pillAbove ? y - 11.5 : y + 1.5;
+  return (
+    <g className={`hs-iso-marker is-${kind} ${active ? 'is-hover' : ''}`} onPointerEnter={onEnter}>
+      <path className="hs-iso-marker-halo" d={`M${X - 2} ${y} H${X + W} l${OX} ${-OY}`} />
+      <path className="hs-iso-marker-line" d={`M${X - 2} ${y} H${X + W} l${OX} ${-OY}`} />
+      {kind !== 'rock' ? (
+        <path className="hs-iso-marker-tri" d={`M${X + W + OX / 2 - 3.5} ${y - OY / 2 - 6} h7 l-3.5 5 Z`} />
+      ) : null}
+      <rect className="hs-iso-pill" x={X + 3} y={py} width={W - 6} height={10} rx={2.5} />
+      <text className="hs-iso-pill-txt" x={X + W / 2} y={py + 7.4} textAnchor="middle">{truncate(label, 15)}</text>
+      <text className="hs-iso-marker-depth" x={SX - 4} y={y + 2.8} textAnchor="end">{depthLabel}</text>
+      <rect x={0} y={y - 5} width={X + W + OX} height={10} fill="transparent" />
+    </g>
+  );
 }
 
-function mapDepthToY(depthM: number, positions: readonly PositionedLayer[], fallbackY: number): number {
-  for (const p of positions) {
-    if (depthM <= p.bottomM + 1e-6) {
-      const span = Math.max(1e-6, p.bottomM - p.topM);
-      const frac = Math.max(0, Math.min(1, (depthM - p.topM) / span));
-      return p.y + frac * p.h;
-    }
-  }
-  const last = positions[positions.length - 1];
-  return last ? last.y + last.h : fallbackY;
+function markerPlacement(layout: IsoColumnLayout): { readonly gwAbove: boolean; readonly rockAbove: boolean } {
+  const { groundwaterY: gw, bedrockY: rock, yGround } = layout;
+  const rockAbove = false;
+  let gwAbove = gw !== null && gw - 18 >= yGround;
+  if (gw !== null && rock !== null && gw > rock && gw - rock < 24) gwAbove = false;
+  return { gwAbove, rockAbove };
 }
 
-/** Vertical SVG soil column cross-section (surface water -> 5..10 soil layers -> bedrock). */
-export function ColumnStackSvg(props: ColumnStackSvgProps) {
-  const { t, viewModel } = props;
-  const hasWater = viewModel.surfaceWaterDepthM > 1e-4;
-  const waterBandH = hasWater ? 14 : 0;
-  const startY = 4 + waterBandH;
-  const { positions, stackHeight } = layoutLayerBands(viewModel.layers, startY);
-  const totalH = startY + stackHeight + 6;
-  const gwY =
-    viewModel.groundwaterDepthM !== null && positions.length > 0
-      ? mapDepthToY(viewModel.groundwaterDepthM, positions, startY)
-      : null;
+/** Pseudo-3D soil column: depth scale (m) · textured block · water-table/rock markers · plain labels. */
+export function ColumnStackSvg({ t, locale, viewModel: vm, trueScale, hoverId, onHover }: ColumnStackSvgProps) {
+  const layout = useMemo(
+    () =>
+      layoutIsoColumn({
+        layers: vm.layers,
+        surfaceWaterDepthM: vm.surfaceWaterDepthM,
+        groundwaterDepthM: vm.groundwaterDepthM,
+        bedrockDepthM: vm.shallowRock ? vm.bedrockDepthM : null,
+        hasSurfaceLabel: true,
+        trueScale,
+      }),
+    [vm.layers, vm.surfaceWaterDepthM, vm.groundwaterDepthM, vm.bedrockDepthM, vm.shallowRock, trueScale],
+  );
+  const { gwAbove, rockAbove } = markerPlacement(layout);
+  const markerYs = [layout.groundwaterY, layout.bedrockY].filter((y): y is number => y !== null);
+  const ticks = layout.ticks.filter((tk) => markerYs.every((my) => Math.abs(my - tk.y) >= 9));
+  const surfaceY = layout.surfaceLabelY;
 
   return (
-    <svg
-      className="hs-col-svg"
-      viewBox={`0 0 ${SVG_W} ${totalH}`}
-      role="img"
-      aria-label={t('inspect.svgAria')}
-    >
+    <svg className={`hs-col-svg ${trueScale ? 'is-true-scale' : ''}`} viewBox={`0 0 ${ISO_FRAME.width} ${layout.height}`}
+      role="img" aria-label={t('inspect.svgAria')} onPointerLeave={() => onHover(null)} data-testid="soil-column-svg">
       <defs>
-        <pattern id="hs-col-rock-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
-          <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,0.28)" strokeWidth="1.2" />
-        </pattern>
-        <pattern id="hs-col-bedrock-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-          <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,0.22)" strokeWidth="1.2" />
-          <line x1="0" y1="0" x2="6" y2="0" stroke="rgba(0,0,0,0.22)" strokeWidth="1" />
-        </pattern>
+        <SoilPatternDefs materialKey={vm.materialKey} />
+        <ShadingDefs />
       </defs>
 
-      {hasWater ? (
-        <g>
-          <rect x={BAR_X} y={3} width={BAR_W} height={11} rx={2} fill="#2c7bb6" fillOpacity={0.78} />
-          <path
-            d={`M ${BAR_X + 3} 8 Q ${BAR_X + 12} 5 ${BAR_X + 21} 8 T ${BAR_X + 39} 8 T ${BAR_X + 57} 8 T ${BAR_X + 69} 8`}
-            fill="none"
-            stroke="rgba(255,255,255,0.75)"
-            strokeWidth={1.1}
-          />
-          <text x={LABEL_X} y={11.5} className="hs-col-water-label">
-            {t('inspect.surfaceBand')}
-          </text>
+      <g className={`hs-iso-scale ${hoverId === 'scale' ? 'is-hover' : ''}`} onPointerEnter={() => onHover('scale')}>
+        <rect x={0} y={layout.yGround - 4} width={SX + 2} height={layout.yBottom - layout.yGround + 8} fill="transparent" />
+        <line x1={SX} y1={layout.yGround} x2={SX} y2={layout.yBottom} className="hs-iso-scale-axis" />
+        {ticks.map((tk) => (
+          <g key={tk.depthM}>
+            <line x1={SX - 3} y1={tk.y} x2={SX} y2={tk.y} className="hs-iso-scale-axis" />
+            <text x={SX - 4} y={tk.y + 2.8} textAnchor="end" className="hs-iso-scale-txt">
+              {`${formatFixedLocale(tk.depthM, Number.isInteger(tk.depthM) ? 0 : 1, locale)} m`}
+            </text>
+          </g>
+        ))}
+      </g>
+
+      <ColumnIsoBlock viewModel={vm} layout={layout} hoverId={hoverId} onHover={onHover} />
+
+      {layout.bedrockY !== null ? (
+        <DepthMarker y={layout.bedrockY} kind="rock" label={t('inspect.shallowRock')} pillAbove={rockAbove}
+          depthLabel={formatDepthMShort(vm.bedrockDepthM ?? 0, locale)} active={hoverId === 'rock'} onEnter={() => onHover('rock')} />
+      ) : null}
+      {layout.groundwaterY !== null ? (
+        <DepthMarker y={layout.groundwaterY} kind={vm.isPerched ? 'perched' : 'gw'} pillAbove={gwAbove}
+          label={t(vm.isPerched ? 'inspect.perchedLine' : 'inspect.groundwaterLine')}
+          depthLabel={vm.groundwaterLabel} active={hoverId === 'gw'} onEnter={() => onHover('gw')} />
+      ) : null}
+
+      {surfaceY !== null ? (
+        <g className="hs-iso-label" onPointerEnter={() => onHover(vm.surfaceWaterLabel ? 'water' : 'surface')}>
+          <path className="hs-iso-leader" d={`M${X + W + OX * 0.6} ${layout.yGround - OY * 0.6 - layout.waterPx} L${LX - 4} ${surfaceY - 3}`} />
+          <text x={LX} y={surfaceY} className="hs-iso-name">{truncate(vm.topLabel, MAX_NAME_CHARS)}</text>
+          {vm.surfaceWaterLabel ? (
+            <text x={LX} y={surfaceY + 9.5} className="hs-iso-detail is-water">{vm.surfaceWaterLabel}</text>
+          ) : null}
         </g>
       ) : null}
 
-      {viewModel.layers.map((layer, idx) => {
-        const pos = positions[idx]!;
-        const satClamped = Math.max(0, Math.min(1, layer.satMean));
-        const fillW = layer.isBedrock ? 0 : satClamped * BAR_W;
-        const minX = BAR_X + Math.max(0, Math.min(1, layer.satMin)) * BAR_W;
-        const maxX = BAR_X + Math.max(0, Math.min(1, layer.satMax)) * BAR_W;
-        const midY = pos.y + pos.h * 0.5;
-        const showWhisker = viewModel.isArea && !layer.isBedrock && maxX - minX >= 2;
+      {vm.layers.map((layer, i) => {
+        const b = layout.bands[i]!;
+        const ly = layout.labelY[i]!;
+        const ay = (b.yTop + b.yBottom) / 2 - OY;
+        const id = `layer:${layer.index}`;
         return (
-          <g key={layer.index}>
-            <rect x={BAR_X} y={pos.y} width={BAR_W} height={pos.h} fill={layer.hexColor} stroke="#f8f7f3" strokeWidth={0.8} />
-            {layer.isFracturedRock ? (
-              <rect x={BAR_X} y={pos.y} width={BAR_W} height={pos.h} fill="url(#hs-col-rock-hatch)" />
-            ) : null}
-            {layer.isBedrock ? (
-              <rect x={BAR_X} y={pos.y} width={BAR_W} height={pos.h} fill="url(#hs-col-bedrock-hatch)" />
-            ) : null}
-            {fillW > 0.5 ? (
-              <rect
-                x={BAR_X}
-                y={pos.y + 0.5}
-                width={fillW}
-                height={Math.max(1, pos.h - 1)}
-                fill="#166088"
-                fillOpacity={satClamped >= 0.95 ? 0.68 : 0.45}
-              />
-            ) : null}
-            {showWhisker ? (
-              <g className="hs-col-whisker">
-                <line x1={minX} y1={midY} x2={maxX} y2={midY} stroke="#ffffff" strokeWidth={2.2} strokeOpacity={0.85} />
-                <line x1={minX} y1={midY} x2={maxX} y2={midY} stroke="#104b6b" strokeWidth={1.2} />
-                <line x1={minX} y1={midY - 3} x2={minX} y2={midY + 3} stroke="#104b6b" strokeWidth={1.2} />
-                <line x1={maxX} y1={midY - 3} x2={maxX} y2={midY + 3} stroke="#104b6b" strokeWidth={1.2} />
-              </g>
-            ) : null}
-            <text x={LABEL_X} y={midY + 3.2} className="hs-col-depth-txt">
-              {layer.topDepthLabel}
+          <g key={layer.index} className={`hs-iso-label ${hoverId === id ? 'is-hover' : ''}`} onPointerEnter={() => onHover(id)}>
+            <rect x={LX - 6} y={ly - 9} width={ISO_FRAME.width - LX + 6} height={20} fill="transparent" />
+            <path className="hs-iso-leader" d={`M${X + W + OX + 1.5} ${ay} L${X + W + OX + 4} ${ay} L${LX - 4} ${ly - 3}`} />
+            <text x={LX} y={ly} className="hs-iso-name">{truncate(layer.materialName, MAX_NAME_CHARS)}</text>
+            <text x={LX} y={ly + 9.5} className="hs-iso-detail">
+              <tspan className="hs-iso-thick">{layer.thicknessLabel}</tspan>
+              {` · ${layer.waterLabel}`}
             </text>
-            <text x={LABEL_X + 27} y={midY + 3.2} className="hs-col-mat-txt">
-              {layer.materialName.length > 17 ? `${layer.materialName.slice(0, 16)}…` : layer.materialName}
-            </text>
-            {layer.satPctLabel ? (
-              <text x={PCT_X} y={midY + 3.2} textAnchor="end" className="hs-col-pct-txt">
-                {layer.satPctLabel}
-              </text>
-            ) : null}
           </g>
         );
       })}
-
-      <rect
-        x={BAR_X}
-        y={startY}
-        width={BAR_W}
-        height={stackHeight}
-        fill="none"
-        stroke="#8d8a80"
-        strokeWidth={1}
-      />
-
-      {gwY !== null ? (
-        <g>
-          <line
-            x1={BAR_X - 2}
-            y1={gwY}
-            x2={BAR_X + BAR_W + 2}
-            y2={gwY}
-            stroke="#0e5a82"
-            strokeWidth={1.6}
-            strokeDasharray="4 2"
-          />
-          <line
-            x1={BAR_X + BAR_W + 2}
-            y1={gwY}
-            x2={SVG_W - 2}
-            y2={gwY}
-            stroke="#0e5a82"
-            strokeOpacity={0.35}
-            strokeWidth={1}
-            strokeDasharray="3 3"
-          />
-          <rect
-            x={BAR_X + 3}
-            y={Math.max(startY + 1, gwY - 10)}
-            width={BAR_W - 6}
-            height={10}
-            rx={2}
-            fill="#f8f7f3"
-            fillOpacity={0.93}
-          />
-          <text
-            x={BAR_X + BAR_W * 0.5}
-            y={Math.max(startY + 8.5, gwY - 2.2)}
-            textAnchor="middle"
-            className="hs-col-gw-label"
-          >
-            {t('inspect.groundwaterLine')}
-          </text>
-        </g>
-      ) : null}
     </svg>
   );
 }
