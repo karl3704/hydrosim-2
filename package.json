@@ -21,6 +21,7 @@
     "test:perf": "vitest run tests/perf"
   },
   "dependencies": {
+    "geotiff": "^3.0.5",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.174.0"

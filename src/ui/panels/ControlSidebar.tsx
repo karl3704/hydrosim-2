@@ -1,9 +1,10 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useState } from 'react';
 import { type StormHyetograph } from '../../core/hydro/hyetograph';
 import { type SoilLayerTemplate } from '../../core/state/soilProfiles';
 import { type Season } from '../../core/state/vegetationSpecs';
 import { type RoiReturnPeriodMode } from '../../core/v2/damage';
 import { type Locale, type Translator } from '../../i18n/i18n';
+import { type LidarImportOptions, type RawDemGrid } from '../../io/lidarImport';
 import { type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { type PresetId, type PresetMeta } from '../../presets/presetRegistry';
 import { getQualityPreset, type QualityPresetId } from '../../renderer/rendererContracts';
@@ -12,6 +13,7 @@ import { EditorToolbar } from '../editor/EditorToolbar';
 import { HyetographDesigner } from '../editor/HyetographDesigner';
 import { type EditorBrushConfig, type EditorToolId, type SoilPresetId } from '../editor/editorTypes';
 import { QUALITY_PRESET_IDS, SEASON_IDS } from '../formatters';
+import { ScenarioIoSection } from './ScenarioIoSection';
 import { V2ImpactPanel } from './V2ImpactPanel';
 
 export type SidebarTabId = 'scenarios' | 'editor' | 'storm' | 'impact';
@@ -47,6 +49,8 @@ export interface ControlSidebarProps {
   readonly onSelectSeason: (season: Season) => void;
   readonly onExportJson: () => void;
   readonly onImportJsonFile: (file: File) => void;
+  readonly onImportLidarDem: (dem: RawDemGrid, options: LidarImportOptions) => void;
+  readonly onLidarImportError: (err: unknown) => void;
   readonly onSelectEditorTool: (tool: EditorToolId) => void;
   readonly onUpdateEditorConfig: (patch: Partial<EditorBrushConfig>) => void;
   readonly onChangeSoilLayer: (layerIdx: number, patch: Partial<SoilLayerTemplate>) => void;
@@ -71,6 +75,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
     v2, baselineRecord, roiReturnPeriodMode, budgetCapEur, snowInitMm,
     activeTab: controlledTab, roiDetailsOpen, onChangeTab, onToggleRoiDetails,
     onSelectPreset, onSelectQuality, onSelectSeason, onExportJson, onImportJsonFile,
+    onImportLidarDem, onLidarImportError,
     onSelectEditorTool, onUpdateEditorConfig, onChangeSoilLayer, onApplySoilPreset, onChangeHyetograph,
     onChangeBudgetCap, onChangeSnowInitMm, onToggleMobileBarrier, onRemoveDefence,
     onRemoveBuilding, onHoverDefence, onFocusBuilding, onCaptureBaseline, onClearBaseline, onChangeRoiReturnPeriod,
@@ -82,14 +87,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
     setUncontrolledTab(tab);
     onChangeTab?.(tab);
   };
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const qualityConfig = getQualityPreset(quality);
-
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0];
-    if (file) onImportJsonFile(file);
-    event.target.value = '';
-  };
 
   return (
     <aside
@@ -173,23 +171,16 @@ export function ControlSidebar(props: ControlSidebarProps) {
             </div>
           </section>
 
-          <section className="hs-section">
-            <h2 className="hs-section-title">{t('panel.io.title')}</h2>
-            <div className="hs-grid-2">
-              <button type="button" className="hs-btn hs-btn-compact" disabled={!activeScenario} onClick={onExportJson}>
-                {t('panel.io.export')}
-              </button>
-              <button type="button" className="hs-btn hs-btn-compact" onClick={() => fileInputRef.current?.click()}>
-                {t('panel.io.import')}
-              </button>
-            </div>
-            <input ref={fileInputRef} type="file" accept=".json,application/json" className="hs-sr-only" aria-label={t('panel.io.import')} onChange={handleFileChange} />
-            {ramWarning && activeScenario ? (
-              <div className="hs-banner hs-banner-warn" role="alert">
-                <span>{t('warning.ramHigh', { nx: activeScenario.grid.nx, ny: activeScenario.grid.ny, layers: activeScenario.grid.nLayers })}</span>
-              </div>
-            ) : null}
-          </section>
+          <ScenarioIoSection
+            locale={locale}
+            t={t}
+            activeScenario={activeScenario}
+            ramWarning={ramWarning}
+            onExportJson={onExportJson}
+            onImportJsonFile={onImportJsonFile}
+            onImportLidarDem={onImportLidarDem}
+            onLidarImportError={onLidarImportError}
+          />
 
           <details className="hs-details">
             <summary className="hs-details-summary">

@@ -257,6 +257,8 @@ export function App() {
           onSelectQuality={(q) => controllerRef.current?.setQuality(q)}
           onSelectSeason={(s) => controllerRef.current?.setSeason(s)}
           onExportJson={handleExportJson} onImportJsonFile={handleImportJsonFile}
+          onImportLidarDem={(dem, opts) => controllerRef.current?.loadLidarDem(dem, opts)}
+          onLidarImportError={(err) => controllerRef.current?.reportLidarImportError(err)}
           onSelectEditorTool={(tool) => controllerRef.current?.setEditorTool(tool)}
           onUpdateEditorConfig={(patch) => controllerRef.current?.updateEditorConfig(patch)}
           onChangeSoilLayer={(idx, patch) => controllerRef.current?.setEditorSoilLayer(idx, patch)}

@@ -1161,3 +1161,89 @@ html, body, #root {
   padding-top: 6px;
   border-top: 1px solid var(--hs-border);
 }
+
+/* ── Offline LiDAR / Scenario Drag & Drop ───────────────────────────────── */
+.hs-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 8px;
+  border-radius: var(--hs-radius);
+  border: 1.5px dashed var(--hs-border-strong);
+  background: var(--hs-surface-raised);
+  color: var(--hs-ink-secondary);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.hs-dropzone:hover,
+.hs-dropzone:focus-visible {
+  border-color: var(--hs-accent);
+  background: var(--hs-accent-soft);
+  color: var(--hs-ink);
+  outline: none;
+}
+.hs-dropzone.is-dragover {
+  border-color: var(--hs-accent);
+  border-style: solid;
+  background: var(--hs-accent-soft);
+  color: var(--hs-accent-strong);
+}
+.hs-dropzone-label { font-size: 12px; font-weight: 600; }
+.hs-dropzone-sub { font-size: 10.5px; color: var(--hs-ink-muted); }
+
+.hs-lidar-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  border-radius: var(--hs-radius);
+  border: 1px solid var(--hs-accent-border);
+  background: var(--hs-surface-raised);
+}
+.hs-lidar-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.hs-lidar-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.hs-lidar-filename {
+  font-size: 12px;
+  color: var(--hs-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-lidar-preview {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: var(--hs-radius-sm);
+  border: 1px solid var(--hs-border);
+  background: var(--hs-surface-subtle);
+}
+.hs-lidar-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--hs-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.hs-lidar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hs-details-nested {
+  background: var(--hs-surface);
+}

@@ -6,8 +6,8 @@ import { type RoiReturnPeriodMode } from '../core/v2/damage';
 import { type UncertaintyBandEur } from '../core/v2/defences';
 import { type LocalizedText, type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type PresetId } from '../presets/presetRegistry';
-import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
+import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import { type QualityPresetId, type RendererBridge } from '../renderer/rendererContracts';
 import { type DamageBaselineRecord, type V2TelemetrySnapshot } from '../worker/protocol';
 import {
@@ -76,10 +76,14 @@ export interface ControllerNotice {
   readonly kind: 'info' | 'error';
   readonly code:
     | 'imported'
+    | 'lidar_imported'
     | 'exported'
     | 'import_error'
     | 'import_not_json'
     | 'import_schema'
+    | 'lidar_unsupported'
+    | 'lidar_empty'
+    | 'lidar_parse_error'
     | 'export_error'
     | 'worker_error'
     | 'editor_error'
@@ -89,6 +93,8 @@ export interface ControllerNotice {
   readonly detail: string;
   readonly localizedName?: LocalizedText;
   readonly sizeKb?: string;
+  readonly gridLabel?: string;
+  readonly dxM?: string;
   readonly buildingId?: number;
 }
 
@@ -148,35 +154,15 @@ export type SimUiStateListener = (state: SimUiState) => void;
 
 export function createInitialUiState(initialQuality: QualityPresetId): SimUiState {
   return {
-    activeScenario: null,
-    activePresetId: null,
-    loading: false,
-    running: false,
-    speedMultiplier: DEFAULT_UI_SPEED_MULTIPLIER,
-    achievedSpeedMultiplier: null,
-    season: 'summer',
-    quality: initialQuality,
-    curtainExaggeration: DEFAULT_CURTAIN_EXAGGERATION,
-    telemetry: null,
-    v2: null,
-    baselineDamageEur: null,
-    baselineRecord: null,
-    roiReturnPeriodMode: 100,
-    budgetCapEur: null,
-    snowInitMm: 0,
-    gaugePeaks: {},
-    hydrograph: createHydrographBuffer(),
-    terrainRevision: 0,
-    frameCount: 0,
-    hoveredCell: null,
-    editor: createDefaultEditorConfig(6),
-    hyetograph: { segments: [] },
-    boundaryCount: 0,
-    barrierCount: 0,
-    hasManualEdits: false,
-    ramWarning: false,
-    webglError: null,
-    notice: null,
+    activeScenario: null, activePresetId: null, loading: false, running: false,
+    speedMultiplier: DEFAULT_UI_SPEED_MULTIPLIER, achievedSpeedMultiplier: null,
+    season: 'summer', quality: initialQuality, curtainExaggeration: DEFAULT_CURTAIN_EXAGGERATION,
+    telemetry: null, v2: null, baselineDamageEur: null, baselineRecord: null,
+    roiReturnPeriodMode: 100, budgetCapEur: null, snowInitMm: 0, gaugePeaks: {},
+    hydrograph: createHydrographBuffer(), terrainRevision: 0, frameCount: 0, hoveredCell: null,
+    editor: createDefaultEditorConfig(6), hyetograph: { segments: [] },
+    boundaryCount: 0, barrierCount: 0, hasManualEdits: false, ramWarning: false,
+    webglError: null, notice: null,
   };
 }
 
@@ -198,9 +184,8 @@ export function mergeGaugePeaks(
   const next: Record<string, GaugePeakRecord> = { ...current };
   for (const g of telemetry.gauges) {
     const prev = next[g.id];
-    const absQ = Math.abs(g.dischargeM3s);
     next[g.id] = {
-      peakDischargeM3s: Math.max(prev ? prev.peakDischargeM3s : 0, absQ),
+      peakDischargeM3s: Math.max(prev ? prev.peakDischargeM3s : 0, Math.abs(g.dischargeM3s)),
       peakDepthM: Math.max(prev ? prev.peakDepthM : 0, g.maxDepthM),
     };
   }
@@ -232,10 +217,7 @@ export function computeV2VisualSignature(v2: V2TelemetrySnapshot | null | undefi
   return `${bSig}|${dSig}`;
 }
 
-export function buildDamageBaselineRecord(
-  state: SimUiState,
-  loadEpoch: number,
-): DamageBaselineRecord | null {
+export function buildDamageBaselineRecord(state: SimUiState, loadEpoch: number): DamageBaselineRecord | null {
   if (!state.v2 || !state.activeScenario) return null;
   return {
     scenarioId: state.activeScenario.id,
