@@ -39,6 +39,8 @@ export interface PackRenderFrameOptions {
   readonly rainMmPerHr?: number;
   readonly airTempC?: number;
   readonly snowRefElevationM?: number;
+  readonly channelMask?: Uint8Array | null;
+  readonly scenarioId?: string;
 }
 
 export interface FramePoolStats {
@@ -212,7 +214,9 @@ export function packRenderFrame(
 
   packEdgeCurtainRgba(arena, edgeCurtainRgba);
   const { cols, rows } = getEdgeCurtainDimensions(arena.config);
-  const oneShot = options.includeTerrain ? packTerrainOneShotBuffers(arena, cols, rows) : undefined;
+  const oneShot = options.includeTerrain
+    ? packTerrainOneShotBuffers(arena, cols, rows, options.channelMask, options.scenarioId)
+    : undefined;
 
   return {
     loadEpoch: options.loadEpoch ?? 0, simTimeSec: options.simTimeSec, terrainRevision: options.terrainRevision,

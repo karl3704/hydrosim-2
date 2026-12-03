@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { type Locale, type Translator } from '../i18n/i18n';
 import { MAP_LAYER_MODES, type MapLayerMode } from '../renderer/mapLayers';
 import { TelemetryHud } from './panels/TelemetryHud';
+import { extractInstancedOverlayFromScenario } from './scenarioOverlay';
 import { type SimUiState } from './simControllerState';
 import { MapLayerSwitcher } from './viewport/MapLayerSwitcher';
-import { MapLegend } from './viewport/MapLegend';
+import { MapLegend, normalizeLegendDefenceKinds } from './viewport/MapLegend';
 
 export interface ViewportOverlaysProps {
   readonly locale: Locale;
@@ -51,7 +52,18 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onChangeMapLayer]);
 
-  const hasDefencesOnMap = (simState.v2?.defences.length ?? 0) > 0 || simState.barrierCount > 0;
+  const baseBarrierKinds = useMemo(() => {
+    if (!simState.activeScenario) return [];
+    const overlay = extractInstancedOverlayFromScenario(simState.activeScenario);
+    return (overlay.barriers ?? []).map((b) => b.kind ?? 'floodwall');
+  }, [simState.activeScenario]);
+
+  const presentDefenceKinds = useMemo(() => {
+    const combined: string[] = [...baseBarrierKinds];
+    for (const def of simState.v2?.defences ?? []) combined.push(def.kind);
+    if (combined.length === 0 && simState.barrierCount > 0) combined.push('floodwall');
+    return normalizeLegendDefenceKinds(combined);
+  }, [baseBarrierKinds, simState.v2?.defences, simState.barrierCount]);
 
   return (
     <>
@@ -86,7 +98,7 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
             <MapLegend
               t={t}
               activeLayer={simState.mapLayer}
-              hasDefencesOnMap={hasDefencesOnMap}
+              presentDefenceKinds={presentDefenceKinds}
             />
             <MapLayerSwitcher
               t={t}

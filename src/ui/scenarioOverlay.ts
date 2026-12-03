@@ -4,8 +4,7 @@ import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from '../io/ras
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import {
-  classifyBarrierFreeboardKind,
-  sampleBarrierBankElevationM,
+  classifyBarrierSegments,
   type BarrierSegmentSpec,
   type BarrierVisualKind,
   type GaugeMarkerSpec,
@@ -66,17 +65,13 @@ export function extractInstancedOverlayFromScenario(
     ? decodeFloat32Base64(rasters.elevationB64, cellCount, 'rasters.elevationB64')
     : null;
 
-  const barriers: BarrierSegmentSpec[] = [];
+  const rawBarriers: BarrierSegmentSpec[] = [];
   const seenBarrierFace = new Set<string>();
   if (rasters.barriersX) {
     for (const b of rasters.barriersX) {
       const key = `x:${b.x}:${b.y}`;
       const baseKind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
-      const freeboard = elevation
-        ? b.crestM - sampleBarrierBankElevationM(elevation, scenario.grid.nx, scenario.grid.ny, 'x', b.x, b.y)
-        : Number.POSITIVE_INFINITY;
-      const kind = classifyBarrierFreeboardKind(baseKind, freeboard);
-      barriers.push({ axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind });
+      rawBarriers.push({ axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind: baseKind });
       seenBarrierFace.add(key);
     }
   }
@@ -84,14 +79,11 @@ export function extractInstancedOverlayFromScenario(
     for (const b of rasters.barriersY) {
       const key = `y:${b.x}:${b.y}`;
       const baseKind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
-      const freeboard = elevation
-        ? b.crestM - sampleBarrierBankElevationM(elevation, scenario.grid.nx, scenario.grid.ny, 'y', b.x, b.y)
-        : Number.POSITIVE_INFINITY;
-      const kind = classifyBarrierFreeboardKind(baseKind, freeboard);
-      barriers.push({ axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind });
+      rawBarriers.push({ axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind: baseKind });
       seenBarrierFace.add(key);
     }
   }
+  const barriers = classifyBarrierSegments(rawBarriers, elevation, scenario.grid.nx, scenario.grid.ny);
   const retentionBasins: Array<{ readonly id: string; readonly cells: readonly (readonly [number, number])[]; readonly excavationDepthM: number }> = [];
   for (const def of scenario.v2Data?.defences ?? []) {
     if (def.kind === 'retention_basin' && def.cells && def.cells.length > 0) {

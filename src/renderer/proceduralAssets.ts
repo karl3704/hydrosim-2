@@ -172,7 +172,7 @@ export function createSpillwaySillSegmentGeometry(): THREE.BufferGeometry {
   deck.translate(0, 0.69, 0);
   const crestBand = new THREE.BoxGeometry(1.02, 0.14, 0.42);
   crestBand.translate(0, 0.93, 0);
-  return mergeNormalizedGeometries([apron, deck, crestBand], [0x5c6670, 0xdce2e8, 0xc89b3c]);
+  return mergeNormalizedGeometries([apron, deck, crestBand], [0x55606b, 0x9aa6b2, 0xe6ebf0]);
 }
 
 /** Vertical virtual gauging station post with sensor housing cap (y in [0, 1]). */

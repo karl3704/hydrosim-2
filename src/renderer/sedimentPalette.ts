@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { WATER_DRY_THRESHOLD_M } from './waterMath';
+
+/** Dry depth threshold matching physics h_eps = 1e-4 m (declared locally to avoid circular import). */
+const TURBIDITY_DRY_THRESHOLD_M = 1e-4;
 
 /** Width of the 16x1 RGBA substrate turbidity lookup texture (indices 0..11 match SoilMaterialId). */
 export const SEDIMENT_PALETTE_SIZE = 16;
@@ -42,10 +44,10 @@ export const SEDIMENT_PALETTE_ENTRIES: readonly SedimentPaletteEntry[] = Object.
 
 /**
  * Landuse erodibility multiplier indexed by VEG_TYPES (0..7):
- * cropland (1.20) > bare (1.15) > wetland (0.80) > grass (0.78) > shrub (0.62) > forest (0.45/0.42) > urban (0.25).
+ * cropland (1.20) > bare (0.85) > wetland (0.80) > grass (0.78) > shrub (0.62) > forest (0.45/0.42) > urban (0.25).
  */
 export const LANDUSE_TURBIDITY_FACTORS: readonly number[] = Object.freeze([
-  1.15, // 0: bare
+  0.85, // 0: bare
   0.25, // 1: urban
   0.78, // 2: grass
   1.20, // 3: cropland
@@ -112,7 +114,7 @@ export function computeSubstrateTurbidity(
   const luIdx = Math.max(0, Math.min(LANDUSE_TURBIDITY_FACTORS.length - 1, Math.round(landuseId)));
   const entry = SEDIMENT_PALETTE_ENTRIES[matIdx]!;
   const [r, g, b] = entry.rgb;
-  if (!Number.isFinite(depthM) || depthM <= WATER_DRY_THRESHOLD_M) {
+  if (!Number.isFinite(depthM) || depthM <= TURBIDITY_DRY_THRESHOLD_M) {
     return { r, g, b, turbidity: 0 };
   }
   const speed = Number.isFinite(speedMs) && speedMs > 0 ? speedMs : 0;
@@ -121,7 +123,7 @@ export function computeSubstrateTurbidity(
   const speedDrive = 1 - Math.exp(-1.2 * speed);
   const isPeat = matIdx === 8;
   const speedWeight = isPeat ? 0.38 + 0.62 * speedDrive : 0.12 + 0.88 * speedDrive;
-  const depthWeight = smoothstep(0.002, 0.16, depthM);
+  const depthWeight = smoothstep(0.003, 0.05, depthM);
   return {
     r,
     g,

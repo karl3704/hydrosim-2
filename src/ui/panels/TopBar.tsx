@@ -180,14 +180,15 @@ export function TopBar(props: TopBarProps) {
           ))}
         </select>
 
-        {showActualSpeed ? (
+        <span className="hs-speed-actual-slot">
           <span
-            className="hs-tag hs-tag-warn hs-speed-actual"
-            title={t('sim.speedActualTitle', { value: actualSpeedLabel, target: speedMultiplier })}
+            className={`hs-tag hs-tag-warn hs-speed-actual${showActualSpeed ? '' : ' is-hidden'}`}
+            aria-hidden={!showActualSpeed}
+            title={showActualSpeed ? t('sim.speedActualTitle', { value: actualSpeedLabel, target: speedMultiplier }) : undefined}
           >
-            {t('sim.speedActual', { value: actualSpeedLabel })}
+            {showActualSpeed ? t('sim.speedActual', { value: actualSpeedLabel }) : '~99×'}
           </span>
-        ) : null}
+        </span>
       </div>
 
       <div className="hs-topbar-right">

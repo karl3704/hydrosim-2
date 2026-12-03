@@ -102,6 +102,8 @@ export interface RenderFrameTransfer {
   readonly landuse?: Uint8Array;
   /** Included ONLY when terrainRevision increments (layer-0 SoilMaterialId per cell, 64 KB at 256²). */
   readonly topSoilMaterial?: Uint8Array;
+  /** Included ONLY when terrainRevision increments (R8 permanent river/thalweg mask, 0 or 255, 64 KB at 256²). */
+  readonly channelMask?: Uint8Array;
   /** Included ONLY when terrainRevision increments (cumulative layer bottom depths [m], cols * nLayers). */
   readonly edgeLayerDepthM?: Float32Array;
 }

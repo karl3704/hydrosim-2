@@ -5,6 +5,7 @@ import {
   type GaugePostTransform,
   type TreeInstanceTransform,
 } from './instancedPlacement';
+import { type MapLayerMode } from './mapLayers';
 
 const UNIT_Z = new THREE.Vector3(0, 0, 1);
 
@@ -31,6 +32,26 @@ export function createInstancedLayerMaterials(): Record<LayerMeshKey, THREE.Mesh
     gaugePosts: new THREE.MeshLambertMaterial({ color: 0xd94826 }),
     gaugeBeams: new THREE.MeshLambertMaterial({ color: 0xf4c430 }),
   };
+}
+
+const TREE_LAYER_KEYS: readonly LayerMeshKey[] = [
+  'treeTrunks', 'deciduousCanopies', 'coniferousCanopies', 'shrubCanopies',
+];
+
+/** Desaturates and dims 3D trees in analytical map layers (e.g. Waterways) so flow stages read clearly. */
+export function applyInstancedMapLayerStyle(
+  materials: Record<LayerMeshKey, THREE.MeshLambertMaterial>,
+  mode: MapLayerMode,
+): void {
+  const dim = mode === 'waterways';
+  for (const key of TREE_LAYER_KEYS) {
+    const mat = materials[key];
+    mat.transparent = dim;
+    mat.opacity = dim ? 0.35 : 1.0;
+    mat.depthWrite = !dim;
+    mat.color.setHex(dim ? 0xc2cbd4 : 0xffffff);
+    mat.needsUpdate = true;
+  }
 }
 
 export interface MatrixScratch {

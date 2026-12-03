@@ -1,24 +1,31 @@
 import * as THREE from 'three';
 import { FlowFieldTextures } from './flowFieldTextures';
-import { mapLayerModeToUniform, type MapLayerMode } from './mapLayers';
+import { type MapLayerMode } from './mapLayers';
 import {
   getQualityPreset,
   type QualityPresetConfig,
   type RendererLayerPlugin,
   type RenderFrameTransfer,
 } from './rendererContracts';
-import { createWaterShaderMaterial } from './shaders/waterShader.glsl';
 import {
   buildChunkGeometry,
   computeChunkPartitions,
   DEFAULT_CHUNK_CELLS,
   selectChunkLod,
-  syncChunkGeometryVolumes,
-  type TerrainChunkBounds,
-  type TerrainLodLevel,
 } from './terrainChunks';
 import { createTerrainGridMetrics, type TerrainGridMetrics } from './terrainMath';
 import { type TerrainLightingConfig } from './terrainMaterialBindings';
+import {
+  applyWaterMaterialsLighting,
+  applyWaterMaterialsMapLayer,
+  applyWaterMaterialsQuality,
+  applyWaterMaterialsTime,
+  createWaterLodMaterials,
+  disposeWaterLodMaterials,
+  syncWaterChunkHeadroomVolumes,
+  type WaterChunkNode,
+  type WaterLodMaterialTriple,
+} from './waterLodMaterials';
 import { type WaterFlowPackSummary } from './waterMath';
 
 export { packFlowTextureData, type WaterFlowPackSummary } from './waterMath';
@@ -32,19 +39,11 @@ export interface WaterSurfaceStats extends WaterFlowPackSummary {
   readonly animTimeSec: number;
 }
 
-interface WaterChunkNode {
-  readonly bounds: TerrainChunkBounds;
-  readonly mesh: THREE.Mesh;
-  readonly geometry: THREE.BufferGeometry;
-  readonly lodIndices: readonly [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
-  currentLod: TerrainLodLevel;
-}
-
 /**
  * Watertight chunked 3D water surface layer registered as a RendererLayerPlugin on SceneManager:
  * - Consumes shared FlowFieldTextures (elevation, RGBA32F flow, LOD max-mips, channel/barrier masks,
  *   tileable 128² RG8 noise, 16x1 substrate turbidity palette, one-shot topSoil & landuse)
- * - Quality-tiered #define GLSL shaders, anisotropic flow streaks, substrate turbidity & Waterways layer
+ * - Quality-tiered #define GLSL shaders, flow-map streaks, substrate turbidity & Waterways layer
  */
 export class WaterSurface implements RendererLayerPlugin {
   readonly id = WATER_SURFACE_PLUGIN_ID;
@@ -59,7 +58,7 @@ export class WaterSurface implements RendererLayerPlugin {
   private lastLighting: TerrainLightingConfig | null = null;
   private boundDepthHeadroomM = 0;
 
-  private lodMaterials: [THREE.ShaderMaterial, THREE.ShaderMaterial, THREE.ShaderMaterial] | null = null;
+  private lodMaterials: WaterLodMaterialTriple | null = null;
   private chunks: WaterChunkNode[] = [];
   private lastFlowSummary: WaterFlowPackSummary = { wetCellCount: 0, maxDepthM: 0, maxSpeedMs: 0 };
   private lastLodCounts: [number, number, number] = [0, 0, 0];
@@ -108,19 +107,19 @@ export class WaterSurface implements RendererLayerPlugin {
       if (simDelta > 0) this.animTimeSec += Math.min(0.25, simDelta);
     }
     this.lastSimTimeSec = frame.simTimeSec;
-    this.syncTimeUniform();
+    applyWaterMaterialsTime(this.lodMaterials, this.animTimeSec);
 
     if (gridChanged || update.terrainUpdated || this.lastFlowSummary.maxDepthM > this.boundDepthHeadroomM) {
       this.boundDepthHeadroomM = Math.max(0.5, this.lastFlowSummary.maxDepthM * 1.25 + 0.5);
-      this.syncWaterChunkVolumes();
+      if (this.metrics) {
+        syncWaterChunkHeadroomVolumes(this.chunks, this.flowField.getElevationData(), this.metrics, this.boundDepthHeadroomM);
+      }
     }
   }
 
   setMapLayerMode(mode: MapLayerMode): void {
     this.mapLayerMode = mode;
-    if (!this.lodMaterials) return;
-    const uVal = mapLayerModeToUniform(mode);
-    for (const mat of this.lodMaterials) mat.uniforms.uMapLayerMode!.value = uVal;
+    applyWaterMaterialsMapLayer(this.lodMaterials, mode);
   }
 
   setQualityPreset(preset: QualityPresetConfig): void {
@@ -131,30 +130,18 @@ export class WaterSurface implements RendererLayerPlugin {
       this.rebuildLodMaterials();
       return;
     }
-    for (const mat of this.lodMaterials) {
-      mat.uniforms.uReflectionsEnabled!.value = preset.waterReflections ? 1.0 : 0.0;
-      mat.uniforms.uDetailStrength!.value = preset.detailNoiseStrength;
-    }
+    applyWaterMaterialsQuality(this.lodMaterials, preset);
   }
 
   setLighting(cfg: TerrainLightingConfig): void {
     this.lastLighting = cfg;
-    if (!this.lodMaterials) return;
-    for (const mat of this.lodMaterials) {
-      const u = mat.uniforms;
-      (u.uSunDirection!.value as THREE.Vector3).copy(cfg.sunDirection).normalize();
-      (u.uSunColor!.value as THREE.Color).copy(cfg.sunColor);
-      (u.uSkyColor!.value as THREE.Color).copy(cfg.skyColor);
-      (u.uGroundColor!.value as THREE.Color).copy(cfg.groundColor);
-      (u.uFogColor!.value as THREE.Color).copy(cfg.fogColor);
-      (u.uFogRange!.value as THREE.Vector2).set(cfg.fogNear, cfg.fogFar);
-    }
+    applyWaterMaterialsLighting(this.lodMaterials, cfg);
   }
 
   update(cameraPosition: readonly [number, number, number]): void {
     if (this.lastFlowSummary.wetCellCount > 0) {
       this.animTimeSec += 1 / 60;
-      this.syncTimeUniform();
+      applyWaterMaterialsTime(this.lodMaterials, this.animTimeSec);
     }
     const counts: [number, number, number] = [0, 0, 0];
     for (const chunk of this.chunks) {
@@ -177,45 +164,13 @@ export class WaterSurface implements RendererLayerPlugin {
     this.lastLodCounts = counts;
   }
 
-  private syncTimeUniform(): void {
-    if (!this.lodMaterials) return;
-    for (const mat of this.lodMaterials) mat.uniforms.uTime!.value = this.animTimeSec;
-  }
-
-  private createTierMaterials(): [THREE.ShaderMaterial, THREE.ShaderMaterial, THREE.ShaderMaterial] {
-    const m = this.metrics!;
-    const baseParams = {
-      elevationTex: this.flowField.getElevationTex()!,
-      flowTex: this.flowField.getFlowTex()!,
-      depthMip1Tex: this.flowField.getDepthMip1Tex()!,
-      depthMip2Tex: this.flowField.getDepthMip2Tex()!,
-      channelMaskTex: this.flowField.getChannelMaskTex()!,
-      barrierMaskTex: this.flowField.getBarrierMaskTex()!,
-      noiseTex: this.flowField.getNoiseTex(),
-      sedimentPaletteTex: this.flowField.getSedimentPaletteTex(),
-      topSoilTex: this.flowField.getTopSoilTex()!,
-      landuseTex: this.flowField.getLanduseTex()!,
-      nx: m.nx, ny: m.ny, dx: m.dx,
-      verticalExaggeration: m.verticalExaggeration,
-      qualityPreset: this.quality.id,
-      reflectionsEnabled: this.quality.waterReflections,
-      detailStrength: this.quality.detailNoiseStrength,
-      mapLayerMode: this.mapLayerMode,
-    };
-    return [
-      createWaterShaderMaterial({ ...baseParams, lodLevel: 0 }),
-      createWaterShaderMaterial({ ...baseParams, lodLevel: 1 }),
-      createWaterShaderMaterial({ ...baseParams, lodLevel: 2 }),
-    ];
-  }
-
   private rebuildLodMaterials(): void {
     const prev = this.lodMaterials;
-    this.lodMaterials = this.createTierMaterials();
-    if (this.lastLighting) this.setLighting(this.lastLighting);
-    this.syncTimeUniform();
+    this.lodMaterials = createWaterLodMaterials(this.flowField, this.metrics!, this.quality, this.mapLayerMode);
+    if (this.lastLighting) applyWaterMaterialsLighting(this.lodMaterials, this.lastLighting);
+    applyWaterMaterialsTime(this.lodMaterials, this.animTimeSec);
     for (const chunk of this.chunks) chunk.mesh.material = this.lodMaterials[chunk.currentLod];
-    if (prev) for (const mat of prev) mat.dispose();
+    disposeWaterLodMaterials(prev);
   }
 
   private rebuildGrid(nx: number, ny: number, dx: number): void {
@@ -224,8 +179,8 @@ export class WaterSurface implements RendererLayerPlugin {
     this.boundDepthHeadroomM = 0.5;
     this.lastSimTimeSec = null;
 
-    this.lodMaterials = this.createTierMaterials();
-    if (this.lastLighting) this.setLighting(this.lastLighting);
+    this.lodMaterials = createWaterLodMaterials(this.flowField, this.metrics, this.quality, this.mapLayerMode);
+    if (this.lastLighting) applyWaterMaterialsLighting(this.lodMaterials, this.lastLighting);
 
     const partitions = computeChunkPartitions(this.metrics, DEFAULT_CHUNK_CELLS);
     this.chunks = partitions.map((bounds) => {
@@ -238,34 +193,14 @@ export class WaterSurface implements RendererLayerPlugin {
       return { bounds, mesh, geometry, lodIndices, currentLod: 0 };
     });
     this.lastLodCounts = [this.chunks.length, 0, 0];
-    this.syncWaterChunkVolumes();
-  }
-
-  private syncWaterChunkVolumes(): void {
-    if (!this.metrics) return;
-    syncChunkGeometryVolumes(this.chunks, this.flowField.getElevationData(), this.metrics);
-    const padY = this.boundDepthHeadroomM * this.metrics.verticalExaggeration;
-    for (const chunk of this.chunks) {
-      chunk.bounds.maxY += padY;
-      chunk.bounds.centerY = (chunk.bounds.minY + chunk.bounds.maxY) * 0.5;
-      chunk.bounds.radius = Math.hypot(
-        (chunk.bounds.maxX - chunk.bounds.minX) * 0.5,
-        (chunk.bounds.maxY - chunk.bounds.minY) * 0.5,
-        (chunk.bounds.maxZ - chunk.bounds.minZ) * 0.5,
-      );
-      chunk.geometry.boundingBox!.max.y = chunk.bounds.maxY;
-      chunk.geometry.boundingSphere!.center.y = chunk.bounds.centerY;
-      chunk.geometry.boundingSphere!.radius = Math.max(1e-3, chunk.bounds.radius);
-    }
+    syncWaterChunkHeadroomVolumes(this.chunks, this.flowField.getElevationData(), this.metrics, this.boundDepthHeadroomM);
   }
 
   private disposeGpuResources(): void {
     for (const chunk of this.chunks) { this.group.remove(chunk.mesh); chunk.geometry.dispose(); }
     this.chunks = [];
-    if (this.lodMaterials) {
-      for (const mat of this.lodMaterials) mat.dispose();
-      this.lodMaterials = null;
-    }
+    disposeWaterLodMaterials(this.lodMaterials);
+    this.lodMaterials = null;
   }
 
   dispose(): void {

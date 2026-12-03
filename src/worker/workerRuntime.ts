@@ -5,6 +5,7 @@ import { CpuTsBackend } from '../core/swe/stepSwe';
 import { type DefenceSystem } from '../core/v2/defences';
 import { hydrateScenarioToArena, validateScenarioFileV1, type ScenarioFileV1 } from '../io/scenarioCodec';
 import { applyEditorBrush } from './brushApplier';
+import { buildInitialChannelMask, markCarvedChannelCells } from './channelMaskPacker';
 import {
   DOUBLE_BUFFER_SLOTS, FrameBufferPool, collectFrameTransferables, packRenderFrame, type FramePoolStats,
 } from './framePacker';
@@ -48,6 +49,7 @@ export class SimWorkerRuntime {
   private pool: FrameBufferPool | null = null;
   private boundaries: BoundarySpec[] = [];
   private gauges: GaugeStationSpec[] = [];
+  private channelMaskState: Uint8Array | null = null;
   private loadEpoch = 0;
   private terrainRevision = 0;
   private lastSentTerrainRevision = -1;
@@ -134,6 +136,7 @@ export class SimWorkerRuntime {
     });
     this.activeScenario = scenario;
     this.v2State = v2;
+    this.channelMaskState = buildInitialChannelMask(arena, scenario.id);
     this.loadEpoch++;
     this.pool = new FrameBufferPool(arena.config, DOUBLE_BUFFER_SLOTS, this.loadEpoch);
     this.terrainRevision++;
@@ -196,6 +199,9 @@ export class SimWorkerRuntime {
       return;
     }
     const res = applyEditorBrush(engine, brush, this.v2State?.defenceSystem);
+    if (brush.kind === 'carve_river' && this.channelMaskState) {
+      markCarvedChannelCells(this.channelMaskState, engine.arena.config.nx, engine.arena.config.ny, brush.centerX, brush.centerY, brush.radiusCells);
+    }
     this.v2State?.invalidateDamageCache();
     if (res.massResetNeeded) engine.resetMassLedger();
     if (res.terrainChanged) this.terrainRevision++;
@@ -281,7 +287,9 @@ export class SimWorkerRuntime {
     const includeTerrain = this.terrainRevision !== this.lastSentTerrainRevision;
     const frame = packRenderFrame(this.engine.arena, slot, {
       loadEpoch: this.loadEpoch, simTimeSec: this.engine.getSimTimeSec(),
-      terrainRevision: this.terrainRevision, includeTerrain, ...this.engine.getWeatherState(),
+      terrainRevision: this.terrainRevision, includeTerrain,
+      channelMask: this.channelMaskState, scenarioId: this.activeScenario?.id,
+      ...this.engine.getWeatherState(),
     });
     if (includeTerrain) this.lastSentTerrainRevision = this.terrainRevision;
     const transfer = collectFrameTransferables(frame);
@@ -326,6 +334,6 @@ export class SimWorkerRuntime {
     this.stopTimer();
     this.running = false;
     this.engine?.dispose();
-    this.engine = null; this.v2State = null; this.pool = null; this.activeScenario = null;
+    this.engine = null; this.v2State = null; this.pool = null; this.activeScenario = null; this.channelMaskState = null;
   }
 }

@@ -82,6 +82,7 @@ export interface RenderFrameTransfer {
   readonly elevation?: Float32Array;
   readonly landuse?: Uint8Array;
   readonly topSoilMaterial?: Uint8Array;
+  readonly channelMask?: Uint8Array;
   readonly edgeLayerDepthM?: Float32Array;
 }
 

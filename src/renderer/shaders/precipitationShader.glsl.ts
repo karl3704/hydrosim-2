@@ -86,6 +86,7 @@ export const PRECIPITATION_FRAGMENT_SHADER = /* glsl */ `
 precision highp float;
 
 uniform float uIntensity;
+uniform float uOpacityScale;
 uniform vec3 uRainColor;
 uniform vec3 uSnowColor;
 
@@ -100,7 +101,7 @@ void main() {
   float taper = mix(rainTaper, 0.92, vSnowMix);
   float rainAlpha = mix(0.36, 0.78, uIntensity) * taper;
   float snowAlpha = mix(0.55, 0.92, uIntensity) * taper;
-  float alpha = mix(rainAlpha, snowAlpha, vSnowMix) * vHeightFade;
+  float alpha = mix(rainAlpha, snowAlpha, vSnowMix) * vHeightFade * uOpacityScale;
   if (alpha <= 0.01) discard;
 
   vec3 color = mix(uRainColor, uSnowColor, vSnowMix);
@@ -119,6 +120,7 @@ export function createPrecipitationShaderMaterial(): THREE.ShaderMaterial {
     uniforms: {
       uTime: { value: 0 },
       uIntensity: { value: 0 },
+      uOpacityScale: { value: 1.0 },
       uBoxBaseY: { value: 0 },
       uBoxHeight: { value: 180 },
       uStreakLength: { value: 16 },

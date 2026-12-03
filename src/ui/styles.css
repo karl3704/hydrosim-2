@@ -127,7 +127,16 @@ html, body, #root {
   font-weight: 500;
 }
 .hs-speed-select { max-width: 168px; min-width: 84px; }
+[data-tutorial-id="play"] { min-width: 78px; }
+.hs-speed-actual-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  flex-shrink: 0;
+}
 .hs-speed-actual { flex-shrink: 0; white-space: nowrap; }
+.hs-speed-actual.is-hidden { visibility: hidden; pointer-events: none; }
 .hs-btn-wrap {
   white-space: normal;
   height: auto;
@@ -611,7 +620,7 @@ html, body, #root {
 .hs-swatch-levee { background: linear-gradient(180deg, #dfd5b8 28%, #5b8c42 28%, #5b8c42 54%, #8e6b45 54%); }
 .hs-swatch-wall { background: linear-gradient(180deg, #f2efe6 30%, #c4cdd6 30%, #c4cdd6 74%, #4a5562 74%); }
 .hs-swatch-mobile { background: #f06514; }
-.hs-swatch-sill { background: linear-gradient(180deg, #c89b3c 36%, #dce2e8 36%, #dce2e8 72%, #5c6670 72%); }
+.hs-swatch-sill { background: linear-gradient(180deg, #e6ebf0 36%, #9aa6b2 36%, #9aa6b2 72%, #55606b 72%); }
 
 .hs-float-card {
   pointer-events: auto;
@@ -976,6 +985,7 @@ html, body, #root {
   }
   .hs-scenario-select { max-width: 150px; min-width: 90px; }
   .hs-speed-select { max-width: 108px; }
+  .hs-speed-actual-slot:has(.is-hidden) { display: none; }
   .hs-readout-bar { flex-wrap: wrap; gap: 10px; }
 }
 

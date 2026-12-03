@@ -12,9 +12,11 @@ import { cellToWorldXZ, sampleElevationBilinear, type TerrainGridMetrics } from 
 export {
   BARRIER_VISUAL_HEIGHT_SCALE,
   classifyBarrierFreeboardKind,
+  classifyBarrierSegments,
   computeBarrierPlacements,
   sampleBarrierBankElevationM,
   SPILLWAY_SILL_MAX_FREEBOARD_M,
+  SPILLWAY_SILL_MIN_CREST_DROP_M,
   type BarrierInstanceTransform,
   type BarrierSegmentSpec,
   type BarrierVisualKind,

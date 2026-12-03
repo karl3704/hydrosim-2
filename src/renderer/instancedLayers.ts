@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { type Season } from '../core/state/vegetationSpecs';
 import {
-  createInstancedLayerMaterials, createMatrixScratch, writeBarrierInstanceMatrices,
-  writeGaugeInstanceMatrices, writeTreeInstanceMatrices, type LayerMeshKey,
+  applyInstancedMapLayerStyle, createInstancedLayerMaterials, createMatrixScratch,
+  writeBarrierInstanceMatrices, writeGaugeInstanceMatrices, writeTreeInstanceMatrices,
+  type LayerMeshKey,
 } from './instancedMatrixWriters';
+import { type MapLayerMode } from './mapLayers';
 import {
   computeBarrierPlacements, computeGaugePlacements, computeTreePlacements,
   type BarrierSegmentSpec, type GaugeMarkerSpec,
@@ -98,6 +100,7 @@ export class InstancedLayers implements RendererLayerPlugin {
   }
 
   setVisible(visible: boolean): void { this.group.visible = visible; }
+  setMapLayerMode(mode: MapLayerMode): void { if (!this.disposed) applyInstancedMapLayerStyle(this.materials, mode); }
   setOnBarriersChanged(cb: ((barriers: readonly BarrierSegmentSpec[]) => void) | null): void { this.onBarriersChanged = cb; }
   getStats(): InstancedLayerStats { return { ...this.stats }; }
   getMesh(key: LayerMeshKey): THREE.InstancedMesh | null { return this.meshes[key] ?? null; }

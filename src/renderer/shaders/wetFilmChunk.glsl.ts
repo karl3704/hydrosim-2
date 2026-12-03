@@ -30,26 +30,33 @@ export function computeWetFilmVisibility(depthM: number): number {
  */
 export const WET_FILM_GLSL_CHUNK = /* glsl */ `
 vec4 sampleTerrainFlow(vec2 gridCoord) {
+  vec4 res = vec4(0.0);
   ivec2 maxC = ivec2(round(uGridSize)) - ivec2(1);
   if (uDetailNoiseStrength <= 0.5) {
     ivec2 c = clamp(ivec2(round(gridCoord)), ivec2(0), maxC);
-    return texelFetch(uFlowTex, c, 0);
+    res = texelFetch(uFlowTex, c, 0);
+  } else {
+    vec2 clampedG = clamp(gridCoord, vec2(0.0), vec2(maxC));
+    ivec2 c0 = ivec2(floor(clampedG));
+    ivec2 c1 = min(c0 + ivec2(1), maxC);
+    vec2 f = fract(clampedG);
+    vec4 f00 = texelFetch(uFlowTex, c0, 0);
+    vec4 f10 = texelFetch(uFlowTex, ivec2(c1.x, c0.y), 0);
+    vec4 f01 = texelFetch(uFlowTex, ivec2(c0.x, c1.y), 0);
+    vec4 f11 = texelFetch(uFlowTex, c1, 0);
+    res = mix(mix(f00, f10, f.x), mix(f01, f11, f.x), f.y);
   }
-  vec2 clampedG = clamp(gridCoord, vec2(0.0), vec2(maxC));
-  ivec2 c0 = ivec2(floor(clampedG));
-  ivec2 c1 = min(c0 + ivec2(1), maxC);
-  vec2 f = fract(clampedG);
-  vec4 f00 = texelFetch(uFlowTex, c0, 0);
-  vec4 f10 = texelFetch(uFlowTex, ivec2(c1.x, c0.y), 0);
-  vec4 f01 = texelFetch(uFlowTex, ivec2(c0.x, c1.y), 0);
-  vec4 f11 = texelFetch(uFlowTex, c1, 0);
-  return mix(mix(f00, f10, f.x), mix(f01, f11, f.x), f.y);
+  return res;
 }
 
 float computeWetFilmStrength(float h) {
-  if (h <= 0.00005) return 0.0;
-  if (h < 0.0001) return 0.34 * smoothstep(0.00005, 0.0001, h);
-  return 0.34 + 0.50 * smoothstep(0.0001, 0.005, h);
+  float s = 0.0;
+  if (h > 0.00005) {
+    s = h < 0.0001
+      ? 0.34 * smoothstep(0.00005, 0.0001, h)
+      : 0.34 + 0.50 * smoothstep(0.0001, 0.005, h);
+  }
+  return s;
 }
 
 vec3 applyWetFilmShading(
@@ -61,50 +68,44 @@ vec3 applyWetFilmShading(
   vec2 gridCoord,
   float snowMask
 ) {
+  vec3 finalCol = litColor;
   vec4 flow = sampleTerrainFlow(gridCoord);
   float h = max(0.0, flow.r);
   if (uMapLayerMode > 0.5) {
     float filmW = computeWetFilmStrength(h);
-    if (filmW <= 0.001) return litColor;
-    float speedW = flow.a;
-    float streakW = 0.0;
-    if (speedW > 0.015) {
-      vec2 dirW = flow.gb / max(speedW, 1e-4);
-      vec2 perpW = vec2(-dirW.y, dirW.x);
-      float wv = sin(dot(worldPos.xz, perpW) * 3.4) * 0.5 + 0.5;
-      float dr = sin(dot(worldPos.xz, dirW) * 1.2 - uTime * (1.8 + min(speedW, 2.0) * 1.6)) * 0.5 + 0.5;
-      streakW = wv * dr * smoothstep(0.015, 0.25, speedW);
+    if (filmW > 0.001) {
+      float speedW = flow.a;
+      float hatch = sin((worldPos.x * 0.85 + worldPos.z * 0.52) * 1.4 - uTime * (1.2 + min(speedW, 1.5) * 1.4)) * 0.5 + 0.5;
+      float stripeW = smoothstep(0.45, 0.82, hatch) * smoothstep(0.015, 0.20, speedW);
+      vec3 slopeCol = mix(vec3(0.455, 0.663, 0.867), vec3(0.28, 0.49, 0.74), stripeW * 0.36);
+      finalCol = mix(litColor, slopeCol, clamp(filmW * 0.82, 0.0, 0.78));
     }
-    vec3 slopeCol = mix(vec3(0.455, 0.663, 0.867), vec3(0.84, 0.93, 0.99), streakW * 0.45);
-    return mix(litColor, slopeCol, clamp(filmW * 0.78, 0.0, 0.72));
+  } else {
+    float film = computeWetFilmStrength(h) * (1.0 - snowMask * 0.85);
+    if (film > 0.001) {
+      vec3 wetTint = mix(litColor * mix(1.0, 0.64, film), vec3(0.18, 0.34, 0.42), film * 0.28);
+      float speed = flow.a;
+      float streak = 0.0;
+      if (speed > 0.02) {
+        vec2 dir = flow.gb / max(speed, 1e-4);
+        float p0 = fract(uTime * 0.36);
+        float p1 = fract(uTime * 0.36 + 0.5);
+        float pb = abs(2.0 * p0 - 1.0);
+        vec2 disp = dir * min(speed, 2.0) * 0.9;
+        vec2 uvA = worldPos.xz * 0.35 - disp * (p0 - 0.5);
+        vec2 uvB = worldPos.xz * 0.35 - disp * (p1 - 0.5) + vec2(1.7, 2.3);
+        float wA = sin(uvA.x * 3.1 + uvA.y * 2.7) * 0.5 + 0.5;
+        float wB = sin(uvB.x * 3.1 + uvB.y * 2.7) * 0.5 + 0.5;
+        streak = mix(wA, wB, pb) * smoothstep(0.02, 0.35, speed) * film * 0.14;
+      }
+      float ndotv = clamp(dot(litNormal, viewDir), 0.0, 1.0);
+      float filmFresnel = pow(1.0 - ndotv, 3.0) * film * 0.42;
+      vec3 skySheen = mix(uSkyColor * 0.92, vec3(0.62, 0.78, 0.88), 0.4);
+      vec3 halfVec = normalize(sunDir + viewDir);
+      float glint = pow(max(dot(litNormal, halfVec), 0.0), 84.0) * film * 0.38;
+      finalCol = mix(wetTint, skySheen, clamp(filmFresnel + streak, 0.0, 0.55)) + uSunColor * glint;
+    }
   }
-  float film = computeWetFilmStrength(h) * (1.0 - snowMask * 0.85);
-  if (film <= 0.001) return litColor;
-
-  // Darken wet ground slightly & tint gently toward cool sky-water sheen so 0.3-2 mm reads clearly wet
-  vec3 wetTint = mix(litColor * mix(1.0, 0.64, film), vec3(0.18, 0.34, 0.42), film * 0.28);
-
-  // Subtle flow-aligned sheen streaks along local velocity (zero extra hash calls)
-  float speed = flow.a;
-  float streak = 0.0;
-  if (speed > 0.02) {
-    vec2 dir = flow.gb / max(speed, 1e-4);
-    vec2 perp = vec2(-dir.y, dir.x);
-    float across = dot(worldPos.xz, perp);
-    float along = dot(worldPos.xz, dir);
-    float wave = sin(across * 3.8 + sin(along * 0.7) * 1.1) * 0.5 + 0.5;
-    float drift = sin(along * 1.4 - uTime * (1.8 + min(speed, 2.0) * 1.6)) * 0.5 + 0.5;
-    streak = wave * drift * smoothstep(0.02, 0.35, speed) * film * 0.14;
-  }
-
-  // Glossy grazing Fresnel + crisp wet sun glint
-  float ndotv = clamp(dot(litNormal, viewDir), 0.0, 1.0);
-  float filmFresnel = pow(1.0 - ndotv, 3.0) * film * 0.42;
-  vec3 skySheen = mix(uSkyColor * 0.92, vec3(0.62, 0.78, 0.88), 0.4);
-  vec3 halfVec = normalize(sunDir + viewDir);
-  float glint = pow(max(dot(litNormal, halfVec), 0.0), 84.0) * film * 0.38;
-
-  vec3 outCol = mix(wetTint, skySheen, clamp(filmFresnel + streak, 0.0, 0.55));
-  return outCol + uSunColor * glint;
+  return finalCol;
 }
 `;

@@ -46,12 +46,15 @@ vec4 fetchFlow(ivec2 c, ivec2 maxC) { return texelFetch(uFlowTex, clamp(c, ivec2
 int fetchMask(ivec2 c, ivec2 maxC) { return int(round(texelFetch(uBarrierMaskTex, clamp(c, ivec2(0), maxC), 0).r * 255.0)); }
 
 vec2 fetchLodMip(ivec2 cell) {
+  vec2 res = vec2(0.0);
   if (uLodLevel > 1.5) {
     ivec2 m2Max = textureSize(uDepthMip2Tex, 0) - ivec2(1);
-    return texelFetch(uDepthMip2Tex, clamp(cell >> 2, ivec2(0), m2Max), 0).rg;
+    res = texelFetch(uDepthMip2Tex, clamp(cell >> 2, ivec2(0), m2Max), 0).rg;
+  } else {
+    ivec2 m1Max = textureSize(uDepthMip1Tex, 0) - ivec2(1);
+    res = texelFetch(uDepthMip1Tex, clamp(cell >> 1, ivec2(0), m1Max), 0).rg;
   }
-  ivec2 m1Max = textureSize(uDepthMip1Tex, 0) - ivec2(1);
-  return texelFetch(uDepthMip1Tex, clamp(cell >> 1, ivec2(0), m1Max), 0).rg;
+  return res;
 }
 
 void main() {
@@ -164,18 +167,25 @@ ${WATER_SUBSTRATE_AND_LAYERS_GLSL}
 
 float checkBarrierFace(ivec2 cA, ivec2 cB, int bitFlag, float fracPos, out bool clip) {
   clip = false;
+  float res = 0.0;
   int m = int(round(texelFetch(uBarrierMaskTex, cA, 0).r * 255.0));
-  if ((m & bitFlag) == 0) return 0.0;
-  float hA = texelFetch(uFlowTex, cA, 0).r;
-  float hB = texelFetch(uFlowTex, cB, 0).r;
-  float etaA = texelFetch(uElevationTex, cA, 0).r + hA;
-  float etaB = texelFetch(uElevationTex, cB, 0).r + hB;
-  bool mismatch = (hA > uDryThreshold) != (hB > uDryThreshold);
-  if (!mismatch && abs(etaA - etaB) <= uBarrierStepM) return 0.0;
-  if (abs(fracPos - 0.5) < 0.34) { clip = true; return 0.0; }
-  if (fracPos >= 0.82 && hB > uDryThreshold && etaA > etaB + uBarrierStepM) return smoothstep(uBarrierStepM, 0.35, etaA - etaB);
-  if (fracPos <= 0.18 && hA > uDryThreshold && etaB > etaA + uBarrierStepM) return smoothstep(uBarrierStepM, 0.35, etaB - etaA);
-  return 0.0;
+  if ((m & bitFlag) != 0) {
+    float hA = texelFetch(uFlowTex, cA, 0).r;
+    float hB = texelFetch(uFlowTex, cB, 0).r;
+    float etaA = texelFetch(uElevationTex, cA, 0).r + hA;
+    float etaB = texelFetch(uElevationTex, cB, 0).r + hB;
+    bool mismatch = (hA > uDryThreshold) != (hB > uDryThreshold);
+    if (mismatch || abs(etaA - etaB) > uBarrierStepM) {
+      if (abs(fracPos - 0.5) < 0.34) {
+        clip = true;
+      } else if (fracPos >= 0.82 && hB > uDryThreshold && etaA > etaB + uBarrierStepM) {
+        res = smoothstep(uBarrierStepM, 0.35, etaA - etaB);
+      } else if (fracPos <= 0.18 && hA > uDryThreshold && etaB > etaA + uBarrierStepM) {
+        res = smoothstep(uBarrierStepM, 0.35, etaB - etaA);
+      }
+    }
+  }
+  return res;
 }
 
 float evaluateBarrierStep(vec2 gridCoord, out bool shouldDiscard) {
@@ -189,15 +199,15 @@ float evaluateBarrierStep(vec2 gridCoord, out bool shouldDiscard) {
     int cy = clamp(int(round(g.y)), 0, maxC.y);
     bool cx = false;
     foam = max(foam, checkBarrierFace(ivec2(c0.x, cy), ivec2(c0.x + 1, cy), 2, f.x, cx));
-    if (cx) { shouldDiscard = true; return 0.0; }
+    if (cx) shouldDiscard = true;
   }
-  if (c0.y < maxC.y && f.y > 0.01 && f.y < 0.99) {
+  if (!shouldDiscard && c0.y < maxC.y && f.y > 0.01 && f.y < 0.99) {
     int cx = clamp(int(round(g.x)), 0, maxC.x);
     bool cyClip = false;
     foam = max(foam, checkBarrierFace(ivec2(cx, c0.y), ivec2(cx, c0.y + 1), 8, f.y, cyClip));
-    if (cyClip) { shouldDiscard = true; return 0.0; }
+    if (cyClip) shouldDiscard = true;
   }
-  return foam;
+  return shouldDiscard ? 0.0 : foam;
 }
 
 void main() {
@@ -226,17 +236,18 @@ void main() {
   cleanCol = mix(cleanCol, vec3(0.10, 0.34, 0.48), bankRim * 0.28);
 
   vec4 subTurb = sampleUpstreamSubstrateTurbidity(vUv, vVelocity, vSpeed, vDepth);
-  float turbidity = subTurb.a;
+  float shallowChAtten = mix(1.0, mix(0.45, 1.0, smoothstep(0.01, 0.06, vDepth)), channelMask);
+  float turbidity = subTurb.a * shallowChAtten;
   vec3 bodyCol = mix(cleanCol, subTurb.rgb, turbidity * 0.78);
   bodyCol = mix(bodyCol, bodyCol * 1.18 + vec3(0.06, 0.09, 0.11), detail.streak * 0.42);
 
   float superCrit = smoothstep(1.0, 1.85, detail.froude) * smoothstep(0.015, 0.08, vDepth) * smoothstep(0.45, 1.1, vSpeed);
-  float rapidFoam = smoothstep(1.25, 2.8, vSpeed) * smoothstep(0.02, 0.10, vDepth) * 0.55;
-  float frontFoam = clamp(vEdge, 0.0, 1.0) * smoothstep(0.05, 0.25, vSpeed) * 0.62;
+  float rapidFoam = smoothstep(0.95, 2.6, vSpeed) * smoothstep(0.02, 0.10, vDepth) * 0.55;
+  float frontFoam = clamp(vEdge, 0.0, 1.0) * smoothstep(0.05, 0.25, vSpeed) * 0.68;
   float barrierFoam = barrierStep * 0.78;
   float foam = clamp(
-    (max(superCrit * 0.78, rapidFoam) + frontFoam) * (0.28 + 0.72 * detail.foamMask) +
-    barrierFoam * (0.52 + 0.48 * detail.foamMask),
+    max(superCrit * 0.78, rapidFoam) * (0.28 + 0.72 * detail.foamMask) +
+    (frontFoam + barrierFoam) * (0.60 + 0.40 * detail.foamMask),
     0.0, 0.92
   );
 
@@ -250,9 +261,12 @@ void main() {
   vec3 color = applyWaterSurfaceReflections(litBody, n, viewDir, sunDir);
   color = mix(color, vec3(0.95, 0.97, 0.99) * (ambient + diffuse * 0.9 + 0.16), foam);
 
+  float localLu = round(texture(uLanduseTex, vUv).r * 255.0);
+  float isUrbanSheet = (1.0 - channelMask) * step(0.5, localLu) * step(localLu, 1.5);
   float edgeNoise = detail.edgeJitter * min(vDepth * 0.30, 0.0025);
-  float feather = smoothstep(uDryThreshold, uFeatherDepth, vDepth + edgeNoise);
-  float baseMinAlpha = mix(0.34, 0.48, channelMask);
+  float featherEnd = mix(uFeatherDepth, 0.010, isUrbanSheet);
+  float feather = smoothstep(uDryThreshold, featherEnd, vDepth + edgeNoise);
+  float baseMinAlpha = mix(0.34, 0.48, channelMask) * (1.0 - 0.65 * isUrbanSheet);
   float alpha = clamp(mix(baseMinAlpha, 0.95, 1.0 - exp(-3.4 * vDepth)) * feather + (turbidity * 0.14 + foam * 0.38) * feather, 0.0, 0.97);
   if (alpha <= 0.008) discard;
   float fog = smoothstep(uFogRange.x, uFogRange.y, length(cameraPosition - vWorldPos));

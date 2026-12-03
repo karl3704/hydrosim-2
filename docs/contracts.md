@@ -156,6 +156,7 @@ export interface RenderFrameTransfer {
   readonly elevation?: Float32Array;         // One-shot: included ONLY when terrainRevision changed
   readonly landuse?: Uint8Array;             // One-shot: included ONLY when terrainRevision changed
   readonly topSoilMaterial?: Uint8Array;     // One-shot: layer-0 SoilMaterialId per cell (64 KB at 256²)
+  readonly channelMask?: Uint8Array;         // One-shot: R8 river/thalweg mask (0 or 255, 64 KB at 256²)
   readonly edgeLayerDepthM?: Float32Array;   // One-shot: cumulative layer bottom depths [m] [cols * rows]
 }
 

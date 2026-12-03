@@ -41,7 +41,7 @@ function createTransferHarness(): {
         for (const buf of [f.waterDepth, f.velX, f.velY, f.surfaceMoisture, f.snowSwe, f.edgeCurtainRgba]) {
           expect(buf.buffer.byteLength).toBe(0);
         }
-        for (const opt of [f.elevation, f.landuse, f.topSoilMaterial, f.edgeLayerDepthM]) {
+        for (const opt of [f.elevation, f.landuse, f.topSoilMaterial, f.channelMask, f.edgeLayerDepthM]) {
           if (opt) expect(opt.buffer.byteLength).toBe(0);
         }
       }
@@ -100,7 +100,8 @@ describe('FrameBufferPool & framePacker', () => {
     expect(frame.edgeCurtainRgba[7]!).toBeLessThan(255);
 
     const xfer = collectFrameTransferables(frame);
-    expect(xfer.length).toBe(10); // 6 reusable + elevation + landuse + topSoilMaterial + edgeLayerDepthM
+    expect(xfer.length).toBe(11); // 6 reusable + elevation + landuse + topSoilMaterial + channelMask + edgeLayerDepthM
+    expect(frame.channelMask?.length).toBe(256);
     expect(frame.edgeLayerDepthM?.length).toBe(dims.cols * 6);
   });
 
@@ -154,15 +155,17 @@ describe('Zero-Copy Transferable Ping-Pong Worker Cycle', () => {
     expect(frame0.elevation?.length).toBe(32 * 32);
     expect(frame0.landuse?.length).toBe(32 * 32);
     expect(frame0.topSoilMaterial?.length).toBe(32 * 32);
+    expect(frame0.channelMask?.length).toBe(32 * 32);
     expect(runtime.getPoolStats()).toMatchObject({ availableCount: 1, inFlightCount: 1, totalAcquired: 1, totalReleased: 0 });
 
-    // 2. Step while frame0 is still on Main Thread -> uses 2nd ping-pong slot, omits elevation/landuse/topSoilMaterial
+    // 2. Step while frame0 is still on Main Thread -> uses 2nd ping-pong slot, omits one-shot terrain buffers
     client.stepOnce(1.0);
     expect(receivedFrames.length).toBe(2);
     const frame1 = receivedFrames[1]!;
     expect(frame1.elevation).toBeUndefined();
     expect(frame1.landuse).toBeUndefined();
     expect(frame1.topSoilMaterial).toBeUndefined();
+    expect(frame1.channelMask).toBeUndefined();
     expect(frame1.simTimeSec).toBeGreaterThan(0);
     expect(runtime.getPoolStats()).toMatchObject({ availableCount: 0, inFlightCount: 2, totalAcquired: 2, totalReleased: 0 });
 
@@ -207,25 +210,16 @@ describe('Zero-Copy Transferable Ping-Pong Worker Cycle', () => {
     client.returnFrameBuffer(brushFrame);
 
     client.applyBrush({
-      kind: 'paint_landuse',
-      centerX: 10,
-      centerY: 10,
-      radiusCells: 2,
-      landuseId: VEG_TYPES.URBAN,
-      vegType: VEG_TYPES.URBAN,
-      vegAgeYears: 0,
+      kind: 'paint_landuse', centerX: 10, centerY: 10, radiusCells: 2,
+      landuseId: VEG_TYPES.URBAN, vegType: VEG_TYPES.URBAN, vegAgeYears: 0,
     });
     const landuseFrame = receivedFrames[receivedFrames.length - 1]!;
     expect(landuseFrame.terrainRevision).toBe(3);
     expect(landuseFrame.landuse?.[10 * 32 + 10]).toBe(VEG_TYPES.URBAN);
     client.returnFrameBuffer(landuseFrame);
 
-    // paint_soil also triggers terrainRevision & re-sends one-shot edgeLayerDepthM
     client.applyBrush({
-      kind: 'paint_soil',
-      centerX: 0,
-      centerY: 0,
-      radiusCells: 2,
+      kind: 'paint_soil', centerX: 0, centerY: 0, radiusCells: 2,
       layers: DEFAULT_SOIL_PROFILES.clayHillslope!.layers,
     });
     const soilFrame = receivedFrames[receivedFrames.length - 1]!;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { type MapLayerMode } from './mapLayers';
 import {
   type QualityPresetConfig,
   type QualityPresetId,
@@ -104,7 +105,7 @@ export class PrecipitationLayer implements RendererLayerPlugin {
   private maxStreaks = STREAK_BUDGET_BY_QUALITY.pi5; private activeStreaks = 0;
   private rainMmPerHr = 0; private visualIntensity = 0; private airTempC = 18;
   private snowRefElevationM = 0; private snowlineElevationM = Number.POSITIVE_INFINITY;
-  private simRunning = false; private animTimeSec = 0; private lastTerrainRevision = -1; private disposed = false;
+  private simRunning = false; private animTimeSec = 0; private lastTerrainRevision = -1; private opacityScale = 1; private disposed = false;
 
   constructor() {
     this.group.name = 'HydroSimPrecipitationGroup';
@@ -112,6 +113,10 @@ export class PrecipitationLayer implements RendererLayerPlugin {
   }
 
   setSimulationRunning(running: boolean): void { this.simRunning = running; }
+  setMapLayerMode(mode: MapLayerMode): void {
+    this.opacityScale = mode === 'waterways' ? 0.25 : 1.0;
+    if (this.material) this.material.uniforms.uOpacityScale!.value = this.opacityScale;
+  }
   getVisualIntensity(): number { return this.visualIntensity; }
 
   getStats(): PrecipitationLayerStats {
@@ -215,6 +220,7 @@ export class PrecipitationLayer implements RendererLayerPlugin {
     const u = this.material.uniforms;
     u.uTime!.value = this.animTimeSec;
     u.uIntensity!.value = this.visualIntensity;
+    u.uOpacityScale!.value = this.opacityScale;
     u.uBoxBaseY!.value = this.minZ - 4;
     u.uBoxHeight!.value = boxHeight;
     u.uStreakLength!.value = streakLen;
@@ -225,14 +231,9 @@ export class PrecipitationLayer implements RendererLayerPlugin {
   }
 
   private disposeMesh(): void {
-    if (this.lines) {
-      this.group.remove(this.lines);
-      this.lines = null;
-    }
-    this.geometry?.dispose();
-    this.geometry = null;
-    this.material?.dispose();
-    this.material = null;
+    if (this.lines) { this.group.remove(this.lines); this.lines = null; }
+    this.geometry?.dispose(); this.geometry = null;
+    this.material?.dispose(); this.material = null;
   }
 
   dispose(): void {

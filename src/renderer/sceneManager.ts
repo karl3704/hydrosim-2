@@ -191,6 +191,8 @@ export class SceneManager implements RendererBridge {
     this.mapLayerMode = mode;
     this.terrainMesh.setMapLayerMode(mode);
     this.waterSurface.setMapLayerMode(mode);
+    this.instancedLayers.setMapLayerMode(mode);
+    this.precipitationLayer.setMapLayerMode(mode);
   }
   getCurtainExaggeration(): number { return this.geologyCurtain.getCurtainExaggeration(); }
   setCurtainExaggeration(factor: number): void { this.geologyCurtain.setCurtainExaggeration(factor); }

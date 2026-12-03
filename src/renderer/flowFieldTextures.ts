@@ -145,6 +145,7 @@ export class FlowFieldTextures {
 
     const cellCount = this.nx * this.ny;
     let terrainUpdated = gridChanged;
+    let channelMaskCaptured = false;
     const revChanged = gridChanged || frame.terrainRevision !== this.lastTerrainRevision;
     if (revChanged) {
       if (frame.elevation && frame.elevation.length === cellCount) {
@@ -162,7 +163,13 @@ export class FlowFieldTextures {
         this.topSoilMaterial.set(frame.topSoilMaterial);
         this.topSoilTex!.needsUpdate = true;
       }
-      if (frame.elevation || frame.landuse || frame.topSoilMaterial) {
+      if (frame.channelMask && frame.channelMask.length === cellCount) {
+        this.channelMask.set(frame.channelMask);
+        this.channelMaskTex!.needsUpdate = true;
+        this.channelCaptured = true;
+        channelMaskCaptured = true;
+      }
+      if (frame.elevation || frame.landuse || frame.topSoilMaterial || frame.channelMask) {
         this.lastTerrainRevision = frame.terrainRevision;
       }
     }
@@ -176,7 +183,6 @@ export class FlowFieldTextures {
     this.depthMip1Tex!.needsUpdate = true;
     this.depthMip2Tex!.needsUpdate = true;
 
-    let channelMaskCaptured = false;
     if (!this.channelCaptured) {
       buildChannelMaskFromDepth(frame.waterDepth, this.channelMask, CHANNEL_MASK_DEPTH_M);
       this.channelMaskTex!.needsUpdate = true;
@@ -199,19 +205,12 @@ export class FlowFieldTextures {
     this.channelCaptured = false;
 
     const cellCount = nx * ny;
-    const m1W = Math.ceil(nx / 2);
-    const m1H = Math.ceil(ny / 2);
-    const m2W = Math.ceil(nx / 4);
-    const m2H = Math.ceil(ny / 4);
-
-    this.elevation = new Float32Array(cellCount);
-    this.flowRgba = new Float32Array(cellCount * 4);
-    this.depthMip1 = new Float32Array(m1W * m1H * 2);
-    this.depthMip2 = new Float32Array(m2W * m2H * 2);
-    this.channelMask = new Uint8Array(cellCount);
-    this.barrierMask = new Uint8Array(cellCount);
-    this.landuse = new Uint8Array(cellCount);
-    this.topSoilMaterial = new Uint8Array(cellCount).fill(4); // Default loam until first terrain frame
+    const m1W = Math.ceil(nx / 2), m1H = Math.ceil(ny / 2);
+    const m2W = Math.ceil(nx / 4), m2H = Math.ceil(ny / 4);
+    this.elevation = new Float32Array(cellCount); this.flowRgba = new Float32Array(cellCount * 4);
+    this.depthMip1 = new Float32Array(m1W * m1H * 2); this.depthMip2 = new Float32Array(m2W * m2H * 2);
+    this.channelMask = new Uint8Array(cellCount); this.barrierMask = new Uint8Array(cellCount);
+    this.landuse = new Uint8Array(cellCount); this.topSoilMaterial = new Uint8Array(cellCount).fill(4);
 
     this.elevationTex = makeTex(this.elevation, nx, ny, THREE.RedFormat, THREE.FloatType, false);
     this.flowTex = makeTex(this.flowRgba, nx, ny, THREE.RGBAFormat, THREE.FloatType, false);

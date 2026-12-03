@@ -1,4 +1,5 @@
 import { type SimStateArena } from '../core/state/arena';
+import { packChannelMask } from './channelMaskPacker';
 import { packEdgeLayerDepths } from './edgeCurtainPacker';
 import { type RenderFrameTransfer } from './protocolFrame';
 
@@ -7,14 +8,17 @@ export interface TerrainOneShotBuffers {
   readonly elevation: Float32Array;
   readonly landuse: Uint8Array;
   readonly topSoilMaterial: Uint8Array;
+  readonly channelMask: Uint8Array;
   readonly edgeLayerDepthM: Float32Array;
 }
 
-/** Packs one-shot elevation, landuse, topsoil material ID, and edge stratigraphy depths. */
+/** Packs one-shot elevation, landuse, topsoil material ID, river channel mask, and edge stratigraphy depths. */
 export function packTerrainOneShotBuffers(
   arena: SimStateArena,
   edgeCols: number,
   edgeRows: number,
+  persistedChannelMask?: Uint8Array | null,
+  scenarioId?: string,
 ): TerrainOneShotBuffers {
   const edgeLayerDepthM = new Float32Array(edgeCols * edgeRows);
   packEdgeLayerDepths(arena, edgeLayerDepthM);
@@ -22,6 +26,7 @@ export function packTerrainOneShotBuffers(
     elevation: new Float32Array(arena.z),
     landuse: new Uint8Array(arena.landuseId),
     topSoilMaterial: new Uint8Array(arena.layerMatId.subarray(0, arena.cellCount)),
+    channelMask: packChannelMask(arena, persistedChannelMask, scenarioId),
     edgeLayerDepthM,
   };
 }
@@ -37,6 +42,7 @@ export function appendOneShotTransferables(
   pushUnique(frame.elevation?.buffer as ArrayBuffer | undefined);
   pushUnique(frame.landuse?.buffer as ArrayBuffer | undefined);
   pushUnique(frame.topSoilMaterial?.buffer as ArrayBuffer | undefined);
+  pushUnique(frame.channelMask?.buffer as ArrayBuffer | undefined);
   pushUnique(frame.edgeLayerDepthM?.buffer as ArrayBuffer | undefined);
   return target;
 }
