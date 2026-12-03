@@ -5,8 +5,8 @@ export const deOpenData: Record<keyof typeof enOpenData, string> = {
   'panel.openData.soilLabel': 'Bodenschichten',
   'panel.openData.soilFetchBtn': 'Boden von SoilGrids laden',
   'panel.openData.soilFetching': 'Frage SoilGrids an…',
-  'panel.openData.soilRegionalHint': 'Ein bearbeitbares regionales Bodenprofil wird verwendet. Optional liefert ISRIC SoilGrids die gemessene Bodenart in der Gebietsmitte.',
-  'panel.openData.soilFromSoilGrids': 'Boden bis 2 m aus ISRIC SoilGrids (250-m-Raster, Gebietsmitte); tieferer Fels aus dem Regionalprofil.',
+  'panel.openData.soilRegionalHint': 'Ein bearbeitbares regionales Bodenprofil gilt für das ganze Gebiet. Optional liefert ISRIC SoilGrids den gemessenen Boden in der Gebietsmitte.',
+  'panel.openData.soilFromSoilGrids': 'Ein Bodenprofil für das ganze Gebiet: obere 2 m von ISRIC SoilGrids, gemessen in der Gebietsmitte (250-m-Raster); tieferer Fels aus dem Regionalprofil.',
   'panel.openData.soilFallback.unavailable': 'SoilGrids ist gerade überlastet oder offline. Stattdessen wird das bearbeitbare Profil „{region}“ verwendet.',
   'panel.openData.soilFallback.rate_limited': 'SoilGrids begrenzt gerade die Anfragen – in einer Minute erneut versuchen. Bis dahin gilt das bearbeitbare Profil „{region}“.',
   'panel.openData.soilFallback.network': 'SoilGrids ist von diesem Browser aus nicht erreichbar. Stattdessen wird das bearbeitbare Profil „{region}“ verwendet.',
@@ -24,5 +24,5 @@ export const deOpenData: Record<keyof typeof enOpenData, string> = {
   'panel.openData.soilDepthRange': '{from}–{to} m',
   'panel.openData.soilLayerAria': 'Bodenmaterial der Schicht {n}',
   'panel.openData.soilResetEdits': 'Manuelle Änderungen zurücksetzen',
-  'panel.openData.soilEditableNote': 'Alle importierten Ebenen bleiben danach mit den Editor-Pinseln bearbeitbar.',
+  'panel.openData.soilEditableNote': 'Alle importierten Ebenen bleiben danach bearbeitbar – andere Böden (z. B. an Hängen) mit dem Boden-Pinsel malen.',
 };

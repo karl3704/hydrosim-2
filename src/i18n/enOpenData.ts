@@ -3,8 +3,8 @@ export const enOpenData = {
   'panel.openData.soilLabel': 'Soil Layers',
   'panel.openData.soilFetchBtn': 'Load SoilGrids Soil',
   'panel.openData.soilFetching': 'Asking SoilGrids…',
-  'panel.openData.soilRegionalHint': 'Using an editable regional soil profile. Optionally ask ISRIC SoilGrids for measured soil texture at the area centre.',
-  'panel.openData.soilFromSoilGrids': 'Topsoil to 2 m from ISRIC SoilGrids (250 m grid, area centre); deeper rock from the regional profile.',
+  'panel.openData.soilRegionalHint': 'One editable regional soil profile is used for the whole area. Optionally ask ISRIC SoilGrids for the measured soil at the area centre.',
+  'panel.openData.soilFromSoilGrids': 'One soil profile for the whole area: top 2 m measured by ISRIC SoilGrids at the area centre (250 m grid), deeper rock from the regional profile.',
   'panel.openData.soilFallback.unavailable': 'SoilGrids is busy or offline right now. Using the editable “{region}” profile instead.',
   'panel.openData.soilFallback.rate_limited': 'SoilGrids is limiting requests — try again in a minute. Using the editable “{region}” profile for now.',
   'panel.openData.soilFallback.network': 'SoilGrids could not be reached from this browser. Using the editable “{region}” profile instead.',
@@ -22,5 +22,5 @@ export const enOpenData = {
   'panel.openData.soilDepthRange': '{from}–{to} m',
   'panel.openData.soilLayerAria': 'Soil material of layer {n}',
   'panel.openData.soilResetEdits': 'Undo manual changes',
-  'panel.openData.soilEditableNote': 'Every imported layer stays editable afterwards with the editor brushes.',
+  'panel.openData.soilEditableNote': 'Every imported layer stays editable afterwards — paint different soils (e.g. on slopes) with the soil brush.',
 } as const;
