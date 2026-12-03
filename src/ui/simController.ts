@@ -133,6 +133,10 @@ export class SimController {
     } catch (err) { this.updateState({ notice: classifyLidarImportError(err) }); return null; }
   }
 
+  loadOpenDataDem(dem: RawDemGrid, options?: Omit<LidarImportOptions, 'provenanceSource' | 'idPrefix'>): LidarImportResult | null {
+    return this.loadLidarDem(dem, { ...options, provenanceSource: 'open-data', idPrefix: 'opendata' });
+  }
+
   async importLidarBytes(filename: string, bytes: ArrayBuffer, options?: LidarImportOptions): Promise<LidarImportResult | null> {
     if (this.disposed) return null;
     try {

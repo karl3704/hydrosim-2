@@ -57,13 +57,14 @@ function sanitizeDisplayName(filename?: string, explicitName?: string): string {
   return safe.slice(0, 80);
 }
 
-function buildScenarioId(displayName: string): string {
+function buildScenarioId(displayName: string, idPrefix = 'lidar'): string {
   const slug = displayName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
-  return `lidar-${slug || 'dem'}`;
+  const safePrefix = idPrefix.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'lidar';
+  return `${safePrefix}-${slug || 'dem'}`;
 }
 
 function buildDefaultSoilColumn(nLayers: number): SoilLayerTemplate[] {
@@ -163,12 +164,15 @@ function buildBoundedDescription(
   maxZ: number,
   crs: string | undefined,
   lang: 'en' | 'de',
+  source: 'local-lidar' | 'open-data',
 ): string {
   const crsPart = crs ? ` · ${crs}` : '';
-  const text =
-    lang === 'de'
-      ? `Importiertes LiDAR-Gelände (${Math.round(widthM)}×${Math.round(heightM)} m, ${dx.toFixed(1)} m/Zelle, ${minZ.toFixed(0)}–${maxZ.toFixed(0)} m${crsPart}).`
-      : `Imported LiDAR terrain (${Math.round(widthM)}×${Math.round(heightM)} m, ${dx.toFixed(1)} m/cell, ${minZ.toFixed(0)}–${maxZ.toFixed(0)} m${crsPart}).`;
+  const lead =
+    source === 'open-data'
+      ? (lang === 'de' ? 'Importiertes Online-DGM' : 'Imported online DEM')
+      : (lang === 'de' ? 'Importiertes LiDAR-Gelände' : 'Imported LiDAR terrain');
+  const unitCell = lang === 'de' ? 'm/Zelle' : 'm/cell';
+  const text = `${lead} (${Math.round(widthM)}×${Math.round(heightM)} m, ${dx.toFixed(1)} ${unitCell}, ${minZ.toFixed(0)}–${maxZ.toFixed(0)} m${crsPart}).`;
   return text.slice(0, SCENARIO_LIMITS.maxStringLen);
 }
 
@@ -183,16 +187,18 @@ export function buildScenarioFromDem(
   const season: Season = options.season ?? 'summer';
   const grid = createGridConfig({ nx, ny, dx, nLayers });
   const displayName = sanitizeDisplayName(options.filename, options.name);
+  const provenanceSource = options.provenanceSource ?? 'local-lidar';
+  const idPrefix = options.idPrefix ?? (provenanceSource === 'open-data' ? 'opendata' : 'lidar');
   const crsClean = dem.crs?.trim().slice(0, 80) || undefined;
   const { landuse, vegAge } = buildSlopeLanduseRasters(elevation, nx, ny, dx);
 
   const scenario: ScenarioFileV1 = {
     schemaVersion: SCENARIO_SCHEMA_VERSION,
-    id: buildScenarioId(displayName),
+    id: buildScenarioId(displayName, idPrefix),
     name: { en: displayName, de: displayName },
     description: {
-      en: buildBoundedDescription(nx * dx, ny * dx, dx, minElevationM, maxElevationM, crsClean, 'en'),
-      de: buildBoundedDescription(nx * dx, ny * dx, dx, minElevationM, maxElevationM, crsClean, 'de'),
+      en: buildBoundedDescription(nx * dx, ny * dx, dx, minElevationM, maxElevationM, crsClean, 'en', provenanceSource),
+      de: buildBoundedDescription(nx * dx, ny * dx, dx, minElevationM, maxElevationM, crsClean, 'de', provenanceSource),
     },
     grid,
     season,
@@ -214,7 +220,7 @@ export function buildScenarioFromDem(
       spinUpSteps: 0,
     },
     provenance: {
-      source: 'local-lidar',
+      source: provenanceSource,
       ...(crsClean ? { crs: crsClean } : {}),
       manualEditsApplied: false,
     },

@@ -1,4 +1,5 @@
 import { LidarImportError, type LidarImportResult } from '../io/lidarImport';
+import { OpenDataDemError } from '../io/openData/geoBbox';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type PresetId } from '../presets/presetRegistry';
 import {
@@ -40,16 +41,18 @@ export function classifyJsonImportError(err: unknown): ControllerNotice {
 
 export function classifyLidarImportError(err: unknown): ControllerNotice {
   const raw = err instanceof Error ? err.message : String(err);
-  if (typeof console !== 'undefined') console.warn('[HydroSim] LiDAR import error:', raw);
+  if (typeof console !== 'undefined') console.warn('[HydroSim] DEM import error:', raw);
+  if (err instanceof OpenDataDemError) return { kind: 'error', code: err.code, detail: raw };
   const code = err instanceof LidarImportError ? err.code : 'lidar_parse_error';
   return { kind: 'error', code, detail: raw };
 }
 
 export function buildLidarImportedNotice(result: LidarImportResult): ControllerNotice {
   const { scenario, summary } = result;
+  const code = scenario.provenance?.source === 'open-data' ? 'open_data_imported' : 'lidar_imported';
   return {
     kind: 'info',
-    code: 'lidar_imported',
+    code,
     detail: scenario.name.en,
     localizedName: scenario.name,
     gridLabel: `${summary.nx}×${summary.ny}`,

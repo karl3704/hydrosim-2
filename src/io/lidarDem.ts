@@ -14,7 +14,7 @@ export class LidarImportError extends Error {
   }
 }
 
-export type LidarSourceFormat = 'geotiff' | 'esri-ascii';
+export type LidarSourceFormat = 'geotiff' | 'esri-ascii' | 'aws-terrarium' | 'copernicus-glo30';
 export type LidarResampleMode = 'average' | 'bilinear';
 
 export interface RawDemGrid {
@@ -55,6 +55,10 @@ export interface LidarImportOptions {
   readonly overrideDxM?: number;
   readonly nLayers?: number;
   readonly season?: Season;
+  /** Provenance tag for ScenarioFileV1 (defaults to 'local-lidar'). */
+  readonly provenanceSource?: 'local-lidar' | 'open-data';
+  /** Optional scenario ID prefix (defaults to 'lidar'). */
+  readonly idPrefix?: string;
 }
 
 export interface ResampleGridPlan {

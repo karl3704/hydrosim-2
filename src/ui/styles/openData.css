@@ -1,0 +1,145 @@
+/* ── Online Open-Data DEM & BBox Picker Dialog (Swiss Cartography) ──────── */
+.hs-opendata-trigger {
+  width: 100%;
+  justify-content: center;
+  gap: 6px;
+}
+
+.hs-opendata-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--hs-border-strong);
+  border-radius: calc(var(--hs-radius) + 2px);
+  background: var(--hs-surface);
+  color: var(--hs-ink);
+  box-shadow: 0 18px 48px rgba(28, 37, 44, 0.24);
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(100dvh - 28px);
+  overflow: hidden;
+}
+
+.hs-opendata-dialog::backdrop {
+  background: rgba(28, 37, 44, 0.34);
+  backdrop-filter: blur(2px);
+}
+
+.hs-opendata-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 15px 16px;
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+}
+
+.hs-opendata-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hs-opendata-title {
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--hs-ink);
+}
+
+.hs-opendata-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hs-opendata-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hs-opendata-map-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hs-opendata-map-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hs-opendata-btn-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.hs-bbox-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 580 / 264;
+  border-radius: var(--hs-radius);
+  border: 1px solid var(--hs-border-strong);
+  background: #ebe8df;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.hs-bbox-canvas:active {
+  cursor: grabbing;
+}
+
+.hs-bbox-canvas.is-draw {
+  cursor: crosshair;
+}
+
+.hs-opendata-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hs-opendata-coord-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.hs-opendata-coord-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--hs-ink-secondary);
+}
+
+.hs-opendata-staged {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hs-opendata-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hs-border);
+}
+
+@media (max-width: 580px) {
+  .hs-opendata-controls {
+    grid-template-columns: 1fr;
+  }
+  .hs-opendata-coord-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

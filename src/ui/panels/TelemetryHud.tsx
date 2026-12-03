@@ -11,6 +11,7 @@ import { formatDischarge, formatRainRate, formatSimTime } from '../formatters';
 import { ChevronIcon, PlayIcon, SlidersIcon, ToolIcon } from '../icons';
 import { type ControllerNotice, type GaugePeakRecord } from '../simControllerState';
 import { DiagnosticsDrawer } from './DiagnosticsDrawer';
+import { formatNoticeMessage } from './noticeFormatter';
 
 export interface TelemetryHudProps {
   readonly locale: Locale;
@@ -38,52 +39,6 @@ export interface TelemetryHudProps {
   readonly onDismissNotice: () => void;
   readonly onDismissStartHint: () => void;
   readonly onQuickStart: () => void;
-}
-
-function formatNoticeMessage(notice: ControllerNotice, locale: Locale, t: Translator): string {
-  const localizedName = notice.localizedName ? notice.localizedName[locale] : notice.detail;
-  const localizedSizeKb = notice.sizeKb
-    ? (locale === 'de' ? notice.sizeKb.replace('.', ',') : notice.sizeKb)
-    : '0';
-  const localizedDxM = notice.dxM
-    ? (locale === 'de' ? notice.dxM.replace('.', ',') : notice.dxM)
-    : '1';
-  switch (notice.code) {
-    case 'imported':
-      return t('panel.io.imported', { name: localizedName });
-    case 'lidar_imported':
-      return t('panel.lidar.imported', {
-        name: localizedName,
-        grid: notice.gridLabel ?? '',
-        dx: localizedDxM,
-      });
-    case 'exported':
-      return t('panel.io.exported', { name: localizedName, sizeKb: localizedSizeKb });
-    case 'import_not_json':
-      return t('error.importNotJson');
-    case 'import_schema':
-      return t('error.importSchema');
-    case 'import_error':
-      return t('error.importSchema');
-    case 'lidar_unsupported':
-      return t('error.lidarUnsupported');
-    case 'lidar_empty':
-      return t('error.lidarEmpty');
-    case 'lidar_parse_error':
-      return t('error.lidarParse');
-    case 'export_error':
-      return t('panel.io.exportError', { reason: t('error.editorGeneric') });
-    case 'building_overlap':
-      return t('error.buildingOverlap', { id: notice.buildingId ?? '' });
-    case 'off_map_click':
-      return t('error.offMapClick');
-    case 'worker_error':
-      return t('error.workerGeneric');
-    case 'editor_error':
-      return t('error.editorGeneric');
-    case 'hyetograph_error':
-      return t('storm.errorPrefix', { reason: t('error.editorGeneric') });
-  }
 }
 
 function getActiveToolPromptText(

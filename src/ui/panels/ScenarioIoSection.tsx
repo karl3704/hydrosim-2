@@ -10,6 +10,7 @@ import {
 } from '../../io/lidarImport';
 import { type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { LidarImportCard, type StagedLidarDem } from './LidarImportCard';
+import { OpenDataBboxDialog } from './OpenDataBboxDialog';
 
 export interface ScenarioIoSectionProps {
   readonly locale: Locale;
@@ -33,6 +34,7 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
   const [dragging, setDragging] = useState(false);
   const [parsingLidar, setParsingLidar] = useState(false);
   const [stagedLidar, setStagedLidar] = useState<StagedLidarDem | null>(null);
+  const [openDataOpen, setOpenDataOpen] = useState(false);
 
   const handleSelectedFile = (file: File): void => {
     const kind = detectImportFileKind(file.name);
@@ -118,6 +120,18 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
         </button>
       </div>
 
+      <button
+        type="button"
+        className="hs-btn hs-btn-compact hs-opendata-trigger"
+        onClick={() => setOpenDataOpen(true)}
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.2" />
+          <path d="M1.8 8h12.4M8 1.8c1.9 1.7 2.8 3.8 2.8 6.2S9.9 12.5 8 14.2C6.1 12.5 5.2 10.4 5.2 8S6.1 3.5 8 1.8Z" />
+        </svg>
+        <span>{t('panel.openData.openBtn')}</span>
+      </button>
+
       <input
         ref={fileInputRef}
         type="file"
@@ -166,6 +180,17 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
           onCancel={() => setStagedLidar(null)}
         />
       ) : null}
+
+      <OpenDataBboxDialog
+        open={openDataOpen}
+        locale={locale}
+        t={t}
+        onClose={() => setOpenDataOpen(false)}
+        onConfirmImport={(dem, opts) => {
+          onImportLidarDem(dem, opts);
+          setStagedLidar(null);
+        }}
+      />
 
       {ramWarning && activeScenario ? (
         <div className="hs-banner hs-banner-warn" role="alert">
