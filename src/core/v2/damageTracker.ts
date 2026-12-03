@@ -1,6 +1,7 @@
-import { type SimStateArena } from '../state/arena';
+import { TILE_SIZE, type SimStateArena } from '../state/arena';
+import { TILE_INACTIVE } from '../state/tileMask';
 import { type VegTypeCode, type VegTypeId } from '../state/vegetationSpecs';
-import { desingularizeVelocity } from '../swe/hllFlux';
+import { H_EPS, desingularizeVelocity } from '../swe/hllFlux';
 import { type BuildingOccupancy, type BuildingState, type BuildingSystem } from './buildingRegistry';
 import {
   ALL_BUILDING_OCCUPANCIES,
@@ -80,25 +81,63 @@ export function unwrapBuildings(input: BuildingListInput): readonly BuildingStat
   return Array.isArray(input) ? input : (input as BuildingSystem).buildings;
 }
 
+const H_EPS_4 = H_EPS * H_EPS * H_EPS * H_EPS;
+const SQRT2 = Math.SQRT2;
+
+function fastCellSpeed(d: number, qxVal: number, qyVal: number): number {
+  if (qxVal === 0 && qyVal === 0) return 0;
+  if (d >= H_EPS) return Math.sqrt(qxVal * qxVal + qyVal * qyVal) / d;
+  const d2 = d * d;
+  const factor = (SQRT2 * d) / Math.sqrt(d2 * d2 + H_EPS_4);
+  return Math.sqrt(qxVal * qxVal + qyVal * qyVal) * factor;
+}
+
 /** Accumulates peak depth, peak speed, and flood duration (>= FLOOD_HAZARD_THRESHOLD_M) without heap allocs. */
 export function recordDamageHazardStep(
   arena: SimStateArena,
   tracker: DamageHazardTracker,
   dtSec: number,
   buildings?: BuildingListInput,
+  activeTilesOnly = false,
 ): void {
   assertTrackerMatch(arena, tracker);
   assertNonNegativeFinite(dtSec, 'dtSec');
-  const { z, h, qx, qy, cellCount } = arena;
+  const { z, h, qx, qy, cellCount, activeTiles } = arena;
   const { maxDepthM, maxSpeedMs, inundationSec } = tracker;
 
-  for (let i = 0; i < cellCount; i++) {
-    const d = h[i] ?? 0;
-    if (d <= WET_DAMAGE_THRESHOLD_M) continue;
-    if (d > maxDepthM[i]!) maxDepthM[i] = d;
-    const speed = Math.hypot(desingularizeVelocity(d, qx[i] ?? 0), desingularizeVelocity(d, qy[i] ?? 0));
-    if (speed > maxSpeedMs[i]!) maxSpeedMs[i] = speed;
-    if (dtSec > 0 && d >= FLOOD_HAZARD_THRESHOLD_M) inundationSec[i] = inundationSec[i]! + dtSec;
+  if (activeTilesOnly) {
+    const { nx, ny } = arena.config;
+    const tilesX = nx >> 4;
+    const tilesY = ny >> 4;
+    for (let ty = 0; ty < tilesY; ty++) {
+      const tileRow = ty * tilesX;
+      const y0 = ty << 4;
+      for (let tx = 0; tx < tilesX; tx++) {
+        if (activeTiles[tileRow + tx] === TILE_INACTIVE) continue;
+        const x0 = tx << 4;
+        for (let ly = 0; ly < TILE_SIZE; ly++) {
+          const row = (y0 + ly) * nx + x0;
+          for (let lx = 0; lx < TILE_SIZE; lx++) {
+            const i = row + lx;
+            const d = h[i]!;
+            if (d <= WET_DAMAGE_THRESHOLD_M) continue;
+            if (d > maxDepthM[i]!) maxDepthM[i] = d;
+            const speed = fastCellSpeed(d, qx[i]!, qy[i]!);
+            if (speed > maxSpeedMs[i]!) maxSpeedMs[i] = speed;
+            if (dtSec > 0 && d >= FLOOD_HAZARD_THRESHOLD_M) inundationSec[i] = inundationSec[i]! + dtSec;
+          }
+        }
+      }
+    }
+  } else {
+    for (let i = 0; i < cellCount; i++) {
+      const d = h[i]!;
+      if (d <= WET_DAMAGE_THRESHOLD_M) continue;
+      if (d > maxDepthM[i]!) maxDepthM[i] = d;
+      const speed = fastCellSpeed(d, qx[i]!, qy[i]!);
+      if (speed > maxSpeedMs[i]!) maxSpeedMs[i] = speed;
+      if (dtSec > 0 && d >= FLOOD_HAZARD_THRESHOLD_M) inundationSec[i] = inundationSec[i]! + dtSec;
+    }
   }
 
   const list = unwrapBuildings(buildings);

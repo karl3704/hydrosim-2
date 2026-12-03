@@ -17,6 +17,7 @@ export interface BarrierSegmentSpec {
   readonly y: number;
   readonly crestM: number;
   readonly kind?: BarrierVisualKind;
+  readonly defenceId?: string;
 }
 
 export interface GaugeMarkerSpec {
@@ -44,6 +45,7 @@ export interface TreeInstanceTransform {
 
 export interface BarrierInstanceTransform {
   readonly kind: BarrierVisualKind;
+  readonly defenceId?: string;
   readonly x: number;
   readonly baseY: number;
   readonly crestY: number;
@@ -111,10 +113,17 @@ export function computeTreePlacements(
   const stride = candidates.length / count;
   const out: TreeInstanceTransform[] = new Array(count);
   const hasAge = vegAge !== null && vegAge.length === cellCount;
-  const maxJitter = metrics.dx * 0.28;
+  const maxJitter = metrics.dx * 0.46;
 
   for (let k = 0; k < count; k++) {
-    const cellIdx = count === candidates.length ? candidates[k]! : candidates[Math.floor((k + 0.5) * stride)]!;
+    let candIdx: number;
+    if (count === candidates.length) {
+      candIdx = k;
+    } else {
+      const jitterFrac = deterministicCellHash01(k, count, 17);
+      candIdx = Math.min(candidates.length - 1, Math.floor((k + jitterFrac) * stride));
+    }
+    const cellIdx = candidates[candIdx]!;
     const cx = cellIdx % metrics.nx;
     const cy = Math.floor(cellIdx / metrics.nx);
     const vt = vegType[cellIdx]!;
@@ -153,6 +162,9 @@ export function computeTreePlacements(
   return out;
 }
 
+/** Visual vertical crest exaggeration for flood defences so 1–2 m walls remain legible from overview (P1-5). */
+export const BARRIER_VISUAL_HEIGHT_SCALE = 1.5;
+
 /** Places sub-grid levee / floodwall barrier segments aligned to exact cell faces & terrain elevations. */
 export function computeBarrierPlacements(
   elevation: Float32Array,
@@ -163,7 +175,10 @@ export function computeBarrierPlacements(
   if (barriers.length === 0 || elevation.length < cellCount) return [];
 
   const out: BarrierInstanceTransform[] = [];
-  const embedM = 0.15 * metrics.verticalExaggeration;
+  const embedM = 0.22 * metrics.verticalExaggeration;
+  const mapSpan = Math.max(metrics.widthM, metrics.depthM);
+  const minLeveeW = Math.max(metrics.dx * 1.4, mapSpan * 0.008);
+  const minWallW = Math.max(metrics.dx * 1.15, mapSpan * 0.006);
 
   for (const b of barriers) {
     if (!Number.isFinite(b.crestM)) continue;
@@ -186,16 +201,23 @@ export function computeBarrierPlacements(
     const groundY = sampleElevationBilinear(elevation, metrics, wx, wz);
     const kind: BarrierVisualKind = b.kind ?? 'floodwall';
     const isRetracted = kind === 'mobile_barrier_retracted';
-    const crestY = isRetracted ? groundY + 0.22 * metrics.verticalExaggeration : b.crestM * metrics.verticalExaggeration;
-    if (!isRetracted && crestY <= groundY + 0.02) continue;
+    const rawAboveM = b.crestM * metrics.verticalExaggeration - groundY;
+    if (!isRetracted && rawAboveM <= 0.02) continue;
 
+    const crestY = isRetracted
+      ? groundY + 0.45 * metrics.verticalExaggeration
+      : groundY + rawAboveM * BARRIER_VISUAL_HEIGHT_SCALE;
     const baseY = groundY - embedM;
     const heightM = crestY - baseY;
     const widthM = kind === 'levee'
-      ? Math.max(metrics.dx * 0.55, heightM * 1.15)
-      : kind === 'mobile_barrier' || isRetracted ? Math.max(0.32, metrics.dx * 0.22) : Math.max(0.35, metrics.dx * 0.25);
+      ? Math.max(minLeveeW, heightM * 1.15)
+      : minWallW;
 
-    out.push({ kind, x: wx, baseY, crestY, z: wz, rotationY, lengthM: metrics.dx * 1.02, heightM, widthM });
+    out.push({
+      kind,
+      ...(b.defenceId ? { defenceId: b.defenceId } : {}),
+      x: wx, baseY, crestY, z: wz, rotationY, lengthM: metrics.dx * 1.05, heightM, widthM,
+    });
   }
   return out;
 }

@@ -126,8 +126,15 @@ export function writeExactCarry(
   }
 }
 
+const MAT_LEN = SOIL_MATERIALS.length;
+const MAT_RES_THETA = Float64Array.from(SOIL_MATERIALS, (m) => m.residualTheta);
+const MAT_FC_F32 = Float32Array.from(SOIL_MATERIALS, (m) => Math.fround(m.fieldCapacity));
+
 export function getLayerFieldCapacity(matId: number, phi: number): number {
-  const mat = SOIL_MATERIALS[matId];
-  if (!mat) return phi;
-  return Math.max(Math.min(mat.residualTheta, phi), Math.min(phi, Math.fround(mat.fieldCapacity)));
+  if (matId >= MAT_LEN) return phi;
+  const res = MAT_RES_THETA[matId]!;
+  const fc = MAT_FC_F32[matId]!;
+  const lo = res < phi ? res : phi;
+  const hi = fc < phi ? fc : phi;
+  return hi > lo ? hi : lo;
 }

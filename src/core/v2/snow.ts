@@ -1,8 +1,16 @@
 import { reconcileArenaMassBalance, recordMassFluxes, type MassBalanceLedger } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
+import { VEGETATION_SPECS } from '../state/vegetationSpecs';
 import { markTileActive } from '../state/tileMask';
 import { validateCarryState, type SubsurfaceCarryState } from '../subsurface/infiltration';
-import { computeCanopyCapacityM, validateCanopyCarryState, type CanopyCarryState } from '../vegetation/interception';
+import { stepInterceptionAndRainfall, validateCanopyCarryState, type CanopyCarryState } from '../vegetation/interception';
+
+const DEFAULT_FALLBACK_K_INT_M = 0.00045;
+const VEG_K_INT_M = Float64Array.from(
+  VEGETATION_SPECS,
+  (s) => (s.kIntPerLaiM > 0 ? s.kIntPerLaiM : DEFAULT_FALLBACK_K_INT_M),
+);
+const VEG_K_INT_LEN = VEG_K_INT_M.length;
 
 const SECONDS_PER_DAY = 86_400;
 /** Standard environmental temperature lapse rate [°C / m] (6.5 °C per 1000 m). */
@@ -132,17 +140,6 @@ export function hasActiveSnowMelt(arena: SimStateArena, refTempC: number, params
   return false;
 }
 
-function readExact(val: Float32Array, prev: Float32Array | null, carry: Float32Array | null, idx: number): number {
-  const cur = val[idx] ?? 0;
-  return prev !== null && cur === (prev[idx] ?? 0) ? cur + (carry![idx] ?? 0) : cur;
-}
-
-function writeExact(val: Float32Array, prev: Float32Array | null, carry: Float32Array | null, idx: number, exact: number): void {
-  const next = exact <= 0 ? 0 : Math.fround(exact);
-  val[idx] = next;
-  if (prev !== null) { prev[idx] = next; carry![idx] = exact <= 0 ? 0 : exact - next; }
-}
-
 /**
  * Conservatively partitions precipitation by elevation temperature lapse into snowfall (`snowSwe`)
  * vs. liquid rain (with optional canopy interception), computes degree-day + rain-on-snow melt
@@ -168,11 +165,48 @@ export function stepSnow(
   const activateTiles = options.activateTilesOnSurfaceInput ?? true;
   const { nx, ny, dx } = arena.config;
   const tilesX = nx >> 4; const tilesY = ny >> 4;
-  const { z, h, snowSwe, canopyStorage, vegType, lai, activeTiles } = arena;
+  const { z, h, snowSwe, canopyStorage, vegType, lai, activeTiles, cellCount } = arena;
   const hPrev = subCarry?.hPrev ?? null; const hBuf = subCarry?.hCarry ?? null;
   const sPrev = canCarry?.canopyPrev ?? null; const sBuf = canCarry?.canopyCarry ?? null;
   const wPrev = snCarry?.snowPrev ?? null; const wBuf = snCarry?.snowCarry ?? null;
   const fullCarry = hPrev !== null && wPrev !== null && (!enableVeg || sPrev !== null);
+
+  if (precipDepthM === 0) {
+    let anySnow = false;
+    for (let i = 0; i < cellCount; i++) {
+      if (snowSwe[i]! > 0 || (wPrev !== null && wBuf![i]! > 0)) { anySnow = true; break; }
+    }
+    if (!anySnow) return EMPTY_SNOW_RESULT;
+  } else if (enableVeg) {
+    let needsSnowLogic = false;
+    const maxColdZ = p.lapseRateCPerM > 0
+      ? p.refElevationM + (refTempC - p.snowTempThresholdC) / p.lapseRateCPerM
+      : (refTempC <= p.snowTempThresholdC ? -Infinity : Infinity);
+    for (let i = 0; i < cellCount; i++) {
+      if (snowSwe[i]! > 0 || (wPrev !== null && wBuf![i]! > 0) || z[i]! >= maxColdZ) { needsSnowLogic = true; break; }
+    }
+    if (!needsSnowLogic) {
+      const res = stepInterceptionAndRainfall(arena, precipRateMs, dtSec, {
+        ledger: options.ledger, subsurfaceCarry: subCarry, canopyCarry: canCarry,
+        activateTilesOnThroughfall: activateTiles, reconcileLedger: options.reconcileLedger,
+      });
+      return {
+        totalPrecipVolumeM3: res.totalRainVolumeM3, snowfallVolumeM3: 0,
+        rainfallVolumeM3: res.totalRainVolumeM3, interceptedVolumeM3: res.interceptedVolumeM3,
+        throughfallVolumeM3: res.throughfallVolumeM3, snowmeltVolumeM3: 0,
+        wettedCellCount: res.wettedCellCount, snowedCellCount: 0, meltedCellCount: 0,
+      };
+    }
+  }
+
+  const lapse = p.lapseRateCPerM;
+  const refElev = p.refElevationM;
+  const snowThresh = p.snowTempThresholdC;
+  const meltThresh = p.meltTempThresholdC;
+  const ddfDt = p.ddfMPerSecC * dtSec;
+  const rosSens = p.rosMeltCoeffPerC;
+  const rosTurbDt = p.rosTurbulentDdfMPerSecC * dtSec;
+  const invDtToMmHr = dtSec > 0 ? 3_600_000 / dtSec : 0;
 
   let snowfallDepth = 0; let rainfallDepth = 0; let interceptedDepth = 0;
   let throughfallDepth = 0; let meltDepth = 0; let ledgerPrecipDepth = 0;
@@ -184,48 +218,73 @@ export function stepSnow(
     const ty = y >> 4;
     for (let x = 0; x < nx; x++) {
       const i = rowStart + x;
-      const sweExact0 = readExact(snowSwe, wPrev, wBuf, i);
+      const sweCur = snowSwe[i]!;
+      const sweExact0 = wPrev !== null && sweCur === wPrev[i]! ? sweCur + wBuf![i]! : sweCur;
       if (precipDepthM === 0 && sweExact0 <= 0) continue;
 
-      const tempC = refTempC - p.lapseRateCPerM * ((z[i] ?? 0) - p.refElevationM);
-      const isSnow = precipDepthM > 0 && tempC <= p.snowTempThresholdC;
+      const tempC = refTempC - lapse * (z[i]! - refElev);
+      const isSnow = precipDepthM > 0 && tempC <= snowThresh;
       const snowfall = isSnow ? precipDepthM : 0;
       const liquidRain = precipDepthM > 0 && !isSnow ? precipDepthM : 0;
 
       let intercepted = 0; let throughfall = liquidRain;
+      let sExact0 = 0;
       if (liquidRain > 0 && enableVeg) {
-        const sMax = computeCanopyCapacityM(vegType[i] ?? 0, lai[i] ?? 0);
-        const sExact = readExact(canopyStorage, sPrev, sBuf, i);
-        const space = Math.max(0, sMax - sExact);
+        const laiVal = lai[i]!;
+        const sMax = laiVal > 0 ? (VEG_K_INT_M[vegType[i]! < VEG_K_INT_LEN ? vegType[i]! : 0]! * laiVal) : 0;
+        const sCur = canopyStorage[i]!;
+        sExact0 = sPrev !== null && sCur === sPrev[i]! ? sCur + sBuf![i]! : sCur;
+        const space = sMax > sExact0 ? sMax - sExact0 : 0;
         intercepted = liquidRain <= space ? liquidRain : space;
         throughfall = liquidRain - intercepted;
       }
 
       const sweAfterSnow = sweExact0 + snowfall;
-      const potMelt = sweAfterSnow > 0 ? computePotentialMeltDepthM(tempC, throughfall, dtSec, p) : 0;
-      const melt = sweAfterSnow > 0 && potMelt > 0 ? Math.min(sweAfterSnow, potMelt) : 0;
+      let melt = 0;
+      if (sweAfterSnow > 0 && tempC > meltThresh) {
+        const dT = tempC - meltThresh;
+        let potMelt = ddfDt * dT;
+        if (throughfall > 0) {
+          const rainMmHr = throughfall * invDtToMmHr;
+          const rainFactor = rainMmHr / (rainMmHr + DEFAULT_ROS_RAIN_HALF_SAT_MM_HR);
+          potMelt += rosSens * throughfall * dT + rosTurbDt * rainFactor * dT;
+        }
+        melt = potMelt < sweAfterSnow ? potMelt : sweAfterSnow;
+      }
       const surfaceIn = throughfall + melt;
 
       if (fullCarry) {
-        if (snowfall > 0 || melt > 0) writeExact(snowSwe, wPrev, wBuf, i, sweAfterSnow - melt);
-        if (intercepted > 0) writeExact(canopyStorage, sPrev, sBuf, i, readExact(canopyStorage, sPrev, sBuf, i) + intercepted);
-        if (surfaceIn > 0) writeExact(h, hPrev, hBuf, i, readExact(h, hPrev, hBuf, i) + surfaceIn);
+        if (snowfall > 0 || melt > 0) {
+          const ex = sweAfterSnow - melt;
+          const nxt = ex <= 0 ? 0 : Math.fround(ex);
+          snowSwe[i] = nxt; wPrev[i] = nxt; wBuf![i] = ex <= 0 ? 0 : ex - nxt;
+        }
+        if (intercepted > 0) {
+          const ex = sExact0 + intercepted;
+          const nxt = Math.fround(ex);
+          canopyStorage[i] = nxt; sPrev![i] = nxt; sBuf![i] = ex - nxt;
+        }
+        if (surfaceIn > 0) {
+          const hCur = h[i]!;
+          const hEx = (hCur === hPrev[i]! ? hCur + hBuf![i]! : hCur) + surfaceIn;
+          const hNxt = Math.fround(hEx);
+          h[i] = hNxt; hPrev[i] = hNxt; hBuf![i] = hEx - hNxt;
+        }
         snowfallDepth += snowfall; rainfallDepth += liquidRain;
         interceptedDepth += intercepted; throughfallDepth += throughfall;
         meltDepth += melt; ledgerPrecipDepth += precipDepthM;
       } else {
-        const sweOld = snowSwe[i] ?? 0; const sOld = canopyStorage[i] ?? 0; const hOld = h[i] ?? 0;
-        const sweNext = (snowfall > 0 || melt > 0) ? (sweAfterSnow - melt <= 0 ? 0 : Math.fround(sweAfterSnow - melt)) : sweOld;
+        const sOld = canopyStorage[i]!; const hOld = h[i]!;
+        const sweNext = (snowfall > 0 || melt > 0) ? (sweAfterSnow - melt <= 0 ? 0 : Math.fround(sweAfterSnow - melt)) : sweCur;
         const sNext = intercepted > 0 ? Math.fround(sOld + intercepted) : sOld;
         const hNext = surfaceIn > 0 ? Math.fround(hOld + surfaceIn) : hOld;
-        if (sweNext !== sweOld) snowSwe[i] = sweNext;
+        if (sweNext !== sweCur) snowSwe[i] = sweNext;
         if (sNext !== sOld) canopyStorage[i] = sNext;
         if (hNext !== hOld) h[i] = hNext;
-        const dSwe = sweNext - sweOld; const dS = sNext - sOld; const dH = hNext - hOld;
         snowfallDepth += snowfall; rainfallDepth += liquidRain;
-        interceptedDepth += dS; throughfallDepth += throughfall;
+        interceptedDepth += sNext - sOld; throughfallDepth += throughfall;
         meltDepth += melt;
-        if (precipDepthM > 0) ledgerPrecipDepth += Math.max(0, dSwe + dS + dH);
+        if (precipDepthM > 0) ledgerPrecipDepth += Math.max(0, (sweNext - sweCur) + (sNext - sOld) + (hNext - hOld));
       }
 
       if (snowfall > 0) snowedCellCount++;

@@ -79,6 +79,8 @@ export class InstancedLayers implements RendererLayerPlugin {
   private gauges: readonly GaugeMarkerSpec[] = [];
   private buildings: readonly BuildingVisualSpec[] = [];
   private retentionBasins: readonly RetentionBasinVisualSpec[] = [];
+  private highlightedDefenceId: string | null = null;
+  private highlightedBuildingId: number | null = null;
   private disposed = false;
 
   private stats: InstancedLayerStats = {
@@ -121,6 +123,16 @@ export class InstancedLayers implements RendererLayerPlugin {
   setGauges(gauges: readonly GaugeMarkerSpec[]): void { this.setSceneOverlay({ gauges }); }
   setBuildings(buildings: readonly BuildingVisualSpec[]): void { this.setSceneOverlay({ buildings }); }
   setRetentionBasins(retentionBasins: readonly RetentionBasinVisualSpec[]): void { this.setSceneOverlay({ retentionBasins }); }
+  setHighlightedDefence(defenceId: string | null): void {
+    if (this.disposed || this.highlightedDefenceId === defenceId) return;
+    this.highlightedDefenceId = defenceId;
+    if (this.metrics) this.rebuildBarriers();
+  }
+  setHighlightedBuilding(buildingId: number | null): void {
+    if (this.disposed || this.highlightedBuildingId === buildingId) return;
+    this.highlightedBuildingId = buildingId;
+    if (this.metrics) this.rebuildBuildings();
+  }
 
   applyFrame(frame: RenderFrameTransfer): void {
     if (this.disposed) return;
@@ -196,7 +208,8 @@ export class InstancedLayers implements RendererLayerPlugin {
     writeBarrierInstanceMatrices(
       placed, this.ensureMesh('levees', this.assets.leveeSegment, leveeN),
       this.ensureMesh('floodwalls', this.assets.floodwallSegment, wallN),
-      this.ensureMesh('mobileBarriers', this.assets.mobileBarrierSegment, mobileN), this.scratch,
+      this.ensureMesh('mobileBarriers', this.assets.mobileBarrierSegment, mobileN),
+      this.scratch, this.highlightedDefenceId,
     );
     this.stats = { ...this.stats, leveeCount: leveeN, floodwallCount: wallN, mobileBarrierCount: mobileN };
   }
@@ -210,7 +223,7 @@ export class InstancedLayers implements RendererLayerPlugin {
       intact: this.ensureMesh('buildingsIntact', this.assets.buildingIntact, intactN),
       damaged: this.ensureMesh('buildingsDamaged', this.assets.buildingDamaged, damagedN),
       collapsed: this.ensureMesh('buildingsCollapsed', this.assets.buildingCollapsed, collapsedN),
-    }, this.scratch);
+    }, this.scratch, this.highlightedBuildingId);
     this.stats = { ...this.stats, buildingIntactCount: intactN, buildingDamagedCount: damagedN, buildingCollapsedCount: collapsedN };
   }
 

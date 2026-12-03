@@ -70,8 +70,11 @@ export function HyetographChart(props: HyetographChartProps) {
           x1={PAD_L} y1={PAD_T} x2={PAD_L + PLOT_W} y2={PAD_T}
           stroke="#e6e3da" strokeDasharray="3 3" strokeWidth={1}
         />
-        <text x={PAD_L + 1} y={PAD_T - 4} fill="#5b6a77" fontSize="9" fontWeight="600">
-          {rainCeiling} mm/h
+        <text x={PAD_L + 1} y={PAD_T - 4} fill="#2b7ba4" fontSize="8.5" fontWeight="600">
+          {t('storm.legend.rain')} · max {rainCeiling}
+        </text>
+        <text x={PAD_L + PLOT_W} y={PAD_T - 4} fill="#c26a19" fontSize="8.5" fontWeight="600" textAnchor="end">
+          {t('storm.legend.temp')} · {Math.round(minTemp)}–{Math.round(maxTemp)}°C
         </text>
 
         {barGeom.map((b) => {

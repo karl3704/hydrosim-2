@@ -38,9 +38,9 @@ const TOOL_GROUPS: ReadonlyArray<{
   readonly labelKey: TranslationKey;
   readonly tools: readonly EditorToolId[];
 }> = [
-  { labelKey: 'editor.group.terrain', tools: ['raise_lower', 'smooth', 'carve_river'] },
+  { labelKey: 'editor.group.terrain', tools: ['raise_lower', 'smooth', 'carve_river', 'draw_barrier'] },
   { labelKey: 'editor.group.surface', tools: ['paint_soil', 'paint_landuse'] },
-  { labelKey: 'editor.group.water', tools: ['place_source', 'place_gauge', 'draw_barrier'] },
+  { labelKey: 'editor.group.water', tools: ['place_source', 'place_gauge'] },
   { labelKey: 'editor.group.v2', tools: ['place_building', 'place_defence'] },
 ];
 
@@ -100,12 +100,13 @@ export function EditorToolbar(props: EditorToolbarProps) {
           </div>
         ))}
 
-        <div className="hs-guide-box">
-          <span>{t(activeGuideKey)}</span>
-          {tool !== 'navigate' ? (
-            <span className="hs-guide-sub">{t('editor.cameraHint')}</span>
-          ) : null}
-        </div>
+        {tool === 'navigate' ? (
+          <div className="hs-guide-box">
+            <span>{t(activeGuideKey)}</span>
+          </div>
+        ) : (
+          <span className="hs-guide-sub">{t('editor.cameraHint')}</span>
+        )}
       </section>
 
       {tool !== 'navigate' ? (

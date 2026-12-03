@@ -13,9 +13,23 @@ export const SPEED_PRESETS: readonly number[] = [1, 5, 10, 60, 300, 900, 3600] a
 export const QUALITY_PRESET_IDS: readonly QualityPresetId[] = ['pi5', 'balanced', 'high'] as const;
 export const SEASON_IDS: readonly Season[] = ['spring', 'summer', 'autumn', 'winter'] as const;
 
-function fmtFixed(value: number, digits: number, locale: Locale = 'en'): string {
+export function formatFixedLocale(value: number, digits: number, locale: Locale = 'en'): string {
+  if (!Number.isFinite(value)) return '—';
   const s = value.toFixed(digits);
   return locale === 'de' ? s.replace('.', ',') : s;
+}
+
+/** Auto-selects initial display quality tier from device DPR & CPU core count (P2-7). */
+export function detectInitialQualityPreset(): QualityPresetId {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'pi5';
+  const dpr = Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 1;
+  const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 4;
+  if (dpr >= 1.25 && cores >= 4) return 'balanced';
+  return 'pi5';
+}
+
+function fmtFixed(value: number, digits: number, locale: Locale = 'en'): string {
+  return formatFixedLocale(value, digits, locale);
 }
 
 export function clampUiSpeedMultiplier(value: number): number {
@@ -100,14 +114,20 @@ export function formatDurationCompact(totalSec: number | null): string {
   return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
 }
 
-/** Formats Euro amounts cleanly with adaptive k/M suffixes (locale-aware decimal separator). */
+/** Formats Euro amounts cleanly with locale-appropriate suffixes (EN: €1.25M / €42k; DE: 1,25 Mio. € / 42 Tsd. €). */
 export function formatEurCompact(eur: number, locale: Locale = 'en'): string {
   if (!Number.isFinite(eur)) return '—';
   const sign = eur < 0 ? '−' : '';
   const abs = Math.abs(eur);
-  if (abs >= 1_000_000) return `${sign}€${fmtFixed(abs / 1_000_000, 2, locale)}M`;
-  if (abs >= 10_000) return `${sign}€${fmtFixed(abs / 1_000, 0, locale)}k`;
-  if (abs >= 1_000) return `${sign}€${fmtFixed(abs / 1_000, 1, locale)}k`;
+  if (locale === 'de') {
+    if (abs >= 1_000_000) return `${sign}${fmtFixed(abs / 1_000_000, 2, 'de')} Mio. €`;
+    if (abs >= 10_000) return `${sign}${fmtFixed(abs / 1_000, 0, 'de')} Tsd. €`;
+    if (abs >= 1_000) return `${sign}${fmtFixed(abs / 1_000, 1, 'de')} Tsd. €`;
+    return `${sign}${Math.round(abs)} €`;
+  }
+  if (abs >= 1_000_000) return `${sign}€${fmtFixed(abs / 1_000_000, 2, 'en')}M`;
+  if (abs >= 10_000) return `${sign}€${fmtFixed(abs / 1_000, 0, 'en')}k`;
+  if (abs >= 1_000) return `${sign}€${fmtFixed(abs / 1_000, 1, 'en')}k`;
   return `${sign}€${Math.round(abs)}`;
 }
 
@@ -117,7 +137,7 @@ export function formatEurCompact(eur: number, locale: Locale = 'en'): string {
  */
 export function formatEurBand(band: UncertaintyBandEur, locale: Locale = 'en'): string {
   if (!Number.isFinite(band.low) || !Number.isFinite(band.high)) return '—';
-  if (band.high <= 0 && band.low >= 0) return '€0';
+  if (band.high <= 0 && band.low >= 0) return locale === 'de' ? '0 €' : '€0';
   return `${formatEurCompact(band.low, locale)} – ${formatEurCompact(band.high, locale)}`;
 }
 

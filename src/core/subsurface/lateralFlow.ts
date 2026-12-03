@@ -2,8 +2,6 @@ import { reconcileArenaMassBalance, type MassBalanceLedger } from '../hydro/mass
 import { type SimStateArena } from '../state/arena';
 import { markCellActive } from '../state/tileMask';
 import {
-  computeDarcyFaceFlux,
-  computeFaceHarmonicKs,
   createLateralFlowWorkspace,
   getLayerFieldCapacity,
   readExactCarry,
@@ -89,44 +87,75 @@ function estimateActiveDiffusivity(
   return { anyActive, maxDiff };
 }
 
-function visitFacePair(
-  layerKs: Float32Array, ws: LateralFlowWorkspace, offset: number, aniso: number, dx: number,
-  dtOverDx: number, apply: boolean, a: number, b: number,
-): number {
-  const ksF = aniso * computeFaceHarmonicKs(layerKs[offset + a] ?? 0, layerKs[offset + b] ?? 0);
-  const raw = computeDarcyFaceFlux(ksF, ws.hSat[a]!, ws.hSat[b]!, ws.head[a]!, ws.head[b]!, dx) * dtOverDx;
-  if (raw === 0) return 0;
-  if (!apply) {
-    if (raw > 0) ws.scaleOrOut[a] = ws.scaleOrOut[a]! + raw;
-    else ws.scaleOrOut[b] = ws.scaleOrOut[b]! - raw;
-    return 0;
-  }
-  if (raw > 0) {
-    const f = raw * ws.scaleOrOut[a]!;
-    ws.netDeltaW[a] = ws.netDeltaW[a]! - f; ws.netDeltaW[b] = ws.netDeltaW[b]! + f;
-    return f;
-  }
-  const f = -raw * ws.scaleOrOut[b]!;
-  ws.netDeltaW[b] = ws.netDeltaW[b]! - f; ws.netDeltaW[a] = ws.netDeltaW[a]! + f;
-  return f;
-}
-
 function sweepLayerFaces(
   arena: SimStateArena, ws: LateralFlowWorkspace, offset: number, aniso: number, dtOverDx: number, apply: boolean,
 ): number {
   const { nx, ny, dx } = arena.config;
   const { layerKs } = arena;
+  const { hSat, head, scaleOrOut, netDeltaW } = ws;
+  const anisoDtOverDx2 = (aniso * dtOverDx) / dx;
   let moved = 0;
+
   for (let y = 0; y < ny; y++) {
     const row = y * nx;
+    const ksRow = offset + row;
     for (let x = 0; x < nx - 1; x++) {
-      moved += visitFacePair(layerKs, ws, offset, aniso, dx, dtOverDx, apply, row + x, row + x + 1);
+      const a = row + x;
+      const b = a + 1;
+      const hA = hSat[a]!;
+      const hB = hSat[b]!;
+      if (hA === 0 && hB === 0) continue;
+      const dH = head[a]! - head[b]!;
+      if (dH === 0) continue;
+      const hUp = dH > 0 ? hA : hB;
+      if (hUp <= 0) continue;
+      const ksA = layerKs[ksRow + x]!;
+      const ksB = layerKs[ksRow + x + 1]!;
+      if (ksA <= 0 || ksB <= 0) continue;
+      const raw = ((2 * ksA * ksB) / (ksA + ksB)) * hUp * dH * anisoDtOverDx2;
+      if (!apply) {
+        if (raw > 0) scaleOrOut[a] = scaleOrOut[a]! + raw;
+        else scaleOrOut[b] = scaleOrOut[b]! - raw;
+      } else if (raw > 0) {
+        const f = raw * scaleOrOut[a]!;
+        netDeltaW[a] = netDeltaW[a]! - f; netDeltaW[b] = netDeltaW[b]! + f;
+        moved += f;
+      } else {
+        const f = -raw * scaleOrOut[b]!;
+        netDeltaW[b] = netDeltaW[b]! - f; netDeltaW[a] = netDeltaW[a]! + f;
+        moved += f;
+      }
     }
   }
   for (let y = 0; y < ny - 1; y++) {
     const row = y * nx;
+    const ksRow = offset + row;
     for (let x = 0; x < nx; x++) {
-      moved += visitFacePair(layerKs, ws, offset, aniso, dx, dtOverDx, apply, row + x, row + x + nx);
+      const a = row + x;
+      const b = a + nx;
+      const hA = hSat[a]!;
+      const hB = hSat[b]!;
+      if (hA === 0 && hB === 0) continue;
+      const dH = head[a]! - head[b]!;
+      if (dH === 0) continue;
+      const hUp = dH > 0 ? hA : hB;
+      if (hUp <= 0) continue;
+      const ksA = layerKs[ksRow + x]!;
+      const ksB = layerKs[ksRow + x + nx]!;
+      if (ksA <= 0 || ksB <= 0) continue;
+      const raw = ((2 * ksA * ksB) / (ksA + ksB)) * hUp * dH * anisoDtOverDx2;
+      if (!apply) {
+        if (raw > 0) scaleOrOut[a] = scaleOrOut[a]! + raw;
+        else scaleOrOut[b] = scaleOrOut[b]! - raw;
+      } else if (raw > 0) {
+        const f = raw * scaleOrOut[a]!;
+        netDeltaW[a] = netDeltaW[a]! - f; netDeltaW[b] = netDeltaW[b]! + f;
+        moved += f;
+      } else {
+        const f = -raw * scaleOrOut[b]!;
+        netDeltaW[b] = netDeltaW[b]! - f; netDeltaW[a] = netDeltaW[a]! + f;
+        moved += f;
+      }
     }
   }
   return moved;

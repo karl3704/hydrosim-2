@@ -31,12 +31,13 @@ export function computeNdcFromClient(
   return [ndcX === 0 ? 0 : ndcX, ndcY === 0 ? 0 : ndcY];
 }
 
-/** Computes a balanced 3/4 geographic overview pose framing the entire terrain domain. */
+/** Computes a balanced 3/4 geographic overview pose framing the entire terrain domain & aspect ratio. */
 export function computeOverviewPose(
   metrics: TerrainGridMetrics,
   minZ: number,
   maxZ: number,
   fovDeg = 45,
+  aspect = 16 / 9,
 ): CameraPose {
   const safeMinZ = Number.isFinite(minZ) ? minZ * metrics.verticalExaggeration : 0;
   const safeMaxZ = Number.isFinite(maxZ) ? maxZ * metrics.verticalExaggeration : 0;
@@ -44,8 +45,11 @@ export function computeOverviewPose(
   const relief = Math.max(1, safeMaxZ - safeMinZ);
   const radius = Math.hypot(metrics.halfW, metrics.halfD, relief * 0.5);
 
-  const halfFovRad = (Math.max(15, Math.min(85, fovDeg)) * Math.PI) / 360;
-  const fitDistance = (radius / Math.sin(halfFovRad)) * 0.92;
+  const halfVFovRad = (Math.max(15, Math.min(85, fovDeg)) * Math.PI) / 360;
+  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? Math.max(0.4, Math.min(4.0, aspect)) : 16 / 9;
+  const halfHFovRad = Math.atan(Math.tan(halfVFovRad) * safeAspect);
+  const effectiveHalfFovRad = Math.min(halfVFovRad, halfHFovRad);
+  const fitDistance = (radius / Math.sin(effectiveHalfFovRad)) * 0.96;
 
   const azimuthRad = Math.PI * 0.22; // South-East 3/4 view looking North-West across valley
   const elevationRad = Math.PI * 0.23; // ~41 deg grazing angle shows topography & geology skirts
@@ -56,7 +60,7 @@ export function computeOverviewPose(
 
   const maxExtent = Math.max(metrics.widthM, metrics.depthM, relief);
   const near = Math.max(0.5, maxExtent * 0.002);
-  const far = Math.max(2000, maxExtent * 12);
+  const far = Math.max(2500, fitDistance * 4.5, maxExtent * 12);
   const minDistance = Math.max(metrics.dx * 8, maxExtent * 0.06);
   const maxDistance = Math.max(fitDistance * 2.8, maxExtent * 3.5);
 
@@ -127,7 +131,7 @@ export class CameraRig {
     this.setPrimaryOrbitEnabled(this.primaryOrbitEnabled);
 
     if (this.boundsMetrics) {
-      const pose = computeOverviewPose(this.boundsMetrics, this.boundsMinZ, this.boundsMaxZ, this.camera.fov);
+      const pose = computeOverviewPose(this.boundsMetrics, this.boundsMinZ, this.boundsMaxZ, this.camera.fov, this.camera.aspect);
       controls.minDistance = pose.minDistance;
       controls.maxDistance = pose.maxDistance;
     }
@@ -160,7 +164,7 @@ export class CameraRig {
     this.boundsMinZ = minZ;
     this.boundsMaxZ = maxZ;
 
-    const pose = computeOverviewPose(metrics, minZ, maxZ, this.camera.fov);
+    const pose = computeOverviewPose(metrics, minZ, maxZ, this.camera.fov, this.camera.aspect);
     this.camera.near = pose.near;
     this.camera.far = pose.far;
     this.camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
@@ -176,6 +180,15 @@ export class CameraRig {
       this.controls.update();
     }
     return pose;
+  }
+
+  /** Smoothly centers the camera onto a specific world point (e.g., newly placed or clicked building). */
+  focusPoint(worldX: number, worldY: number, worldZ: number, zoomDistanceM = 95): void {
+    const dist = Math.max(20, zoomDistanceM);
+    const offset = this.camera.position.clone().sub(this.targetVec);
+    if (offset.lengthSq() < 1) offset.set(dist * 0.55, dist * 0.65, dist * 0.55);
+    else offset.setLength(Math.min(offset.length(), dist));
+    this.setPose([worldX + offset.x, worldY + Math.max(offset.y, dist * 0.35), worldZ + offset.z], [worldX, worldY, worldZ]);
   }
 
   /** Directly sets camera position and look-at target (useful for presets and deterministic tests). */

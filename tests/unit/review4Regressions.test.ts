@@ -104,7 +104,7 @@ describe('Review #4 Regressions — P0 Lifecycle, P1 Composition, Damage & ROI',
     ctrl.setEditorTool('place_building');
     ctrl.updateEditorConfig({ buildingFootprintSize: 1 });
     expect(ctrl.applyBrushAtCell(occupiedCell)).toBe(false);
-    expect(ctrl.getState().notice?.kind).toBe('error');
+    expect(ctrl.getState().notice?.code).toBe('building_overlap');
     expect(ctrl.getState().v2!.buildings).toHaveLength(initialCount);
 
     // 2) Direct raw Worker overlap command emits ERROR without clearing existing buildings.

@@ -196,7 +196,7 @@ describe('SimController integration with WorkerClient & SceneManager', () => {
     const bad = controller.importScenarioJson('{ not valid json');
     expect(bad).toBeNull();
     expect(controller.getState().notice?.kind).toBe('error');
-    expect(controller.getState().notice?.code).toBe('import_error');
+    expect(controller.getState().notice?.code).toBe('import_not_json');
 
     controller.dispose();
   });

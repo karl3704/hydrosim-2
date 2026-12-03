@@ -14,12 +14,15 @@ export interface V2ImpactPanelProps {
   readonly roiReturnPeriodMode: RoiReturnPeriodMode;
   readonly budgetCapEur: number | null;
   readonly snowInitMm: number;
+  readonly running: boolean;
   readonly disabled: boolean;
   readonly onChangeBudgetCap: (capEur: number | null) => void;
   readonly onChangeSnowInitMm: (snowInitMm: number) => void;
   readonly onToggleMobileBarrier: (defenceId: string, deployed: boolean) => void;
   readonly onRemoveDefence: (defenceId: string) => void;
   readonly onRemoveBuilding: (buildingId: number) => void;
+  readonly onHoverDefence: (defenceId: string | null) => void;
+  readonly onFocusBuilding: (buildingId: number) => void;
   readonly onCaptureBaseline: () => void;
   readonly onClearBaseline: () => void;
   readonly onChangeRoiReturnPeriod: (mode: RoiReturnPeriodMode) => void;
@@ -40,9 +43,10 @@ function viabilityTagClass(v: 'yes' | 'uncertain' | 'no' | 'single_event'): stri
  */
 export function V2ImpactPanel(props: V2ImpactPanelProps) {
   const {
-    locale, t, v2, baselineRecord, roiReturnPeriodMode, budgetCapEur, snowInitMm, disabled,
+    locale, t, v2, baselineRecord, roiReturnPeriodMode, budgetCapEur, snowInitMm, running, disabled,
     onChangeBudgetCap, onChangeSnowInitMm, onToggleMobileBarrier,
-    onRemoveDefence, onRemoveBuilding, onCaptureBaseline, onClearBaseline, onChangeRoiReturnPeriod,
+    onRemoveDefence, onRemoveBuilding, onHoverDefence, onFocusBuilding,
+    onCaptureBaseline, onClearBaseline, onChangeRoiReturnPeriod,
   } = props;
 
   const ledger = v2?.defenceLedger ?? null;
@@ -59,7 +63,7 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
 
   return (
     <div className="hs-editor-panel">
-      <V2DamageSection locale={locale} t={t} v2={v2} onRemoveBuilding={onRemoveBuilding} />
+      <V2DamageSection locale={locale} t={t} v2={v2} onRemoveBuilding={onRemoveBuilding} onFocusBuilding={onFocusBuilding} />
 
       <section className="hs-section" aria-label={t('v2.budget.title')}>
         <div className="hs-panel-head">
@@ -100,7 +104,14 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
         ) : (
           <div className="hs-v2-list" aria-label={t('v2.budget.activeTitle')}>
             {defences.map((d) => (
-              <div key={d.id} className="hs-v2-row">
+              <div
+                key={d.id}
+                className="hs-v2-row hs-v2-row-interactive"
+                onMouseEnter={() => onHoverDefence(d.id)}
+                onMouseLeave={() => onHoverDefence(null)}
+                onFocus={() => onHoverDefence(d.id)}
+                onBlur={() => onHoverDefence(null)}
+              >
                 <div className="hs-v2-row-main">
                   <span className="hs-v2-row-title">
                     {t(`v2.defence.${d.kind}` as TranslationKey)} · {formatEurCompact(d.capexEur, locale)}
@@ -139,6 +150,7 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
             <p className="hs-helper-text">{t('v2.roi.hint')}</p>
             <div className="hs-slider-field">
               <span>{t('v2.roi.returnPeriodLabel')}</span>
+              <p className="hs-v2-note">{t('v2.roi.returnPeriodHint')}</p>
               <div className="hs-grid-2" role="group" aria-label={t('v2.roi.returnPeriodLabel')}>
                 {ROI_RETURN_PERIOD_OPTIONS.map((opt) => (
                   <button
@@ -168,7 +180,9 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
                 </div>
                 {roiComp?.status === 'pending_time' ? (
                   <p className="hs-helper-text">
-                    {t('v2.roi.pendingTime', { target: formatSimTime(roiComp.targetSimTimeSec) })}
+                    {t(running ? 'v2.roi.pendingTime' : 'v2.roi.pendingTimePaused', {
+                      target: formatSimTime(roiComp.targetSimTimeSec),
+                    })}
                   </p>
                 ) : null}
                 {roiComp?.status === 'no_incremental_cost' ? (
@@ -180,6 +194,7 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
                       <span>{t('v2.roi.incrementalCost')}</span>
                       <span>{formatEurCompact(roiSummary.benefitCost.costBasisEur, locale)}</span>
                     </div>
+                    <p className="hs-v2-note">{t('v2.roi.incrementalHint')}</p>
                     <div className="hs-kv-row">
                       <span>{t('v2.roi.avoidedLabel')}</span>
                       <strong>{formatEurBand(roiSummary.avoidedDamageEur, locale)}</strong>

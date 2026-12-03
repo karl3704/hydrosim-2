@@ -33,6 +33,7 @@ export interface BuildBrushOutcome {
   readonly nextGaugePendingStart: readonly [number, number] | null;
   readonly nextDefencePendingStart?: readonly [number, number] | null;
   readonly rejectionReason?: string;
+  readonly conflictBuildingId?: number;
 }
 
 const clampInt = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, Math.round(v)));
@@ -246,6 +247,7 @@ export function buildBrushCommandsForCell(ctx: BuildBrushContext): BuildBrushOut
           nextGaugePendingStart: null,
           nextDefencePendingStart: null,
           rejectionReason: `Cell (${cx}, ${cy}) overlaps existing building #${bRes.conflictBuildingId}.`,
+          ...(bRes.conflictBuildingId !== null ? { conflictBuildingId: bRes.conflictBuildingId } : {}),
         };
       }
       return {

@@ -7,6 +7,7 @@ import {
   type RendererBridge, type RendererLayerPlugin, type RenderFrameTransfer,
 } from './rendererContracts';
 import { TerrainMesh, type TerrainLodSummary } from './terrainMesh';
+import { cellToWorldXZ, sampleElevationBilinear } from './terrainMath';
 import { WaterSurface } from './waterSurface';
 import {
   applyQualitySettingsToRenderer, createWebGl2Renderer, isDetachedRenderFrame,
@@ -46,6 +47,8 @@ export class SceneManager implements RendererBridge {
   private heldFrame: RenderFrameTransfer | null = null;
   private hasFramedGrid = false;
   private lastGridKey = '';
+  private lastBoundsMidZ = 0;
+  private lastBoundsReliefZ = 0;
   private rafId: number | null = null;
   private contextLost = false;
   private disposed = false;
@@ -116,11 +119,24 @@ export class SceneManager implements RendererBridge {
     this.terrainMesh.updateFromFrame(frame);
     for (const plugin of this.plugins.values()) plugin.applyFrame(frame);
 
-    if (isNewGrid || !this.hasFramedGrid) {
+    const bounds = this.terrainMesh.getElevationBounds();
+    const midZ = 0.5 * (bounds.minZ + bounds.maxZ);
+    const reliefZ = Math.max(1, bounds.maxZ - bounds.minZ);
+    const elevationShifted =
+      frame.elevation !== undefined &&
+      this.hasFramedGrid &&
+      Math.abs(midZ - this.lastBoundsMidZ) > Math.max(30, this.lastBoundsReliefZ * 0.6);
+
+    if (isNewGrid || !this.hasFramedGrid || elevationShifted) {
       this.lastGridKey = gridKey;
       this.hasFramedGrid = true;
+      this.lastBoundsMidZ = midZ;
+      this.lastBoundsReliefZ = reliefZ;
       this.syncLightingAndFog();
       this.focusTerrain();
+    } else if (frame.elevation !== undefined) {
+      this.lastBoundsMidZ = midZ;
+      this.lastBoundsReliefZ = reliefZ;
     }
 
     const previous = this.heldFrame;
@@ -158,6 +174,16 @@ export class SceneManager implements RendererBridge {
     if (!metrics) return;
     const { minZ, maxZ } = this.terrainMesh.getElevationBounds();
     this.cameraRig.frameTerrain(metrics, minZ, maxZ);
+    this.lastLodSummary = this.terrainMesh.updateLod(this.cameraRig.camera.position, this.quality);
+  }
+
+  focusCell(cellX: number, cellY: number, zoomDistanceM = 95): void {
+    const metrics = this.terrainMesh.getMetrics();
+    if (!metrics) return;
+    const [wx, wz] = cellToWorldXZ(metrics, cellX, cellY);
+    const elev = this.terrainMesh.getElevationData();
+    const wy = elev.length >= metrics.nx * metrics.ny ? sampleElevationBilinear(elev, metrics, wx, wz) : 0;
+    this.cameraRig.focusPoint(wx, wy, wz, zoomDistanceM);
     this.lastLodSummary = this.terrainMesh.updateLod(this.cameraRig.camera.position, this.quality);
   }
 

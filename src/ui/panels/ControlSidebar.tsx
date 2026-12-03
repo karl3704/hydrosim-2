@@ -29,6 +29,7 @@ export interface ControlSidebarProps {
   readonly editorConfig: EditorBrushConfig;
   readonly hyetograph: StormHyetograph;
   readonly simTimeSec: number;
+  readonly running: boolean;
   readonly boundaryCount: number;
   readonly barrierCount: number;
   readonly hasManualEdits: boolean;
@@ -52,6 +53,8 @@ export interface ControlSidebarProps {
   readonly onToggleMobileBarrier: (defenceId: string, deployed: boolean) => void;
   readonly onRemoveDefence: (defenceId: string) => void;
   readonly onRemoveBuilding: (buildingId: number) => void;
+  readonly onHoverDefence: (defenceId: string | null) => void;
+  readonly onFocusBuilding: (buildingId: number) => void;
   readonly onCaptureBaseline: () => void;
   readonly onClearBaseline: () => void;
   readonly onChangeRoiReturnPeriod: (mode: RoiReturnPeriodMode) => void;
@@ -60,12 +63,12 @@ export interface ControlSidebarProps {
 export function ControlSidebar(props: ControlSidebarProps) {
   const {
     open, locale, t, presets, activePresetId, activeScenario, quality, season, ramWarning,
-    editorConfig, hyetograph, simTimeSec, boundaryCount, barrierCount, hasManualEdits,
+    editorConfig, hyetograph, simTimeSec, running, boundaryCount, barrierCount, hasManualEdits,
     v2, baselineRecord, roiReturnPeriodMode, budgetCapEur, snowInitMm,
     onSelectPreset, onSelectQuality, onSelectSeason, onExportJson, onImportJsonFile,
     onSelectEditorTool, onUpdateEditorConfig, onChangeSoilLayer, onApplySoilPreset, onChangeHyetograph,
     onChangeBudgetCap, onChangeSnowInitMm, onToggleMobileBarrier, onRemoveDefence,
-    onRemoveBuilding, onCaptureBaseline, onClearBaseline, onChangeRoiReturnPeriod,
+    onRemoveBuilding, onHoverDefence, onFocusBuilding, onCaptureBaseline, onClearBaseline, onChangeRoiReturnPeriod,
   } = props;
 
   const [activeTab, setActiveTab] = useState<SidebarTabId>('scenarios');
@@ -205,18 +208,19 @@ export function ControlSidebar(props: ControlSidebarProps) {
       ) : null}
 
       {activeTab === 'storm' ? (
-        <HyetographDesigner t={t} hyetograph={hyetograph} simTimeSec={simTimeSec} disabled={!activeScenario} onChangeHyetograph={onChangeHyetograph} />
+        <HyetographDesigner locale={locale} t={t} hyetograph={hyetograph} simTimeSec={simTimeSec} disabled={!activeScenario} onChangeHyetograph={onChangeHyetograph} />
       ) : null}
 
       {activeTab === 'impact' ? (
         <V2ImpactPanel
           locale={locale} t={t} v2={v2} baselineRecord={baselineRecord}
           roiReturnPeriodMode={roiReturnPeriodMode} budgetCapEur={budgetCapEur}
-          snowInitMm={snowInitMm} disabled={!activeScenario}
+          snowInitMm={snowInitMm} running={running} disabled={!activeScenario}
           onChangeBudgetCap={onChangeBudgetCap} onChangeSnowInitMm={onChangeSnowInitMm}
           onToggleMobileBarrier={onToggleMobileBarrier} onRemoveDefence={onRemoveDefence}
-          onRemoveBuilding={onRemoveBuilding} onCaptureBaseline={onCaptureBaseline}
-          onClearBaseline={onClearBaseline} onChangeRoiReturnPeriod={onChangeRoiReturnPeriod}
+          onRemoveBuilding={onRemoveBuilding} onHoverDefence={onHoverDefence} onFocusBuilding={onFocusBuilding}
+          onCaptureBaseline={onCaptureBaseline} onClearBaseline={onClearBaseline}
+          onChangeRoiReturnPeriod={onChangeRoiReturnPeriod}
         />
       ) : null}
     </aside>

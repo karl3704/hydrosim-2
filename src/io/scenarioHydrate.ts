@@ -137,8 +137,12 @@ export function hydrateScenarioToArena(scenario: ScenarioFileV1): HydratedScenar
 
   let waterTableResult: WaterTableInitResult | null = null;
   if (scenario.waterTableInit.enabled) {
+    // On manually edited terrain, cap equilibrium water table at edited ground z (no artificial hill-foot moats, P1-8)
+    const effectiveSeedRiverDepthM = scenario.provenance?.manualEditsApplied
+      ? 0
+      : (scenario.waterTableInit.seedRiverDepthM ?? 0);
     waterTableResult = initializeWaterTable(arena, scenario.waterTableInit, {
-      seedRiverDepthM: scenario.waterTableInit.seedRiverDepthM ?? 0,
+      seedRiverDepthM: effectiveSeedRiverDepthM,
       smoothingLengthM: scenario.waterTableInit.smoothingLengthM,
       spinUpSteps: scenario.waterTableInit.spinUpSteps ?? 0,
     });

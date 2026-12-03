@@ -87,7 +87,7 @@ export function Hydrograph(props: HydrographProps) {
         <div className="hs-hydro-title-group">
           <ChartIcon size={14} />
           <span>{t('hydro.title')}</span>
-          {focusedMetrics && !collapsed ? (
+          {focusedMetrics && !collapsed && (phase !== 'baseflow' || focusedMetrics.peakDischargeM3s > 1e-3 || focusedMetrics.currentDischargeM3s > 1e-3) ? (
             <span className={phaseTagClass(phase)}>{t(`hydro.phase.${phase}`)}</span>
           ) : null}
           {focusedMetrics && collapsed && focusedMetrics.peakDischargeM3s > 0 ? (

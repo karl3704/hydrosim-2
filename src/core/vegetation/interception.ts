@@ -27,6 +27,11 @@ export {
 
 const DEFAULT_FALLBACK_K_INT_M = 0.00045;
 const MIN_VEG_MATURITY = 0.15;
+const VEG_K_INT_M = Float64Array.from(
+  VEGETATION_SPECS,
+  (s) => (s.kIntPerLaiM > 0 ? s.kIntPerLaiM : DEFAULT_FALLBACK_K_INT_M),
+);
+const VEG_K_INT_LEN = VEG_K_INT_M.length;
 
 /** Optional Kahan carry buffer eliminating Float32 trickle drift in canopyStorage. */
 export interface CanopyCarryState {
@@ -185,24 +190,53 @@ export function stepInterceptionAndRainfall(
   const hPrev = subCarry?.hPrev ?? null; const hBuf = subCarry?.hCarry ?? null;
   let totalRainDepth = 0; let interceptedDepth = 0; let throughfallDepth = 0; let wettedCellCount = 0;
 
-  for (let i = 0; i < cellCount; i++) {
-    const sMax = computeCanopyCapacityM(vegType[i] ?? 0, lai[i] ?? 0);
-    const sExact = readExact(canopyStorage, sPrev, sBuf, i);
-    const hExact = readExact(h, hPrev, hBuf, i);
-    const space = Math.max(0, sMax - sExact);
-    const intercepted = rainDepthM <= space ? rainDepthM : space;
-    const throughfall = rainDepthM - intercepted;
-
-    if (useCarry) {
-      if (intercepted > 0) writeExact(canopyStorage, sPrev, sBuf, i, sExact + intercepted);
-      if (throughfall > 0) { writeExact(h, hPrev, hBuf, i, hExact + throughfall); wettedCellCount++; }
+  if (useCarry) {
+    for (let i = 0; i < cellCount; i++) {
+      const laiVal = lai[i]!;
+      let intercepted = 0;
+      let throughfall = rainDepthM;
+      if (laiVal > 0) {
+        const vt = vegType[i]!;
+        const sMax = VEG_K_INT_M[vt < VEG_K_INT_LEN ? vt : 0]! * laiVal;
+        const sCur = canopyStorage[i]!;
+        const sExact = sCur === sPrev![i]! ? sCur + sBuf![i]! : sCur;
+        const space = sMax > sExact ? sMax - sExact : 0;
+        intercepted = rainDepthM <= space ? rainDepthM : space;
+        throughfall = rainDepthM - intercepted;
+        if (intercepted > 0) {
+          const ex = sExact + intercepted;
+          const nxt = Math.fround(ex);
+          canopyStorage[i] = nxt; sPrev![i] = nxt; sBuf![i] = ex - nxt;
+        }
+      }
+      if (throughfall > 0) {
+        const hCur = h[i]!;
+        const hEx = (hCur === hPrev![i]! ? hCur + hBuf![i]! : hCur) + throughfall;
+        const hNxt = Math.fround(hEx);
+        h[i] = hNxt; hPrev![i] = hNxt; hBuf![i] = hEx - hNxt;
+        wettedCellCount++;
+      }
       interceptedDepth += intercepted; throughfallDepth += throughfall; totalRainDepth += rainDepthM;
-    } else {
-      const sOld = canopyStorage[i] ?? 0; const hOld = h[i] ?? 0;
+    }
+  } else {
+    for (let i = 0; i < cellCount; i++) {
+      const laiVal = lai[i]!;
+      let intercepted = 0;
+      let throughfall = rainDepthM;
+      const sOld = canopyStorage[i]!;
+      if (laiVal > 0) {
+        const vt = vegType[i]!;
+        const sMax = VEG_K_INT_M[vt < VEG_K_INT_LEN ? vt : 0]! * laiVal;
+        const space = sMax > sOld ? sMax - sOld : 0;
+        intercepted = rainDepthM <= space ? rainDepthM : space;
+        throughfall = rainDepthM - intercepted;
+      }
+      const hOld = h[i]!;
       const sNext = intercepted > 0 ? Math.fround(sOld + intercepted) : sOld;
       const hNext = throughfall > 0 ? Math.fround(hOld + throughfall) : hOld;
-      if (intercepted > 0) canopyStorage[i] = sNext;
-      if (throughfall > 0) { h[i] = hNext; if (hNext > hOld) wettedCellCount++; }
+      if (sNext !== sOld) canopyStorage[i] = sNext;
+      if (hNext !== hOld) h[i] = hNext;
+      if (throughfall > 0 && hNext > hOld) wettedCellCount++;
       const dS = sNext - sOld; const dH = hNext - hOld;
       interceptedDepth += dS; throughfallDepth += dH; totalRainDepth += dS + dH;
     }

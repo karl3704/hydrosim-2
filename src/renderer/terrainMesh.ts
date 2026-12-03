@@ -78,6 +78,7 @@ export class TerrainMesh {
 
   getMetrics(): TerrainGridMetrics | null { return this.metrics; }
   getChunkCount(): number { return this.chunks.length; }
+  getElevationData(): Float32Array { return this.elevation; }
   getSnowTextureData(): Uint8Array { return this.snowBytes; }
   getElevationBounds(): { readonly minZ: number; readonly maxZ: number } { return { minZ: this.minZ, maxZ: this.maxZ }; }
 

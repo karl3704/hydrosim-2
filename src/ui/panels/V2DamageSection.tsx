@@ -8,6 +8,7 @@ export interface V2DamageSectionProps {
   readonly t: Translator;
   readonly v2: V2TelemetrySnapshot | null;
   readonly onRemoveBuilding: (buildingId: number) => void;
+  readonly onFocusBuilding?: (buildingId: number) => void;
 }
 
 function buildingTagClass(state: V2BuildingSnapshot['structuralState']): string {
@@ -21,7 +22,7 @@ function buildingTagClass(state: V2BuildingSnapshot['structuralState']): string 
  * with progressive disclosure for building/landuse breakdown and live structural states.
  */
 export function V2DamageSection(props: V2DamageSectionProps) {
-  const { locale, t, v2, onRemoveBuilding } = props;
+  const { locale, t, v2, onRemoveBuilding, onFocusBuilding } = props;
   const damage = v2?.damage ?? null;
   const buildings = v2?.buildings ?? [];
   const totalBand = damage?.totalDamageEur ?? { low: 0, median: 0, high: 0 };
@@ -97,13 +98,18 @@ export function V2DamageSection(props: V2DamageSectionProps) {
                 {buildings.map((b) => (
                   <div key={b.id} className="hs-v2-row">
                     <div className="hs-v2-row-main">
-                      <span className="hs-v2-row-title">
+                      <button
+                        type="button"
+                        className="hs-v2-row-title hs-v2-link-btn"
+                        aria-label={t('v2.buildings.focusAria', { id: b.id })}
+                        onClick={() => onFocusBuilding?.(b.id)}
+                      >
                         {t('v2.buildings.itemLabel', {
                           id: b.id,
                           occupancy: t(`v2.occupancy.${b.occupancy}` as TranslationKey),
                           stories: b.stories,
                         })}
-                      </span>
+                      </button>
                       <span className={buildingTagClass(b.structuralState)}>
                         {t(`v2.state.${b.structuralState}` as TranslationKey)}
                       </span>

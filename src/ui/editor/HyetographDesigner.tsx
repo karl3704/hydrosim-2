@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { type StormHyetograph } from '../../core/hydro/hyetograph';
-import { type Translator } from '../../i18n/i18n';
+import { type Locale, type Translator } from '../../i18n/i18n';
+import { formatFixedLocale } from '../formatters';
 import { HyetographChart } from './HyetographChart';
 import {
   HYETOGRAPH_PRESET_IDS,
@@ -14,6 +15,7 @@ import {
 } from './hyetographPresets';
 
 export interface HyetographDesignerProps {
+  readonly locale?: Locale;
   readonly t: Translator;
   readonly hyetograph: StormHyetograph;
   readonly simTimeSec: number;
@@ -24,7 +26,7 @@ export interface HyetographDesignerProps {
 type DurationUnit = 'min' | 'hr';
 
 export function HyetographDesigner(props: HyetographDesignerProps) {
-  const { t, hyetograph, simTimeSec, disabled, onChangeHyetograph } = props;
+  const { locale = 'en', t, hyetograph, simTimeSec, disabled, onChangeHyetograph } = props;
   const [unit, setUnit] = useState<DurationUnit>('min');
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
@@ -58,7 +60,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
               key={presetId}
               type="button"
               disabled={disabled}
-              className="hs-btn hs-btn-compact"
+              className="hs-btn hs-btn-compact hs-btn-wrap"
               onClick={() => handleApplyPreset(presetId)}
             >
               {t(`storm.preset.${presetId}`)}
@@ -81,19 +83,19 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
         <div className="hs-kv-grid">
           <div className="hs-kv-row">
             <span>{t('storm.summary.total')}</span>
-            <strong>{summary.totalDepthMm.toFixed(1)} mm</strong>
+            <strong>{formatFixedLocale(summary.totalDepthMm, 1, locale)} mm</strong>
           </div>
           <div className="hs-kv-row">
             <span>{t('storm.summary.duration')}</span>
-            <span>{formatHyetographDuration(summary.totalDurationSec)}</span>
+            <span>{locale === 'de' ? formatHyetographDuration(summary.totalDurationSec).replace('.', ',') : formatHyetographDuration(summary.totalDurationSec)}</span>
           </div>
           <div className="hs-kv-row">
             <span>{t('storm.summary.peak')}</span>
-            <strong>{summary.peakIntensityMmPerHr.toFixed(1)} mm/h</strong>
+            <strong>{formatFixedLocale(summary.peakIntensityMmPerHr, 1, locale)} mm/h</strong>
           </div>
           <div className="hs-kv-row">
             <span>{t('storm.summary.meanTemp')}</span>
-            <span>{summary.meanTempC.toFixed(1)} °C</span>
+            <span>{formatFixedLocale(summary.meanTempC, 1, locale)} °C</span>
           </div>
         </div>
       </section>
@@ -134,7 +136,9 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
         ) : (
           <div className="hs-seg-list">
             {hyetograph.segments.map((seg, idx) => {
-              const durVal = Math.round((seg.durationSec / unitFactorSec) * 100) / 100;
+              const durVal = Math.round((seg.durationSec / unitFactorSec) * 10) / 10;
+              const rainVal = Math.round(seg.intensityMmPerHr * 10) / 10;
+              const tempVal = Math.round(seg.tempC * 10) / 10;
               return (
                 <div
                   key={idx}
@@ -165,8 +169,8 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
                     aria-label={t('storm.seg.intensityAria', { index: idx + 1 })}
                     min={0}
                     max={300}
-                    step={2}
-                    value={seg.intensityMmPerHr}
+                    step={1}
+                    value={rainVal}
                     onChange={(ev) => {
                       const v = Number(ev.target.value);
                       if (Number.isFinite(v) && v >= 0) {
@@ -181,8 +185,8 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
                     aria-label={t('storm.seg.tempAria', { index: idx + 1 })}
                     min={-40}
                     max={50}
-                    step={1}
-                    value={seg.tempC}
+                    step={0.5}
+                    value={tempVal}
                     onChange={(ev) => {
                       const v = Number(ev.target.value);
                       if (Number.isFinite(v)) {

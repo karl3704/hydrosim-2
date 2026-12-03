@@ -8,7 +8,7 @@ import { Hydrograph } from '../charts/Hydrograph';
 import { type HydrographBufferState } from '../charts/hydrographSeries';
 import { type EditorToolId } from '../editor/editorTypes';
 import { formatDischarge, formatRainRate, formatSimTime } from '../formatters';
-import { ChevronIcon, SlidersIcon, ToolIcon } from '../icons';
+import { ChevronIcon, PlayIcon, SlidersIcon, ToolIcon } from '../icons';
 import { type ControllerNotice, type GaugePeakRecord } from '../simControllerState';
 import { DiagnosticsDrawer } from './DiagnosticsDrawer';
 
@@ -30,27 +30,42 @@ export interface TelemetryHudProps {
   readonly defenceKind: DefenceKind;
   readonly barrierErase: boolean;
   readonly notice: ControllerNotice | null;
+  readonly showStartHint: boolean;
+  readonly hasDefencesOnMap: boolean;
   readonly onExitEditorTool: () => void;
   readonly onDismissNotice: () => void;
+  readonly onDismissStartHint: () => void;
+  readonly onQuickStart: () => void;
 }
 
 function formatNoticeMessage(notice: ControllerNotice, locale: Locale, t: Translator): string {
   const localizedName = notice.localizedName ? notice.localizedName[locale] : notice.detail;
+  const localizedSizeKb = notice.sizeKb
+    ? (locale === 'de' ? notice.sizeKb.replace('.', ',') : notice.sizeKb)
+    : '0';
   switch (notice.code) {
     case 'imported':
       return t('panel.io.imported', { name: localizedName });
     case 'exported':
-      return t('panel.io.exported', { name: localizedName, sizeKb: notice.sizeKb ?? '0' });
+      return t('panel.io.exported', { name: localizedName, sizeKb: localizedSizeKb });
+    case 'import_not_json':
+      return t('error.importNotJson');
+    case 'import_schema':
+      return t('error.importSchema');
     case 'import_error':
-      return t('panel.io.importError', { reason: notice.detail });
+      return t('error.importSchema');
     case 'export_error':
-      return t('panel.io.exportError', { reason: notice.detail });
+      return t('panel.io.exportError', { reason: t('error.editorGeneric') });
+    case 'building_overlap':
+      return t('error.buildingOverlap', { id: notice.buildingId ?? '' });
+    case 'off_map_click':
+      return t('error.offMapClick');
     case 'worker_error':
-      return t('error.workerPrefix', { reason: notice.detail });
+      return t('error.workerGeneric');
     case 'editor_error':
-      return t('editor.errorPrefix', { reason: notice.detail });
+      return t('error.editorGeneric');
     case 'hyetograph_error':
-      return t('storm.errorPrefix', { reason: notice.detail });
+      return t('storm.errorPrefix', { reason: t('error.editorGeneric') });
   }
 }
 
@@ -85,7 +100,8 @@ export function TelemetryHud(props: TelemetryHudProps) {
   const {
     locale, t, loading, running, telemetry, v2, gaugeSpecs, gaugePeaks, hydrograph,
     hoveredCell, curtainExaggeration, activeEditorTool, gaugePendingStart, defencePendingStart,
-    defenceKind, barrierErase, notice, onExitEditorTool, onDismissNotice,
+    defenceKind, barrierErase, notice, showStartHint, hasDefencesOnMap,
+    onExitEditorTool, onDismissNotice, onDismissStartHint, onQuickStart,
   } = props;
 
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -115,11 +131,11 @@ export function TelemetryHud(props: TelemetryHudProps) {
             </div>
             <div className="hs-metric">
               <span className="hs-metric-label">{t('hud.rainfall')}</span>
-              <span className="hs-metric-value">{formatRainRate(telemetry?.rainMmPerHr ?? 0)}</span>
+              <span className="hs-metric-value">{formatRainRate(telemetry?.rainMmPerHr ?? 0, locale)}</span>
             </div>
             <div className="hs-metric">
               <span className="hs-metric-label">{t('hud.outflow')}</span>
-              <span className="hs-metric-value">{formatDischarge(telemetry?.totalOutflowM3s ?? 0)}</span>
+              <span className="hs-metric-value">{formatDischarge(telemetry?.totalOutflowM3s ?? 0, locale)}</span>
             </div>
 
             <span className="hs-divider-v" aria-hidden="true" />
@@ -137,6 +153,24 @@ export function TelemetryHud(props: TelemetryHudProps) {
               <ChevronIcon size={13} open={detailsOpen} />
             </button>
           </div>
+
+          {showStartHint && !loading && !running ? (
+            <div className="hs-float-card hs-start-hint" role="status">
+              <button type="button" className="hs-btn hs-btn-compact hs-btn-primary" onClick={onQuickStart}>
+                <PlayIcon size={12} />
+                <span>{t('sim.play')}</span>
+              </button>
+              <span>{t('sim.startHint')}</span>
+              <button
+                type="button"
+                className="hs-btn hs-btn-icon hs-btn-ghost"
+                aria-label={t('action.dismiss')}
+                onClick={onDismissStartHint}
+              >
+                ×
+              </button>
+            </div>
+          ) : null}
 
           {detailsOpen ? (
             <DiagnosticsDrawer
@@ -190,6 +224,27 @@ export function TelemetryHud(props: TelemetryHudProps) {
 
       <div className="hs-hud-bottom">
         <Hydrograph locale={locale} t={t} buffer={hydrograph} gaugeSpecs={gaugeSpecs} />
+        {hasDefencesOnMap ? (
+          <div className="hs-float-card hs-map-legend" aria-label={t('legend.title', { scale: '1,5' })}>
+            <span className="hs-legend-title">
+              {t('legend.title', { scale: locale === 'de' ? '1,5' : '1.5' })}
+            </span>
+            <div className="hs-legend-items">
+              <span className="hs-legend-item">
+                <span className="hs-legend-swatch hs-swatch-levee" />
+                {t('legend.levee')}
+              </span>
+              <span className="hs-legend-item">
+                <span className="hs-legend-swatch hs-swatch-wall" />
+                {t('legend.floodwall')}
+              </span>
+              <span className="hs-legend-item">
+                <span className="hs-legend-swatch hs-swatch-mobile" />
+                {t('legend.mobile')}
+              </span>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

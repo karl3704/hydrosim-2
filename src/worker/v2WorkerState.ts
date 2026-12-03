@@ -111,7 +111,7 @@ export class V2WorkerState {
 
   recordStep(arena: SimStateArena, engine: SimEngine, dtUsedSec: number): void {
     if (dtUsedSec <= 0) return;
-    recordDamageHazardStep(arena, this.damageTracker, dtUsedSec, engine.getBuildings());
+    recordDamageHazardStep(arena, this.damageTracker, dtUsedSec, engine.getBuildings(), true);
   }
 
   placeBuilding(engine: SimEngine, brush: Extract<EditorBrushCommand, { kind: 'place_building' }>): boolean {

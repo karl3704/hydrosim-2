@@ -106,32 +106,33 @@ void main() {
   vec3 albedo;
   float sat = 0.0;
   if (beyondColumn) {
-    // Unmodeled deep bedrock below the simulated soil column
-    albedo = vec3(0.18, 0.17, 0.16);
+    // Unmodeled deep bedrock below the simulated soil column (lifted for clear legibility, P2-3)
+    albedo = vec3(0.32, 0.31, 0.29);
   } else {
     vec4 s0 = sampleStratum(c0, c1, fx, l0);
     vec4 s1 = sampleStratum(c0, c1, fx, l1);
     albedo = mix(s0.rgb, s1.rgb, smoothstep(0.88, 1.0, fy));
+    albedo = mix(albedo, vec3(1.0), 0.14);
 
     // Subtle sedimentary bedding hairline between distinct horizons
     float hasBelow = step(float(l0) + 0.5, float(maxL));
-    float bedding = smoothstep(0.91, 0.98, fy) * hasBelow;
+    float bedding = smoothstep(0.90, 0.98, fy) * hasBelow;
     float strataWave = sin(vWorldPos.y * 2.4 + (vWorldPos.x + vWorldPos.z) * 0.14) * 0.5 + 0.5;
-    albedo *= (1.0 - 0.14 * bedding) * (1.0 + uDetailStrength * (strataWave - 0.5) * 0.06);
+    albedo *= (1.0 - 0.16 * bedding) * (1.0 + uDetailStrength * (strataWave - 0.5) * 0.07);
 
     // Smooth saturation field (alpha = theta/phi) & luminous phreatic water-table contour
     sat = mix(s0.a, s1.a, fy);
     float phreaticBand = exp(-pow((sat - 0.90) / 0.055, 2.0)) * smoothstep(0.02, 0.08, vUv.y);
-    albedo = mix(albedo, vec3(0.14, 0.36, 0.56), smoothstep(0.82, 0.98, sat) * 0.28);
-    albedo = mix(albedo, vec3(0.32, 0.68, 0.88), phreaticBand * 0.42);
+    albedo = mix(albedo, vec3(0.18, 0.44, 0.66), smoothstep(0.82, 0.98, sat) * 0.26);
+    albedo = mix(albedo, vec3(0.36, 0.74, 0.94), phreaticBand * 0.48);
   }
 
   vec3 n = normalize(vNormal);
   vec3 sunDir = normalize(uSunDirection);
   vec3 viewDir = normalize(cameraPosition - vWorldPos);
   float ndotl = max(dot(n, sunDir), 0.0);
-  vec3 ambient = mix(uGroundColor, uSkyColor, 0.45) * 0.62;
-  vec3 diffuse = uSunColor * ndotl * 0.78;
+  vec3 ambient = mix(uGroundColor, uSkyColor, 0.62) * 0.95 + vec3(0.16);
+  vec3 diffuse = uSunColor * ndotl * 0.62;
   float wetSpec = pow(max(dot(n, normalize(sunDir + viewDir)), 0.0), 28.0) * smoothstep(0.7, 1.0, sat) * 0.18;
 
   vec3 color = albedo * (ambient + diffuse) + uSunColor * wetSpec;
@@ -155,6 +156,9 @@ export function createGeologyCurtainMaterial(params: GeologyCurtainMaterialParam
     glslVersion: THREE.GLSL3,
     vertexShader: CURTAIN_VERTEX_SHADER,
     fragmentShader: CURTAIN_FRAGMENT_SHADER,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
     uniforms: {
       uCurtainTex: { value: params.curtainTex },
       uLayerDepthTex: { value: params.layerDepthTex },

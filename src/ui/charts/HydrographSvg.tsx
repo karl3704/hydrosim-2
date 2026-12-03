@@ -53,10 +53,10 @@ export function HydrographSvg(props: HydrographSvgProps) {
         <line x1={padL} y1={padT} x2={padL} y2={plotBottom} stroke="#c4bfb2" strokeWidth={1} />
         <line x1={plotRight} y1={padT} x2={plotRight} y2={plotBottom} stroke="#9ec5db" strokeWidth={1} />
 
-        <text x={padL - 4} y={10} fill="#5b6a77" fontSize="8.5" fontWeight="600" textAnchor="end">
+        <text x={4} y={10} fill="#5b6a77" fontSize="8.5" fontWeight="600" textAnchor="start">
           {t('hydro.axis.discharge')}
         </text>
-        <text x={plotRight + 4} y={10} fill="#166088" fontSize="8.5" fontWeight="600" textAnchor="start">
+        <text x={width - 4} y={10} fill="#166088" fontSize="8.5" fontWeight="600" textAnchor="end">
           {t('hydro.axis.rain')}
         </text>
 

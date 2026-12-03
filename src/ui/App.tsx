@@ -5,9 +5,10 @@ import {
   persistLocale,
   type Locale,
 } from '../i18n/i18n';
-import { DEFAULT_PRESET_ID, listPresets, type PresetId } from '../presets/presetRegistry';
+import { DEFAULT_PRESET_ID, getPresetMeta, listPresets, type PresetId } from '../presets/presetRegistry';
 import { SceneManager } from '../renderer/sceneManager';
 import { createSimWorkerClient } from '../worker/workerClient';
+import { detectInitialQualityPreset } from './formatters';
 import { ControlSidebar } from './panels/ControlSidebar';
 import { TelemetryHud } from './panels/TelemetryHud';
 import { TopBar } from './panels/TopBar';
@@ -41,9 +42,12 @@ function pointerEventToNdc(
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => loadInitialLocale());
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
-    typeof window === 'undefined' ? false : window.innerWidth >= 1360,
+    typeof window === 'undefined' ? false : window.innerWidth >= 1280,
   );
-  const [simState, setSimState] = useState<SimUiState>(() => createInitialUiState('pi5'));
+  const [initialQuality] = useState(() => detectInitialQualityPreset());
+  const [simState, setSimState] = useState<SimUiState>(() => createInitialUiState(initialQuality));
+  const [showStartHint, setShowStartHint] = useState<boolean>(true);
+  const [pendingPresetId, setPendingPresetId] = useState<PresetId | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -63,11 +67,11 @@ export function App() {
     if (!canvas || !viewport) return;
 
     const workerClient = createSimWorkerClient();
-    const sceneManager = new SceneManager({ initialQuality: 'pi5', autoStartLoop: true });
+    const sceneManager = new SceneManager({ initialQuality, autoStartLoop: true });
     const controller = new SimController({
       workerClient,
       renderer: sceneManager,
-      initialQuality: 'pi5',
+      initialQuality,
     });
     controllerRef.current = controller;
 
@@ -96,7 +100,7 @@ export function App() {
       controller.dispose();
       controllerRef.current = null;
     };
-  }, []);
+  }, [initialQuality]);
 
   const handlePointerDown = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
     const controller = controllerRef.current;
@@ -143,33 +147,95 @@ export function App() {
   }, []);
 
   const handleSelectPreset = useCallback((id: PresetId) => {
-    controllerRef.current?.loadPreset(id);
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    const st = ctrl.getState();
+    if (st.hasManualEdits && id !== st.activePresetId) {
+      setPendingPresetId(id);
+      return;
+    }
+    setPendingPresetId(null);
+    ctrl.loadPreset(id);
+  }, []);
+
+  const handleConfirmDiscardPreset = useCallback(() => {
+    if (!pendingPresetId) return;
+    const target = pendingPresetId;
+    setPendingPresetId(null);
+    controllerRef.current?.loadPreset(target);
+  }, [pendingPresetId]);
+
+  const handleSaveAndSwitchPreset = useCallback(() => {
+    if (!pendingPresetId) return;
+    handleExportJson();
+    const target = pendingPresetId;
+    setPendingPresetId(null);
+    controllerRef.current?.loadPreset(target);
+  }, [pendingPresetId, handleExportJson]);
+
+  const handleTogglePlayPause = useCallback(() => {
+    setShowStartHint(false);
+    controllerRef.current?.togglePlayPause();
   }, []);
 
   const scenarioTitle = simState.activeScenario ? simState.activeScenario.name[locale] : null;
   const isEditing = simState.editor.activeTool !== 'navigate';
+  const pendingPresetName = pendingPresetId ? (getPresetMeta(pendingPresetId)?.name[locale] ?? pendingPresetId) : null;
+  const hasDefencesOnMap = (simState.v2?.defences.length ?? 0) > 0 || simState.barrierCount > 0;
 
   return (
     <div className="hs-shell">
       <TopBar
         locale={locale} t={t} presets={presets} activePresetId={simState.activePresetId}
         scenarioTitle={scenarioTitle} running={simState.running} loading={simState.loading}
-        speedMultiplier={simState.speedMultiplier} sidebarOpen={sidebarOpen} hasScenario={simState.activeScenario !== null}
+        speedMultiplier={simState.speedMultiplier} achievedSpeedMultiplier={simState.achievedSpeedMultiplier}
+        sidebarOpen={sidebarOpen} hasScenario={simState.activeScenario !== null}
         onToggleSidebar={() => setSidebarOpen((open) => !open)} onSelectPreset={handleSelectPreset}
-        onTogglePlayPause={() => controllerRef.current?.togglePlayPause()}
-        onStepOnce={() => controllerRef.current?.stepOnce()}
+        onTogglePlayPause={handleTogglePlayPause}
+        onStepOnce={() => { setShowStartHint(false); controllerRef.current?.stepOnce(); }}
         onReset={() => controllerRef.current?.resetScenario()}
         onChangeSpeed={(speed) => controllerRef.current?.setSpeedMultiplier(speed)}
         onResetCamera={() => controllerRef.current?.focusTerrain()} onChangeLocale={setLocale}
       />
 
-      <div className="hs-workspace">
+      {pendingPresetName ? (
+        <div className="hs-confirm-bar" role="alertdialog" aria-label={t('panel.confirmSwitch.title', { name: pendingPresetName })}>
+          <span>{t('panel.confirmSwitch.title', { name: pendingPresetName })}</span>
+          <div className="hs-confirm-actions">
+            <button type="button" className="hs-btn hs-btn-compact hs-btn-primary" onClick={handleSaveAndSwitchPreset}>
+              {t('panel.confirmSwitch.save')}
+            </button>
+            <button type="button" className="hs-btn hs-btn-compact" onClick={handleConfirmDiscardPreset}>
+              {t('panel.confirmSwitch.discard')}
+            </button>
+            <button type="button" className="hs-btn hs-btn-compact hs-btn-ghost" onClick={() => setPendingPresetId(null)}>
+              {t('action.cancel')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <div
+        className="hs-workspace"
+        onScroll={(ev) => {
+          if (ev.currentTarget.scrollTop !== 0) ev.currentTarget.scrollTop = 0;
+          if (ev.currentTarget.scrollLeft !== 0) ev.currentTarget.scrollLeft = 0;
+        }}
+      >
+        {sidebarOpen ? (
+          <div
+            className="hs-sidebar-backdrop"
+            aria-hidden="true"
+            onClick={() => setSidebarOpen(false)}
+          />
+        ) : null}
+
         <ControlSidebar
           open={sidebarOpen} locale={locale} t={t} presets={presets}
           activePresetId={simState.activePresetId} activeScenario={simState.activeScenario}
           quality={simState.quality} season={simState.season} ramWarning={simState.ramWarning}
           editorConfig={simState.editor} hyetograph={simState.hyetograph}
-          simTimeSec={simState.telemetry?.simTimeSec ?? 0}
+          simTimeSec={simState.telemetry?.simTimeSec ?? 0} running={simState.running}
           boundaryCount={simState.boundaryCount} barrierCount={simState.barrierCount}
           hasManualEdits={simState.hasManualEdits} v2={simState.v2}
           baselineRecord={simState.baselineRecord} roiReturnPeriodMode={simState.roiReturnPeriodMode}
@@ -188,6 +254,8 @@ export function App() {
           onToggleMobileBarrier={(id, dep) => controllerRef.current?.toggleMobileBarrier(id, dep)}
           onRemoveDefence={(id) => controllerRef.current?.removeDefence(id)}
           onRemoveBuilding={(id) => controllerRef.current?.removeBuilding(id)}
+          onHoverDefence={(id) => controllerRef.current?.setHighlightedDefence(id)}
+          onFocusBuilding={(id) => controllerRef.current?.focusBuilding(id)}
           onCaptureBaseline={() => controllerRef.current?.captureDamageBaseline()}
           onClearBaseline={() => controllerRef.current?.clearDamageBaseline()}
           onChangeRoiReturnPeriod={(mode) => controllerRef.current?.setRoiReturnPeriod(mode)}
@@ -216,9 +284,11 @@ export function App() {
             gaugePendingStart={simState.editor.gaugePendingStart}
             defencePendingStart={simState.editor.defencePendingStart}
             defenceKind={simState.editor.defenceKind} barrierErase={simState.editor.barrierErase}
-            notice={simState.notice}
+            notice={simState.notice} showStartHint={showStartHint} hasDefencesOnMap={hasDefencesOnMap}
             onExitEditorTool={() => controllerRef.current?.setEditorTool('navigate')}
             onDismissNotice={() => controllerRef.current?.clearNotice()}
+            onDismissStartHint={() => setShowStartHint(false)}
+            onQuickStart={handleTogglePlayPause}
           />
         </main>
       </div>

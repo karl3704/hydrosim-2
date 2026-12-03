@@ -7,7 +7,7 @@ import {
   type CompiledBoundaries,
 } from '../hydro/boundaries';
 import { type MassBalanceLedger } from '../hydro/massBalance';
-import { NO_BARRIER, TILE_SIZE, barrierXIndex, barrierYIndex, type SimStateArena } from '../state/arena';
+import { TILE_SIZE, barrierXIndex, barrierYIndex, type SimStateArena } from '../state/arena';
 import { TILE_INACTIVE, countActiveTiles, rebuildActiveTiles } from '../state/tileMask';
 import { applyManningFrictionActiveTiles, computeCflTimestep } from './friction';
 import { computeAudusseHllFaceFlux, createFaceFluxOut, type FaceFluxOut } from './hllFlux';
@@ -22,6 +22,8 @@ export interface StepSweOptions {
   /** Optional Kahan carry buffers eliminating long-run Float32 trickle mass drift. */
   readonly hCarry?: Float32Array;
   readonly hPrev?: Float32Array;
+  /** Skip rebuildActiveTiles when caller already rebuilt & activated boundary tiles. */
+  readonly skipTileRebuild?: boolean;
 }
 
 export interface StepSweDetails extends SweStepResult {
@@ -50,7 +52,7 @@ function clearActiveTileScratch(arena: SimStateArena): void {
   for (let ty = 0; ty < tilesY; ty++) {
     const y0 = ty << 4;
     for (let tx = 0; tx < tilesX; tx++) {
-      if ((activeTiles[ty * tilesX + tx] ?? 0) === TILE_INACTIVE) continue;
+      if (activeTiles[ty * tilesX + tx] === TILE_INACTIVE) continue;
       const x0 = tx << 4;
       for (let ly = 0; ly < TILE_SIZE; ly++) {
         const start = (y0 + ly) * nx + x0;
@@ -74,7 +76,7 @@ function accumulateInteriorFluxes(arena: SimStateArena, fluxOut: FaceFluxOut): v
     const y1 = y0 + TILE_SIZE;
     const fyStart = y0 === 0 ? 1 : y0;
     for (let tx = 0; tx < tilesX; tx++) {
-      if ((activeTiles[ty * tilesX + tx] ?? 0) === TILE_INACTIVE) continue;
+      if (activeTiles[ty * tilesX + tx] === TILE_INACTIVE) continue;
       const x0 = tx << 4;
       const x1 = x0 + TILE_SIZE;
       const fxStart = x0 === 0 ? 1 : x0;
@@ -85,21 +87,21 @@ function accumulateInteriorFluxes(arena: SimStateArena, fluxOut: FaceFluxOut): v
         for (let fx = fxStart; fx < x1; fx++) {
           const iL = row + fx - 1;
           const iR = iL + 1;
-          const hL = h[iL] ?? 0;
-          const hR = h[iR] ?? 0;
+          const hL = h[iL]!;
+          const hR = h[iR]!;
           if (hL <= 0 && hR <= 0) continue;
           computeAudusseHllFaceFlux(
-            z[iL] ?? 0, hL, qx[iL] ?? 0, qy[iL] ?? 0,
-            z[iR] ?? 0, hR, qx[iR] ?? 0, qy[iR] ?? 0,
-            barrierX[bRow + fx] ?? NO_BARRIER,
+            z[iL]!, hL, qx[iL]!, qy[iL]!,
+            z[iR]!, hR, qx[iR]!, qy[iR]!,
+            barrierX[bRow + fx]!,
             fluxOut,
           );
-          scratchFluxH[iL] = (scratchFluxH[iL] ?? 0) - fluxOut.fh;
-          scratchFluxH[iR] = (scratchFluxH[iR] ?? 0) + fluxOut.fh;
-          scratchFluxQx[iL] = (scratchFluxQx[iL] ?? 0) + Math.fround(-fluxOut.fqn + fluxOut.srcL);
-          scratchFluxQx[iR] = (scratchFluxQx[iR] ?? 0) + Math.fround(fluxOut.fqn + fluxOut.srcR);
-          scratchFluxQy[iL] = (scratchFluxQy[iL] ?? 0) - fluxOut.fqt;
-          scratchFluxQy[iR] = (scratchFluxQy[iR] ?? 0) + fluxOut.fqt;
+          scratchFluxH[iL] = scratchFluxH[iL]! - fluxOut.fh;
+          scratchFluxH[iR] = scratchFluxH[iR]! + fluxOut.fh;
+          scratchFluxQx[iL] = scratchFluxQx[iL]! + Math.fround(-fluxOut.fqn + fluxOut.srcL);
+          scratchFluxQx[iR] = scratchFluxQx[iR]! + Math.fround(fluxOut.fqn + fluxOut.srcR);
+          scratchFluxQy[iL] = scratchFluxQy[iL]! - fluxOut.fqt;
+          scratchFluxQy[iR] = scratchFluxQy[iR]! + fluxOut.fqt;
         }
       }
 
@@ -110,21 +112,21 @@ function accumulateInteriorFluxes(arena: SimStateArena, fluxOut: FaceFluxOut): v
         for (let x = x0; x < x1; x++) {
           const iN = rowN + x;
           const iS = rowS + x;
-          const hN = h[iN] ?? 0;
-          const hS = h[iS] ?? 0;
+          const hN = h[iN]!;
+          const hS = h[iS]!;
           if (hN <= 0 && hS <= 0) continue;
           computeAudusseHllFaceFlux(
-            z[iN] ?? 0, hN, qy[iN] ?? 0, qx[iN] ?? 0,
-            z[iS] ?? 0, hS, qy[iS] ?? 0, qx[iS] ?? 0,
-            barrierY[bRow + x] ?? NO_BARRIER,
+            z[iN]!, hN, qy[iN]!, qx[iN]!,
+            z[iS]!, hS, qy[iS]!, qx[iS]!,
+            barrierY[bRow + x]!,
             fluxOut,
           );
-          scratchFluxH[iN] = (scratchFluxH[iN] ?? 0) - fluxOut.fh;
-          scratchFluxH[iS] = (scratchFluxH[iS] ?? 0) + fluxOut.fh;
-          scratchFluxQy[iN] = (scratchFluxQy[iN] ?? 0) + Math.fround(-fluxOut.fqn + fluxOut.srcL);
-          scratchFluxQy[iS] = (scratchFluxQy[iS] ?? 0) + Math.fround(fluxOut.fqn + fluxOut.srcR);
-          scratchFluxQx[iN] = (scratchFluxQx[iN] ?? 0) - fluxOut.fqt;
-          scratchFluxQx[iS] = (scratchFluxQx[iS] ?? 0) + fluxOut.fqt;
+          scratchFluxH[iN] = scratchFluxH[iN]! - fluxOut.fh;
+          scratchFluxH[iS] = scratchFluxH[iS]! + fluxOut.fh;
+          scratchFluxQy[iN] = scratchFluxQy[iN]! + Math.fround(-fluxOut.fqn + fluxOut.srcL);
+          scratchFluxQy[iS] = scratchFluxQy[iS]! + Math.fround(fluxOut.fqn + fluxOut.srcR);
+          scratchFluxQx[iN] = scratchFluxQx[iN]! - fluxOut.fqt;
+          scratchFluxQx[iS] = scratchFluxQx[iS]! + fluxOut.fqt;
         }
       }
     }
@@ -148,15 +150,15 @@ function applyConservativeUpdateActiveTiles(
   for (let ty = 0; ty < tilesY; ty++) {
     const y0 = ty << 4;
     for (let tx = 0; tx < tilesX; tx++) {
-      if ((activeTiles[ty * tilesX + tx] ?? 0) === TILE_INACTIVE) continue;
+      if (activeTiles[ty * tilesX + tx] === TILE_INACTIVE) continue;
       const x0 = tx << 4;
       for (let ly = 0; ly < TILE_SIZE; ly++) {
         const row = (y0 + ly) * nx + x0;
         for (let lx = 0; lx < TILE_SIZE; lx++) {
           const idx = row + lx;
-          const hCur = h[idx] ?? 0;
-          const carry = useCarry && hCur === (hPrev[idx] ?? 0) ? (hCarry[idx] ?? 0) : 0;
-          const exactH = hCur + carry + dtOverDx * (scratchFluxH[idx] ?? 0);
+          const hCur = h[idx]!;
+          const carry = useCarry && hCur === hPrev[idx]! ? hCarry[idx]! : 0;
+          const exactH = hCur + carry + dtOverDx * scratchFluxH[idx]!;
           if (exactH <= 0) {
             if (exactH < 0) clampedNegDepthSum -= exactH;
             h[idx] = 0;
@@ -167,8 +169,8 @@ function applyConservativeUpdateActiveTiles(
             const hNext = Math.fround(exactH);
             h[idx] = hNext;
             if (useCarry) { hPrev[idx] = hNext; hCarry[idx] = exactH - hNext; }
-            qx[idx] = (qx[idx] ?? 0) + dtOverDx * (scratchFluxQx[idx] ?? 0);
-            qy[idx] = (qy[idx] ?? 0) + dtOverDx * (scratchFluxQy[idx] ?? 0);
+            qx[idx] = qx[idx]! + dtOverDx * scratchFluxQx[idx]!;
+            qy[idx] = qy[idx]! + dtOverDx * scratchFluxQy[idx]!;
           }
         }
       }
@@ -187,8 +189,10 @@ export function stepSwe(
   if (!Number.isFinite(dtMax) || dtMax <= 0) return EMPTY_STEP;
   const simTimeSec = options.simTimeSec ?? 0;
 
-  rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal', forceAllActive: options.forceAllTiles });
-  if (!options.forceAllTiles) activateBoundaryTiles(arena, boundaries, simTimeSec);
+  if (!options.skipTileRebuild) {
+    rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal', forceAllActive: options.forceAllTiles });
+    if (!options.forceAllTiles) activateBoundaryTiles(arena, boundaries, simTimeSec);
+  }
   const activeTileCount = countActiveTiles(arena.activeTiles);
   if (activeTileCount === 0) return { ...EMPTY_STEP, dtUsed: dtMax };
 
@@ -221,6 +225,7 @@ export class CpuTsBackend implements ComputeBackend {
   private ownsCarry = true;
   private ledger: MassBalanceLedger | null;
   private simTimeSec = 0;
+  private skipNextTileRebuild = false;
   private lastStep: StepSweDetails = EMPTY_STEP;
 
   constructor(options: CpuTsBackendOptions = {}) {
@@ -277,11 +282,16 @@ export class CpuTsBackend implements ComputeBackend {
     this.simTimeSec = tSec;
   }
 
+  /** Marks activeTiles as already rebuilt for the next stepSwe() call (avoids duplicate full-grid scan). */
+  markTilesPrebuilt(): void { this.skipNextTileRebuild = true; }
+
   stepSwe(arena: SimStateArena, dtMax: number): SweStepResult {
     if (!this.compiledBoundaries) throw new Error('CpuTsBackend.init() must be called before stepSwe().');
     if (arena.config.nx !== this.compiledBoundaries.nx || arena.config.ny !== this.compiledBoundaries.ny) {
       throw new RangeError('Arena dimensions do not match initialized boundaries.');
     }
+    const skipTileRebuild = this.skipNextTileRebuild;
+    this.skipNextTileRebuild = false;
     const details = stepSwe(arena, this.compiledBoundaries, dtMax, {
       simTimeSec: this.simTimeSec,
       cfl: this.cfl,
@@ -291,6 +301,7 @@ export class CpuTsBackend implements ComputeBackend {
       fluxOut: this.fluxOut,
       hCarry: this.hCarry ?? undefined,
       hPrev: this.hPrev ?? undefined,
+      skipTileRebuild,
     });
     this.simTimeSec += details.dtUsed;
     this.lastStep = details;

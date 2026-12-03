@@ -1,7 +1,7 @@
 export const enV2 = {
   'panel.tab.impact': 'Impact',
 
-  'editor.group.v2': 'Buildings & Defences',
+  'editor.group.v2': 'Town & Protection',
   'editor.tool.place_building': 'Building',
   'editor.tool.place_defence': 'Flood Defence',
   'editor.guide.place_building': 'Click on the 3D map to place a building that blocks floodwater and tracks structural damage.',
@@ -35,6 +35,7 @@ export const enV2 = {
   'v2.defence.height': 'Crest Height',
   'v2.defence.excavation': 'Basin Depth',
   'v2.defence.count': '{count} budgeted measures active',
+  'v2.defence.countOne': '1 budgeted measure active',
 
   'v2.damage.title': 'Estimated Flood Damage',
   'v2.damage.rangeLabel': 'Likely Range (low – high)',
@@ -50,6 +51,7 @@ export const enV2 = {
   'v2.buildings.tally': '{intact} intact · {damaged} damaged · {collapsed} collapsed',
   'v2.buildings.empty': 'Place buildings in Edit Terrain to model water blockage, cellars, and collapse.',
   'v2.buildings.itemLabel': '#{id} · {occupancy} ({stories} fl.)',
+  'v2.buildings.focusAria': 'Zoom camera to building #{id}',
   'v2.buildings.remove': 'Remove',
 
   'v2.budget.title': 'Flood Protection Budget',
@@ -71,17 +73,20 @@ export const enV2 = {
 
   'v2.roi.title': 'Cost–Benefit Comparison (ROI)',
   'v2.roi.hint': 'Run once without new defences and save the baseline, then add protection, reset, and re-run to the same time.',
-  'v2.roi.returnPeriodLabel': 'Event Return Period (Annualization)',
+  'v2.roi.returnPeriodLabel': 'How often does this flood occur?',
+  'v2.roi.returnPeriodHint': 'Scales avoided damage over 30 years. Choosing HQ10 assumes this flood happens every 10 years (10× more often than HQ100).',
   'v2.roi.period.10': 'HQ10 (10 yr)',
   'v2.roi.period.30': 'HQ30 (30 yr)',
-  'v2.roi.period.100': 'HQ100 (100 yr)',
+  'v2.roi.period.100': 'HQ100 · rec.',
   'v2.roi.period.single_event': 'Single Event',
   'v2.roi.captureBaseline': 'Save Baseline',
   'v2.roi.clearBaseline': 'Clear Baseline',
   'v2.roi.baselineLabel': 'Baseline',
   'v2.roi.pendingTime': 'Running… comparison available once simulation reaches {target}.',
-  'v2.roi.noIncrementalCost': 'Add a new defence measure compared to the baseline to compute incremental ROI.',
+  'v2.roi.pendingTimePaused': 'Paused — press Play until {target} to compare at the same time.',
+  'v2.roi.noIncrementalCost': 'Add or deploy a protection measure compared to the baseline to compute ROI.',
   'v2.roi.incrementalCost': 'Added Defence Cost (30-Yr NPV)',
+  'v2.roi.incrementalHint': 'Only measures added or deployed since the baseline count as added cost (e.g., mobile barrier deployment).',
   'v2.roi.avoidedLabel': 'Avoided Event Damage',
   'v2.roi.pvBenefitLabel': '30-Yr Expected Benefit (PV)',
   'v2.roi.bcrLabel': 'Benefit–Cost Ratio',

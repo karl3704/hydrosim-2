@@ -5,6 +5,10 @@ import { markCellActive } from '../state/tileMask';
 import { validateCarryState, type SubsurfaceCarryState } from './infiltration';
 
 const MIN_BROOKS_COREY_LAMBDA = 0.05;
+const MAT_COUNT = SOIL_MATERIALS.length;
+const MAT_RES_THETA = Float64Array.from(SOIL_MATERIALS, (m) => m.residualTheta);
+const MAT_FC_F32 = Float32Array.from(SOIL_MATERIALS, (m) => Math.fround(m.fieldCapacity));
+const MAT_BC_EXP = Float64Array.from(SOIL_MATERIALS, (m) => 2 / Math.max(MIN_BROOKS_COREY_LAMBDA, m.brooksCoreyLambda) + 3);
 
 export interface PercolationParams {
   /** Caps downward drainage at lower layer Ks_{k+1} so aquitards perch water (default true). */
@@ -96,24 +100,28 @@ export function stepPercolation(
 
   for (let i = 0; i < cellCount; i++) {
     let hasOverfill = false;
+    let anyAboveFc = false;
     for (let k = 0; k < nLayers; k++) {
       const idx = k * cellCount + i;
-      const dz = layerDz[idx] ?? 0;
-      const phi = layerPorosity[idx] ?? 0;
-      const tCur = layerTheta[idx] ?? 0;
-      const tC = useCarry && tCur === (thetaPrev![idx] ?? 0) ? (thetaCarry![idx] ?? 0) : 0;
-      const w = Math.max(0, (tCur + tC) * dz);
-      const cap = Math.max(0, phi * dz);
+      const dz = layerDz[idx]!;
+      const phi = layerPorosity[idx]!;
+      const tCur = layerTheta[idx]!;
+      const tC = useCarry && tCur === thetaPrev![idx]! ? thetaCarry![idx]! : 0;
+      const tExact = tCur + tC;
+      const w = tExact > 0 ? tExact * dz : 0;
+      const cap = phi > 0 && dz > 0 ? phi * dz : 0;
       dzBuf[k] = dz;
       capBuf[k] = cap;
       wExact[k] = w;
       if (w > cap) hasOverfill = true;
+      else if (k < nLayers - 1 && tExact > MAT_FC_F32[layerMatId[idx]!]!) anyAboveFc = true;
     }
 
+    if (!hasOverfill && (!anyAboveFc || dtSub <= 0)) continue;
     let cellChanged = hasOverfill;
 
     // Pass 1: Bottom-up Brooks-Corey downward gravity drainage (k -> k+1)
-    if (dtSub > 0) {
+    if (dtSub > 0 && (anyAboveFc || hasOverfill)) {
       for (let k = nLayers - 2; k >= 0; k--) {
         const dzK = dzBuf[k]!;
         const dzNext = dzBuf[k + 1]!;
@@ -123,31 +131,39 @@ export function stepPercolation(
         if (spaceBelow <= 0) continue;
 
         const idxK = k * cellCount + i;
-        const phiK = layerPorosity[idxK] ?? 0;
-        const ksK = layerKs[idxK] ?? 0;
+        const phiK = layerPorosity[idxK]!;
+        const ksK = layerKs[idxK]!;
         if (phiK <= 0 || ksK <= 0) continue;
 
-        const mat = SOIL_MATERIALS[layerMatId[idxK] ?? 0];
-        if (!mat) continue;
+        const matId = layerMatId[idxK]!;
+        if (matId >= MAT_COUNT) continue;
 
         const thetaK = wExact[k]! / dzK;
-        const thetaR = Math.min(mat.residualTheta, phiK);
-        const thetaFc = Math.max(thetaR, Math.min(phiK, Math.fround(mat.fieldCapacity)));
+        const resRaw = MAT_RES_THETA[matId]!;
+        const thetaR = resRaw < phiK ? resRaw : phiK;
+        const fcRaw = MAT_FC_F32[matId]!;
+        const fcClamped = fcRaw < phiK ? fcRaw : phiK;
+        const thetaFc = fcClamped > thetaR ? fcClamped : thetaR;
         const drainable = (thetaK - thetaFc) * dzK;
         if (drainable <= 0) continue;
 
-        const kUnsat = computeBrooksCoreyConductivity(
-          thetaK,
-          phiK,
-          thetaR,
-          ksK,
-          mat.brooksCoreyLambda,
-        );
+        const span = phiK - thetaR;
+        let kUnsat = 0;
+        if (span <= 1e-9) {
+          kUnsat = thetaK >= phiK ? ksK : 0;
+        } else {
+          const se = (thetaK - thetaR) / span;
+          if (se >= 1) kUnsat = ksK;
+          else if (se > 0) kUnsat = ksK * Math.pow(se, MAT_BC_EXP[matId]!);
+        }
         const idxNext = (k + 1) * cellCount + i;
-        const kEff = limitByLowerLayerKs ? Math.min(kUnsat, layerKs[idxNext] ?? 0) : kUnsat;
+        const nextKs = layerKs[idxNext]!;
+        const kEff = limitByLowerLayerKs && nextKs < kUnsat ? nextKs : kUnsat;
         if (kEff <= 0) continue;
 
-        const drainage = Math.min(kEff * dtSub, drainable, spaceBelow);
+        const rawDrain = kEff * dtSub;
+        let drainage = rawDrain < drainable ? rawDrain : drainable;
+        if (spaceBelow < drainage) drainage = spaceBelow;
         if (drainage > 0) {
           wExact[k] = wExact[k]! - drainage;
           wExact[k + 1] = wExact[k + 1]! + drainage;

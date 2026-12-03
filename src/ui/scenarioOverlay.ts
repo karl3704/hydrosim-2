@@ -90,7 +90,7 @@ export function extractInstancedOverlayFromScenario(
       const key = `${f.axis}:${f.x}:${f.y}`;
       if (seenBarrierFace.has(key)) continue;
       seenBarrierFace.add(key);
-      barriers.push({ axis: f.axis, x: f.x, y: f.y, crestM: f.crestM ?? 0, kind: visualKind });
+      barriers.push({ axis: f.axis, x: f.x, y: f.y, crestM: f.crestM ?? 0, kind: visualKind, defenceId: def.id });
     }
   }
 

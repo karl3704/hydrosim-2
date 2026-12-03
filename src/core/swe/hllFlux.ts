@@ -92,10 +92,20 @@ export function computeAudusseHllFaceFlux(
     return;
   }
 
-  const unL = hStarL > 0 ? desingularizeVelocity(hL, qnL) : 0;
-  const utL = hStarL > 0 ? desingularizeVelocity(hL, qtL) : 0;
-  const unR = hStarR > 0 ? desingularizeVelocity(hR, qnR) : 0;
-  const utR = hStarR > 0 ? desingularizeVelocity(hR, qtR) : 0;
+  let unL = 0;
+  let utL = 0;
+  if (hStarL > 0 && (qnL !== 0 || qtL !== 0)) {
+    const invL = hL >= H_EPS ? 1 / hL : (SQRT2 * hL) / Math.sqrt(hL * hL * hL * hL + H_EPS_4);
+    unL = qnL * invL;
+    utL = qtL * invL;
+  }
+  let unR = 0;
+  let utR = 0;
+  if (hStarR > 0 && (qnR !== 0 || qtR !== 0)) {
+    const invR = hR >= H_EPS ? 1 / hR : (SQRT2 * hR) / Math.sqrt(hR * hR * hR * hR + H_EPS_4);
+    unR = qnR * invR;
+    utR = qtR * invR;
+  }
 
   const qnStarL = hStarL * unL;
   const qtStarL = hStarL * utL;

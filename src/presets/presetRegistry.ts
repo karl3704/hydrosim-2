@@ -38,10 +38,10 @@ const PRESET_ENTRIES: readonly PresetEntry[] = Object.freeze([
   {
     meta: {
       id: 'pi5-valley-256',
-      name: { en: 'Alluvial River Valley (Pi 5)', de: 'Auen-Flusstal (Pi 5)' },
+      name: { en: 'Alluvial River Valley', de: 'Auen-Flusstal' },
       description: {
-        en: 'Lightweight 256x256 meandering valley with forested north slope, farmland terrace, equilibrium water table, and a 90-minute design storm.',
-        de: 'Ressourcenschonendes 256x256-Mäandertal mit bewaldetem Nordhang, Ackerterrasse, Grundwasser-Gleichgewicht und 90-Minuten-Starkregen.',
+        en: 'Meandering river valley with forested north slope, farmland terrace, and a 90-minute storm.',
+        de: 'Mäandrierendes Flusstal mit bewaldetem Nordhang, Ackerterrasse und 90-Minuten-Starkregen.',
       },
       defaultGrid: { nx: 256, ny: 256, dx: 2, nLayers: 6 },
       recommendedHardware: 'pi5',
@@ -82,8 +82,8 @@ const PRESET_ENTRIES: readonly PresetEntry[] = Object.freeze([
       id: 'floodplain-levee',
       name: { en: 'Floodplain Levee & Retention Polder', de: 'Flussdeich & Retentionspolder' },
       description: {
-        en: 'Lowland river protected by a sub-grid levee with a spillway notch into an agricultural polder under an upstream flood wave.',
-        de: 'Tieflandfluss mit Sub-Grid-Deich und Überlaufschwelle in einen landwirtschaftlichen Retentionspolder bei Hochwasserwelle.',
+        en: 'Lowland river protected by a dike with an overflow spillway into a farmland polder during a flood wave.',
+        de: 'Tieflandfluss mit Deich und Überlaufschwelle in einen landwirtschaftlichen Polder bei Hochwasserwelle.',
       },
       defaultGrid: { nx: 256, ny: 256, dx: 2, nLayers: 6 },
       recommendedHardware: 'pi5',
@@ -94,10 +94,10 @@ const PRESET_ENTRIES: readonly PresetEntry[] = Object.freeze([
   {
     meta: {
       id: 'floodplain-town',
-      name: { en: 'Floodplain Town (Defences & ROI)', de: 'Auenstadt (Hochwasserschutz & ROI)' },
+      name: { en: 'Floodplain Town (Defences & ROI)', de: 'Auenstadt (Hochwasserschutz & Kosten-Nutzen)' },
       description: {
-        en: 'Riverfront town with residential, commercial, civic & industrial buildings protected by a levee and deployable mobile barrier for EU-JRC damage and ROI comparison.',
-        de: 'Flussstadt mit Wohn-, Gewerbe-, Infrastruktur- und Industriegebäuden, geschützt durch Deich und mobile Hochwasserwand für EU-JRC-Schadens- & ROI-Vergleiche.',
+        en: 'Riverfront town with homes, shops & industry protected by a dike and mobile barrier for damage and benefit-cost comparison.',
+        de: 'Flussstadt mit Wohn-, Gewerbe-, Infrastruktur- und Industriegebäuden, geschützt durch Deich und mobile Wand für Schadens- & Nutzen-Kosten-Vergleiche.',
       },
       defaultGrid: { nx: 256, ny: 256, dx: 2, nLayers: 6 },
       recommendedHardware: 'pi5',

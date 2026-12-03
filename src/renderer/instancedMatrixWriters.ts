@@ -20,13 +20,13 @@ export function createInstancedLayerMaterials(): Record<LayerMeshKey, THREE.Mesh
     deciduousCanopies: new THREE.MeshLambertMaterial({ color: 0xffffff }),
     coniferousCanopies: new THREE.MeshLambertMaterial({ color: 0xffffff }),
     shrubCanopies: new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    levees: new THREE.MeshLambertMaterial({ color: 0x6f7a4b }),
-    floodwalls: new THREE.MeshLambertMaterial({ color: 0x9aa1a8 }),
-    mobileBarriers: new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    retentionBasins: new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    buildingsIntact: new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    buildingsDamaged: new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    buildingsCollapsed: new THREE.MeshLambertMaterial({ color: 0xffffff }),
+    levees: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
+    floodwalls: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
+    mobileBarriers: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
+    retentionBasins: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
+    buildingsIntact: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
+    buildingsDamaged: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
+    buildingsCollapsed: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     gaugePosts: new THREE.MeshLambertMaterial({ color: 0xd94826 }),
     gaugeBeams: new THREE.MeshLambertMaterial({ color: 0xf4c430 }),
   };
@@ -92,8 +92,10 @@ export function writeTreeInstanceMatrices(
   }
 }
 
-const MOBILE_DEPLOYED_HEX = 0xd9822b;
-const MOBILE_RETRACTED_HEX = 0x7c8791;
+const MOBILE_DEPLOYED_HEX = 0xf06514;
+const MOBILE_RETRACTED_HEX = 0x7b8794;
+const BARRIER_NEUTRAL_HEX = 0xffffff;
+const BARRIER_HIGHLIGHT_HEX = 0xffe66d;
 
 export function writeBarrierInstanceMatrices(
   barriers: readonly BarrierInstanceTransform[],
@@ -101,30 +103,38 @@ export function writeBarrierInstanceMatrices(
   wallMesh: THREE.InstancedMesh | null,
   mobileMesh: THREE.InstancedMesh | null,
   s: MatrixScratch,
+  highlightedDefenceId: string | null = null,
 ): void {
   let li = 0;
   let wi = 0;
   let mi = 0;
   for (const b of barriers) {
+    const isHl = highlightedDefenceId !== null && b.defenceId === highlightedDefenceId;
     s.pos.set(b.x, b.baseY, b.z);
     s.quat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, b.rotationY);
-    s.scale.set(b.lengthM, b.heightM, b.widthM);
+    s.scale.set(b.lengthM, isHl ? b.heightM * 1.25 : b.heightM, isHl ? b.widthM * 1.25 : b.widthM);
     s.mat.compose(s.pos, s.quat, s.scale);
     if (b.kind === 'levee' && leveeMesh) {
-      leveeMesh.setMatrixAt(li++, s.mat);
+      leveeMesh.setMatrixAt(li, s.mat);
+      leveeMesh.setColorAt(li, s.color.setHex(isHl ? BARRIER_HIGHLIGHT_HEX : BARRIER_NEUTRAL_HEX));
+      li++;
     } else if ((b.kind === 'mobile_barrier' || b.kind === 'mobile_barrier_retracted') && mobileMesh) {
       mobileMesh.setMatrixAt(mi, s.mat);
-      mobileMesh.setColorAt(mi, s.color.setHex(b.kind === 'mobile_barrier' ? MOBILE_DEPLOYED_HEX : MOBILE_RETRACTED_HEX));
+      mobileMesh.setColorAt(
+        mi,
+        s.color.setHex(isHl ? BARRIER_HIGHLIGHT_HEX : b.kind === 'mobile_barrier' ? MOBILE_DEPLOYED_HEX : MOBILE_RETRACTED_HEX),
+      );
       mi++;
     } else if (wallMesh) {
-      wallMesh.setMatrixAt(wi++, s.mat);
+      wallMesh.setMatrixAt(wi, s.mat);
+      wallMesh.setColorAt(wi, s.color.setHex(isHl ? BARRIER_HIGHLIGHT_HEX : BARRIER_NEUTRAL_HEX));
+      wi++;
     }
   }
-  if (leveeMesh) leveeMesh.instanceMatrix.needsUpdate = true;
-  if (wallMesh) wallMesh.instanceMatrix.needsUpdate = true;
-  if (mobileMesh) {
-    mobileMesh.instanceMatrix.needsUpdate = true;
-    if (mobileMesh.instanceColor) mobileMesh.instanceColor.needsUpdate = true;
+  for (const m of [leveeMesh, wallMesh, mobileMesh]) {
+    if (!m) continue;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
   }
 }
 

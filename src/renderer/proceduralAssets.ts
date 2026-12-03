@@ -93,11 +93,11 @@ export function createShrubCanopyGeometry(): THREE.BufferGeometry {
   return mergeNormalizedGeometries([center, sideA, sideB]);
 }
 
-/** Trapezoidal earthen levee prism along X in [-0.5, 0.5], y in [0, 1], wide base & flat crest. */
+/** Trapezoidal earthen levee prism along X in [-0.5, 0.5], y in [0, 1], earth-brown slopes & turf-green crest. */
 export function createLeveeSegmentGeometry(): THREE.BufferGeometry {
   const halfLen = 0.5;
-  const baseHalfW = 0.55;
-  const topHalfW = 0.18;
+  const baseHalfW = 0.56;
+  const topHalfW = 0.26;
   const quad = (
     a: readonly [number, number, number],
     b: readonly [number, number, number],
@@ -115,27 +115,39 @@ export function createLeveeSegmentGeometry(): THREE.BufferGeometry {
   const p7: [number, number, number] = [-halfLen, 1, -topHalfW];
 
   const coords = new Float32Array([
-    ...quad(p0, p1, p2, p3), // +Z slope
-    ...quad(p5, p4, p7, p6), // -Z slope
-    ...quad(p3, p2, p6, p7), // top crest
-    ...quad(p4, p0, p3, p7), // -X cap
-    ...quad(p1, p5, p6, p2), // +X cap
+    ...quad(p0, p1, p2, p3), // +Z slope (6 verts)
+    ...quad(p5, p4, p7, p6), // -Z slope (6 verts)
+    ...quad(p3, p2, p6, p7), // top crest (6 verts)
+    ...quad(p4, p0, p3, p7), // -X cap (6 verts)
+    ...quad(p1, p5, p6, p2), // +X cap (6 verts)
   ]);
+  const earth = new THREE.Color(0x8d6b46);
+  const crest = new THREE.Color(0x5b8d43);
+  const colors = new Float32Array(30 * 3);
+  for (let v = 0; v < 30; v++) {
+    const col = v >= 12 && v < 18 ? crest : earth;
+    colors[v * 3] = col.r;
+    colors[v * 3 + 1] = col.g;
+    colors[v * 3 + 2] = col.b;
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(coords, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
 }
 
-/** Concrete floodwall segment along X in [-0.5, 0.5], y in [0, 1], with coping cap. */
+/** Concrete floodwall segment along X in [-0.5, 0.5], y in [0, 1], with dark plinth & slate coping cap. */
 export function createFloodwallSegmentGeometry(): THREE.BufferGeometry {
-  const wall = new THREE.BoxGeometry(1.0, 0.88, 0.22);
-  wall.translate(0, 0.44, 0);
-  const cap = new THREE.BoxGeometry(1.02, 0.12, 0.30);
-  cap.translate(0, 0.94, 0);
-  return mergeNormalizedGeometries([wall, cap]);
+  const plinth = new THREE.BoxGeometry(1.02, 0.16, 0.78);
+  plinth.translate(0, 0.08, 0);
+  const wall = new THREE.BoxGeometry(1.0, 0.68, 0.54);
+  wall.translate(0, 0.50, 0);
+  const cap = new THREE.BoxGeometry(1.04, 0.16, 0.68);
+  cap.translate(0, 0.92, 0);
+  return mergeNormalizedGeometries([plinth, wall, cap], [0x58626c, 0xd8dfe6, 0x3d4854]);
 }
 
 /** Vertical virtual gauging station post with sensor housing cap (y in [0, 1]). */

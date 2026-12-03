@@ -190,7 +190,15 @@ export class EditorSessionCoordinator {
       existingDefenceIds: buf.defences.map((d) => d.id), invert: options.invert,
     });
     if (outcome.rejectionReason) {
-      this.ctx.updateState({ notice: { kind: 'error', code: 'editor_error', detail: outcome.rejectionReason } });
+      if (typeof console !== 'undefined') console.warn('[HydroSim] Editor rejection:', outcome.rejectionReason);
+      if (outcome.conflictBuildingId !== undefined) {
+        this.ctx.renderer.instancedLayers?.setHighlightedBuilding?.(outcome.conflictBuildingId);
+        this.ctx.updateState({
+          notice: { kind: 'info', code: 'building_overlap', detail: outcome.rejectionReason, buildingId: outcome.conflictBuildingId },
+        });
+      } else {
+        this.ctx.updateState({ notice: { kind: 'error', code: 'editor_error', detail: outcome.rejectionReason } });
+      }
       return false;
     }
     const nextDefStart = outcome.nextDefencePendingStart ?? null;
@@ -205,7 +213,12 @@ export class EditorSessionCoordinator {
     const state = this.ctx.getState();
     if (state.editor.activeTool === 'navigate') return false;
     const cell = this.ctx.hoverAtNdc(ndcX, ndcY);
-    if (!cell) return false;
+    if (!cell) {
+      if (state.editor.gaugePendingStart || state.editor.defencePendingStart) {
+        this.ctx.updateState({ notice: { kind: 'info', code: 'off_map_click', detail: 'Click inside terrain bounds.' } });
+      }
+      return false;
+    }
     this.strokeActive = isDragPaintTool(state.editor.activeTool);
     this.lastStrokeCell = cell;
     return this.applyAtCell(cell, { prevCell: null, invert });

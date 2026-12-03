@@ -175,8 +175,11 @@ void main() {
   vec3 color = mix(litBody, skyRefl, fresnel * 0.72) + uSunColor * spec;
   color = mix(color, vec3(0.93, 0.96, 0.98) * (ambient + diffuse * 0.9 + 0.15), foam);
 
-  float feather = smoothstep(uDryThreshold, 0.03, vDepth);
-  float alpha = clamp(mix(0.18, 0.93, 1.0 - exp(-2.35 * vDepth)) * feather + (turbidity * 0.12 + foam * 0.45) * feather, 0.0, 0.98);
+  // Smooth depth feathering softens cell-staircase shoreline edges on steep banks (P2-1)
+  float edgeNoise = (valueNoise(vWorldPos.xz * 0.9) - 0.5) * 0.012;
+  float feather = smoothstep(uDryThreshold, 0.085, vDepth + edgeNoise);
+  float alpha = clamp(mix(0.14, 0.92, 1.0 - exp(-2.25 * vDepth)) * feather + (turbidity * 0.12 + foam * 0.42) * feather, 0.0, 0.97);
+  if (alpha <= 0.008) discard;
   float fog = smoothstep(uFogRange.x, uFogRange.y, length(cameraPosition - vWorldPos));
   fragColor = vec4(mix(color, uFogColor, fog * 0.85), alpha);
 }

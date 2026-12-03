@@ -121,7 +121,7 @@ describe('i18n EN/DE parity and helpers', () => {
     expect(formatGaugeLabel('en', { id: 'custom-gauge-3', labelKey: 'gauge.customDefault' })).toBe('Custom Gauge #3');
     expect(formatGaugeLabel('de', { id: 'custom-gauge-3', labelKey: 'gauge.customDefault' })).toBe('Eigener Pegel #3');
     expect(formatGaugeLabel('de', { id: 'custom-gauge-2', labelKey: 'Brücke Nord' })).toBe('Brücke Nord');
-    expect(translate('en', 'hud.curtainScale', { scale: 3 })).toBe('Soil Profile 3×');
-    expect(translate('de', 'hud.curtainScale', { scale: 3 })).toBe('Bodenprofil 3×');
+    expect(translate('en', 'hud.curtainScale', { scale: 3 })).toBe('3× vertical');
+    expect(translate('de', 'hud.curtainScale', { scale: 3 })).toBe('3× überhöht');
   });
 });

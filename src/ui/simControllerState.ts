@@ -27,19 +27,69 @@ export interface GaugePeakRecord {
   readonly peakDepthM: number;
 }
 
+export const DEFAULT_UI_SPEED_MULTIPLIER = 60;
+
+export interface AchievedSpeedTracker {
+  lastSimTimeSec: number | null;
+  lastWallMs: number | null;
+  smoothedRate: number | null;
+}
+
+export function createAchievedSpeedTracker(): AchievedSpeedTracker {
+  return { lastSimTimeSec: null, lastWallMs: null, smoothedRate: null };
+}
+
+export function resetAchievedSpeedTracker(tracker: AchievedSpeedTracker): void {
+  tracker.lastSimTimeSec = null;
+  tracker.lastWallMs = null;
+  tracker.smoothedRate = null;
+}
+
+/** Updates rolling EMA of actual achieved realtime factor (simSec / wallSec) over >= 350 ms windows. */
+export function sampleAchievedSpeed(
+  tracker: AchievedSpeedTracker,
+  simTimeSec: number,
+  wallMs: number,
+  running: boolean,
+): number | null {
+  if (!running || !Number.isFinite(simTimeSec) || !Number.isFinite(wallMs)) {
+    resetAchievedSpeedTracker(tracker);
+    return null;
+  }
+  if (tracker.lastSimTimeSec === null || tracker.lastWallMs === null || simTimeSec < tracker.lastSimTimeSec) {
+    tracker.lastSimTimeSec = simTimeSec;
+    tracker.lastWallMs = wallMs;
+    return tracker.smoothedRate;
+  }
+  const dtWallSec = (wallMs - tracker.lastWallMs) / 1000;
+  if (dtWallSec < 0.35) return tracker.smoothedRate;
+  const dtSimSec = simTimeSec - tracker.lastSimTimeSec;
+  tracker.lastSimTimeSec = simTimeSec;
+  tracker.lastWallMs = wallMs;
+  if (dtSimSec <= 0) return tracker.smoothedRate;
+  const instant = dtSimSec / dtWallSec;
+  tracker.smoothedRate = tracker.smoothedRate === null ? instant : tracker.smoothedRate * 0.65 + instant * 0.35;
+  return tracker.smoothedRate;
+}
+
 export interface ControllerNotice {
   readonly kind: 'info' | 'error';
   readonly code:
     | 'imported'
     | 'exported'
     | 'import_error'
+    | 'import_not_json'
+    | 'import_schema'
     | 'export_error'
     | 'worker_error'
     | 'editor_error'
+    | 'building_overlap'
+    | 'off_map_click'
     | 'hyetograph_error';
   readonly detail: string;
   readonly localizedName?: LocalizedText;
   readonly sizeKb?: string;
+  readonly buildingId?: number;
 }
 
 export interface SimUiState {
@@ -48,6 +98,7 @@ export interface SimUiState {
   readonly loading: boolean;
   readonly running: boolean;
   readonly speedMultiplier: number;
+  readonly achievedSpeedMultiplier: number | null;
   readonly season: Season;
   readonly quality: QualityPresetId;
   readonly curtainExaggeration: number;
@@ -78,9 +129,13 @@ export interface SceneControllerTarget extends RendererBridge {
   readonly instancedLayers?: {
     setSceneOverlay(overlay: InstancedOverlayConfig): void;
     setSeason(season: Season): void;
+    setHighlightedDefence?(defenceId: string | null): void;
+    setHighlightedBuilding?(buildingId: number | null): void;
   };
   releaseHeldFrame?(): ReturnType<RendererBridge['applyFrame']>;
   focusTerrain?(): void;
+  focusWorldPoint?(worldX: number, worldZ: number, zoomDistanceM?: number): void;
+  focusCell?(cellX: number, cellY: number, zoomDistanceM?: number): void;
   setHoveredCell?(cell: readonly [number, number] | null, brushRadiusCells?: number): void;
   setPrimaryOrbitEnabled?(enabled: boolean): void;
   getCurtainExaggeration?(): number;
@@ -95,7 +150,8 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     activePresetId: null,
     loading: false,
     running: false,
-    speedMultiplier: 1,
+    speedMultiplier: DEFAULT_UI_SPEED_MULTIPLIER,
+    achievedSpeedMultiplier: null,
     season: 'summer',
     quality: initialQuality,
     curtainExaggeration: DEFAULT_CURTAIN_EXAGGERATION,

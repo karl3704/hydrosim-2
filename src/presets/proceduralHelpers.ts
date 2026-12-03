@@ -33,6 +33,7 @@ export function clampCoord(v: number, min: number, max: number): number {
 
 export interface RawRasterFields {
   readonly z: Float32Array;
+  readonly initialDepth?: Float32Array;
   readonly landuse: Uint8Array;
   readonly vegType: Uint8Array;
   readonly vegAge: Float32Array;
@@ -44,6 +45,7 @@ export interface RawRasterFields {
 export function packScenarioRasters(fields: RawRasterFields): ScenarioRastersV1 {
   return {
     elevationB64: encodeFloat32Base64(fields.z),
+    ...(fields.initialDepth ? { initialDepthB64: encodeFloat32Base64(fields.initialDepth) } : {}),
     landuseRle: encodeUint8Rle(fields.landuse),
     vegTypeRle: encodeUint8Rle(fields.vegType),
     vegAgeRle: encodeFloat32Rle(fields.vegAge),

@@ -28,6 +28,7 @@ export function buildPi5ValleyScenario(override: PresetGridOverride = {}): Scena
   const { nx, ny } = grid;
   const cellCount = nx * ny;
   const z = new Float32Array(cellCount);
+  const initialDepth = new Float32Array(cellCount);
   const landuse = new Uint8Array(cellCount);
   const vegType = new Uint8Array(cellCount);
   const vegAge = new Float32Array(cellCount);
@@ -49,6 +50,12 @@ export function buildPi5ValleyScenario(override: PresetGridOverride = {}): Scena
       const micro = 0.45 * deterministicRelief(u, v, 1) * Math.min(1, distRiver / 0.08);
 
       z[idx] = Math.fround(valleySlope + hillRise - riverCut - tributaryCut + micro);
+
+      // Visible meandering baseflow river at t = 0 so the channel is immediately legible (P0-2)
+      if (distRiver < 0.038) {
+        const t = distRiver / 0.038;
+        initialDepth[idx] = Math.fround(0.46 * (1 - t * t));
+      }
 
       if (distRiver < 0.055) {
         landuse[idx] = VEG_TYPES.WETLAND;
@@ -122,20 +129,20 @@ export function buildPi5ValleyScenario(override: PresetGridOverride = {}): Scena
   return {
     schemaVersion: SCENARIO_SCHEMA_VERSION,
     id: 'pi5-valley-256',
-    name: { en: 'Alluvial River Valley (Pi 5)', de: 'Auen-Flusstal (Pi 5)' },
+    name: { en: 'Alluvial River Valley', de: 'Auen-Flusstal' },
     description: {
-      en: 'Lightweight 256x256 meandering valley with forested north slope, farmland terrace, equilibrium water table, and a 90-minute design storm.',
-      de: 'Ressourcenschonendes 256x256-Mäandertal mit bewaldetem Nordhang, Ackerterrasse, Grundwasser-Gleichgewicht und 90-Minuten-Starkregen.',
+      en: 'Meandering river valley with forested north slope, farmland terrace, and a 90-minute storm.',
+      de: 'Mäandrierendes Flusstal mit bewaldetem Nordhang, Ackerterrasse und 90-Minuten-Starkregen.',
     },
     grid,
     season: 'summer',
     soilTemplates: DEFAULT_SOIL_PROFILES.alluvialValley!.layers,
     soilProfiles: [DEFAULT_SOIL_PROFILES.clayHillslope!.layers],
-    rasters: packScenarioRasters({ z, landuse, vegType, vegAge, soilProfileIdx }),
+    rasters: packScenarioRasters({ z, initialDepth, landuse, vegType, vegAge, soilProfileIdx }),
     boundaries,
     gauges,
     hyetograph,
-    waterTableInit: { enabled: true, depthBelowSurfaceM: 1.8, seedRiverDepthM: 0.45 },
+    waterTableInit: { enabled: true, depthBelowSurfaceM: 1.8, seedRiverDepthM: 0 },
     provenance: { source: 'procedural', manualEditsApplied: false },
   };
 }

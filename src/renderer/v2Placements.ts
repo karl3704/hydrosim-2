@@ -50,11 +50,13 @@ const STORY_HEIGHT_M: Readonly<Record<BuildingOccupancy, number>> = {
 };
 
 const BUILDING_PALETTE: Readonly<Record<BuildingOccupancy, Readonly<Record<BuildingStructuralState, number>>>> = {
-  residential: { intact: 0xd9cbb8, damaged: 0xc28a4f, collapsed: 0x7a6d62 },
-  commercial: { intact: 0xc8d2dc, damaged: 0xb38252, collapsed: 0x6f6b67 },
-  industrial: { intact: 0xaab4be, damaged: 0x9f734d, collapsed: 0x66625f },
-  infrastructure: { intact: 0xdbe5ee, damaged: 0xbd8448, collapsed: 0x726d68 },
+  residential: { intact: 0xfff3eb, damaged: 0xffe09e, collapsed: 0x99897c },
+  commercial: { intact: 0xe3edf7, damaged: 0xfad289, collapsed: 0x8a837e },
+  industrial: { intact: 0xcfdbe6, damaged: 0xf0c478, collapsed: 0x7e7975 },
+  infrastructure: { intact: 0xe0f2ec, damaged: 0xf5cc7d, collapsed: 0x857f7a },
 };
+
+const BUILDING_HIGHLIGHT_HEX = 0xffe66d;
 
 const RETENTION_CURB_HEX = 0x5c7c89;
 
@@ -189,6 +191,7 @@ export function writeBuildingInstanceMatrices(
     readonly collapsed: THREE.InstancedMesh | null;
   },
   s: MatrixScratch,
+  highlightedBuildingId: number | null = null,
 ): void {
   let ii = 0;
   let di = 0;
@@ -196,7 +199,9 @@ export function writeBuildingInstanceMatrices(
   s.quat.identity();
   for (const b of buildings) {
     s.pos.set(b.x, b.baseY, b.z);
-    s.scale.set(b.widthX, b.heightM, b.depthZ);
+    const isHl = highlightedBuildingId !== null && b.buildingId === highlightedBuildingId;
+    const scaleBoost = isHl ? 1.08 : 1.0;
+    s.scale.set(b.widthX * scaleBoost, b.heightM * scaleBoost, b.depthZ * scaleBoost);
     s.mat.compose(s.pos, s.quat, s.scale);
     const target =
       b.structuralState === 'intact'
@@ -207,7 +212,7 @@ export function writeBuildingInstanceMatrices(
     const idx = b.structuralState === 'intact' ? ii++ : b.structuralState === 'damaged' ? di++ : ci++;
     if (target) {
       target.setMatrixAt(idx, s.mat);
-      target.setColorAt(idx, s.color.setHex(b.colorHex));
+      target.setColorAt(idx, s.color.setHex(isHl ? BUILDING_HIGHLIGHT_HEX : b.colorHex));
     }
   }
   for (const m of [meshes.intact, meshes.damaged, meshes.collapsed]) {

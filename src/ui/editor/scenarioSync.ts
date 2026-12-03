@@ -248,7 +248,7 @@ export function buildInstancedOverlayFromBuffer(
       const deployed = def.deployed ?? true;
       const kind: BarrierVisualKind = def.kind === 'mobile_barrier' ? (deployed ? 'mobile_barrier' : 'mobile_barrier_retracted') : def.kind;
       for (const f of def.faces ?? []) {
-        mergedBarriers.set(barrierKey(f.axis, f.x, f.y), { axis: f.axis, x: f.x, y: f.y, crestM: f.crestM ?? 0, kind });
+        mergedBarriers.set(barrierKey(f.axis, f.x, f.y), { axis: f.axis, x: f.x, y: f.y, crestM: f.crestM ?? 0, kind, defenceId: def.id });
       }
     } else if (def.kind === 'retention_basin' && def.cells && def.cells.length > 0) {
       retentionBasins.push({ id: def.id, cells: def.cells, excavationDepthM: def.excavationDepthM ?? 1 });

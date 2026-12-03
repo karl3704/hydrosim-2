@@ -227,7 +227,7 @@ export function createDefaultEditorConfig(nLayers = 6): EditorBrushConfig {
     barrierErase: false,
     buildingOccupancy: 'residential',
     buildingStories: 2,
-    buildingFootprintSize: 2,
+    buildingFootprintSize: 3,
     defenceKind: 'floodwall',
     defenceHeightM: 2.0,
     defenceExcavationM: 2.0,

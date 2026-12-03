@@ -186,6 +186,7 @@ export class SimEngine {
     let dtUsed = plan.dtCap; let maxVel = 0; let outflowM3 = 0; let terrainChanged = false;
     if (!plan.dryFastForward) {
       if (this.cfg.backend) {
+        if (this.cfg.backend instanceof CpuTsBackend) this.cfg.backend.markTilesPrebuilt();
         const res = this.cfg.backend.stepSwe(this.arena, plan.dtCap);
         dtUsed = res.dtUsed; maxVel = res.maxVel;
         outflowM3 = res.outflowM3 ?? this.cfg.backend.getLastStepDetails?.().outflowM3 ?? 0;
@@ -193,7 +194,7 @@ export class SimEngine {
         const res = stepSwe(this.arena, this.compiledBoundaries, plan.dtCap, {
           simTimeSec: t0, cfl: this.cfg.sweOptions?.cfl, dtMin: this.cfg.sweOptions?.dtMin,
           forceAllTiles: this.cfg.sweOptions?.forceAllTiles, ledger: this.ledger, fluxOut: this.fluxOut,
-          hCarry: this.subsurfaceCarry.hCarry, hPrev: this.subsurfaceCarry.hPrev,
+          hCarry: this.subsurfaceCarry.hCarry, hPrev: this.subsurfaceCarry.hPrev, skipTileRebuild: true,
         });
         dtUsed = res.dtUsed; maxVel = res.maxVel; outflowM3 = res.outflowM3;
       }
@@ -237,7 +238,9 @@ export class SimEngine {
     };
   }
 
-  step(dtMaxSec = this.cfg.dtSweMaxSec ?? 1): SimStepResult { return this.runStepInternal(dtMaxSec, true); }
+  step(dtMaxSec = this.cfg.dtSweMaxSec ?? 1, options?: { readonly reconcileMassBalance?: boolean }): SimStepResult {
+    return this.runStepInternal(dtMaxSec, options?.reconcileMassBalance ?? true);
+  }
 
   advance(durationSec: number, options: { readonly flushSubRates?: boolean } = {}): number {
     if (!Number.isFinite(durationSec) || durationSec < 0) throw new RangeError(`durationSec must be >= 0, got ${durationSec}.`);

@@ -25,8 +25,10 @@ export interface WorkerRuntimeHost {
 const MIN_SPEED_MULTIPLIER = 0.1;
 const MAX_SPEED_MULTIPLIER = 3600;
 const DEFAULT_TICK_INTERVAL_MS = 33;
-const DEFAULT_MAX_WALL_MS = 24;
-const MAX_SIM_BUDGET_PER_TICK_SEC = 120;
+const DEFAULT_MAX_WALL_MS = 28;
+const MAX_SIM_BUDGET_PER_TICK_SEC = 180;
+const FRAME_EMIT_MIN_INTERVAL_MS = 32;
+const HIGH_DUTY_SLICE_MS = 16;
 
 /**
  * Headless Worker controller owning SimEngine, V2WorkerState & Double-Buffered FrameBufferPool.
@@ -35,8 +37,8 @@ const MAX_SIM_BUDGET_PER_TICK_SEC = 120;
 export class SimWorkerRuntime {
   private readonly postEvent: (event: WorkerEvent, transfer: Transferable[]) => void;
   private readonly nowMs: () => number;
-  private readonly setIntervalFn: (cb: () => void, ms: number) => TimerHandle;
-  private readonly clearIntervalFn: (handle: TimerHandle) => void;
+  private readonly setIntervalFn: ((cb: () => void, ms: number) => TimerHandle) | null;
+  private readonly clearIntervalFn: ((handle: TimerHandle) => void) | null;
   private readonly tickIntervalMs: number;
   private readonly maxWallMsPerTick: number;
 
@@ -52,12 +54,18 @@ export class SimWorkerRuntime {
   private running = false;
   private speedMultiplier = 1;
   private timerHandle: TimerHandle | null = null;
+  private loopTimeoutHandle: TimerHandle | null = null;
+  private yieldChannel: MessageChannel | null = null;
+  private yieldPending = false;
+  private lastLoopWallMs = 0;
+  private lastFrameEmitWallMs = 0;
+  private pendingSimDebtSec = 0;
 
   constructor(host: WorkerRuntimeHost) {
     this.postEvent = host.postEvent;
     this.nowMs = host.nowMs ?? (() => performance.now());
-    this.setIntervalFn = host.setIntervalFn ?? ((cb, ms) => setInterval(cb, ms));
-    this.clearIntervalFn = host.clearIntervalFn ?? ((handle) => clearInterval(handle));
+    this.setIntervalFn = host.setIntervalFn ?? null;
+    this.clearIntervalFn = host.clearIntervalFn ?? null;
     this.tickIntervalMs = host.tickIntervalMs ?? DEFAULT_TICK_INTERVAL_MS;
     this.maxWallMsPerTick = host.maxWallMsPerTick ?? DEFAULT_MAX_WALL_MS;
   }
@@ -201,13 +209,64 @@ export class SimWorkerRuntime {
     const wallStart = this.nowMs();
     let elapsedSim = 0;
     while (elapsedSim < simBudgetSec - 1e-9) {
-      const res = this.engine.step(simBudgetSec - elapsedSim);
+      const res = this.engine.step(simBudgetSec - elapsedSim, { reconcileMassBalance: false });
       if (res.terrainChanged) this.terrainRevision++;
       this.v2State?.recordStep(this.engine.arena, this.engine, res.dtUsedSec);
       elapsedSim += res.dtUsedSec;
       if (res.dtUsedSec <= 0 || this.nowMs() - wallStart >= this.maxWallMsPerTick) break;
     }
     this.emitFrameOrTelemetry(Math.max(0, this.nowMs() - wallStart), false);
+  }
+
+  /** High-duty-cycle cooperative Worker slice: runs continuously with 16 ms command yields & 30 Hz frames. */
+  private runLoopSlice(): void {
+    this.loopTimeoutHandle = null;
+    if (!this.running || !this.engine) return;
+    const now = this.nowMs();
+    const wallDeltaSec = Math.max(0.001, Math.min(0.25, (now - this.lastLoopWallMs) / 1000));
+    this.lastLoopWallMs = now;
+    const maxDebt = Math.min(MAX_SIM_BUDGET_PER_TICK_SEC, Math.max(0.5, 0.25 * this.speedMultiplier));
+    this.pendingSimDebtSec = Math.min(maxDebt, this.pendingSimDebtSec + wallDeltaSec * this.speedMultiplier);
+
+    const sliceStart = now;
+    let stepsRun = 0;
+    let elapsedSim = 0;
+    while (this.pendingSimDebtSec > 1e-6) {
+      const res = this.engine.step(this.pendingSimDebtSec, { reconcileMassBalance: false });
+      if (res.terrainChanged) this.terrainRevision++;
+      this.v2State?.recordStep(this.engine.arena, this.engine, res.dtUsedSec);
+      elapsedSim += res.dtUsedSec;
+      this.pendingSimDebtSec = Math.max(0, this.pendingSimDebtSec - res.dtUsedSec);
+      stepsRun++;
+      if (res.dtUsedSec <= 0 || this.nowMs() - sliceStart >= HIGH_DUTY_SLICE_MS) break;
+    }
+
+    const sliceEnd = this.nowMs();
+    const sliceWallMs = Math.max(0, sliceEnd - sliceStart);
+    if (sliceEnd - this.lastFrameEmitWallMs >= FRAME_EMIT_MIN_INTERVAL_MS) {
+      this.lastFrameEmitWallMs = sliceEnd;
+      const meanStepMs = stepsRun > 0 ? sliceWallMs / stepsRun : sliceWallMs;
+      this.emitFrameOrTelemetry(meanStepMs, false);
+    }
+
+    if (!this.running) return;
+    const hitBudget = this.pendingSimDebtSec > 1e-4 && elapsedSim > 0;
+    if (hitBudget && typeof MessageChannel !== 'undefined') {
+      if (!this.yieldChannel) {
+        this.yieldChannel = new MessageChannel();
+        this.yieldChannel.port1.onmessage = () => {
+          this.yieldPending = false;
+          this.runLoopSlice();
+        };
+      }
+      if (!this.yieldPending) {
+        this.yieldPending = true;
+        this.yieldChannel.port2.postMessage(null);
+      }
+      return;
+    }
+    const nextDelayMs = hitBudget ? 0 : Math.min(16, Math.max(2, Math.floor(1000 / Math.max(30, this.speedMultiplier * 4))));
+    this.loopTimeoutHandle = setTimeout(() => this.runLoopSlice(), nextDelayMs);
   }
 
   private emitFrameOrTelemetry(stepMs: number, forceDamage = false): void {
@@ -230,14 +289,37 @@ export class SimWorkerRuntime {
   }
 
   private startTimer(): void {
-    if (this.timerHandle === null) this.timerHandle = this.setIntervalFn(() => this.tick(), this.tickIntervalMs);
+    if (this.setIntervalFn) {
+      if (this.timerHandle === null) this.timerHandle = this.setIntervalFn(() => this.tick(), this.tickIntervalMs);
+      return;
+    }
+    if (this.loopTimeoutHandle === null) {
+      const now = this.nowMs();
+      this.lastLoopWallMs = now;
+      this.lastFrameEmitWallMs = now - FRAME_EMIT_MIN_INTERVAL_MS;
+      this.pendingSimDebtSec = 0;
+      this.loopTimeoutHandle = setTimeout(() => this.runLoopSlice(), 0);
+    }
   }
 
   private stopTimer(): void {
     if (this.timerHandle !== null) {
-      this.clearIntervalFn(this.timerHandle);
+      if (this.clearIntervalFn) this.clearIntervalFn(this.timerHandle);
+      else clearInterval(this.timerHandle);
       this.timerHandle = null;
     }
+    if (this.loopTimeoutHandle !== null) {
+      clearTimeout(this.loopTimeoutHandle);
+      this.loopTimeoutHandle = null;
+    }
+    if (this.yieldChannel) {
+      this.yieldChannel.port1.onmessage = null;
+      this.yieldChannel.port1.close();
+      this.yieldChannel.port2.close();
+      this.yieldChannel = null;
+    }
+    this.yieldPending = false;
+    this.pendingSimDebtSec = 0;
   }
 
   dispose(): void {

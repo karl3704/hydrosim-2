@@ -182,7 +182,9 @@ export function V2EditorParams(props: V2EditorParamsProps) {
           </>
         )}
 
-        <p className="hs-helper-text">{t('v2.defence.count', { count: defenceCount })}</p>
+        <p className="hs-helper-text">
+          {defenceCount === 1 ? t('v2.defence.countOne') : t('v2.defence.count', { count: defenceCount })}
+        </p>
       </>
     );
   }

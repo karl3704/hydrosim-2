@@ -21,6 +21,7 @@ export interface TopBarProps {
   readonly running: boolean;
   readonly loading: boolean;
   readonly speedMultiplier: number;
+  readonly achievedSpeedMultiplier: number | null;
   readonly sidebarOpen: boolean;
   readonly hasScenario: boolean;
   readonly onToggleSidebar: () => void;
@@ -48,6 +49,7 @@ export function TopBar(props: TopBarProps) {
     running,
     loading,
     speedMultiplier,
+    achievedSpeedMultiplier,
     sidebarOpen,
     hasScenario,
     onToggleSidebar,
@@ -62,6 +64,14 @@ export function TopBar(props: TopBarProps) {
 
   const controlsDisabled = !hasScenario || loading;
   const selectValue = activePresetId ?? '__custom__';
+  const showActualSpeed =
+    running &&
+    achievedSpeedMultiplier !== null &&
+    speedMultiplier > 1 &&
+    achievedSpeedMultiplier < speedMultiplier * 0.85;
+  const actualSpeedLabel = achievedSpeedMultiplier !== null
+    ? (achievedSpeedMultiplier >= 10 ? Math.round(achievedSpeedMultiplier).toString() : achievedSpeedMultiplier.toFixed(1))
+    : '';
 
   return (
     <header className="hs-topbar">
@@ -75,14 +85,14 @@ export function TopBar(props: TopBarProps) {
           title={sidebarOpen ? t('panel.toggleClose') : t('panel.toggleOpen')}
         >
           <SidebarIcon />
-          <span>{sidebarOpen ? t('panel.toggleClose') : t('panel.toggleOpen')}</span>
+          <span className="hs-topbar-label">{sidebarOpen ? t('panel.toggleClose') : t('panel.toggleOpen')}</span>
         </button>
 
         <span className="hs-brand">
           <span className="hs-brand-icon">
             <BrandWaveIcon />
           </span>
-          <span>{t('app.title')}</span>
+          <span className="hs-brand-text">{t('app.title')}</span>
         </span>
 
         <span className="hs-divider-v" aria-hidden="true" />
@@ -116,9 +126,11 @@ export function TopBar(props: TopBarProps) {
           className={`hs-btn ${running ? 'hs-btn-active' : 'hs-btn-primary'}`}
           disabled={controlsDisabled}
           onClick={onTogglePlayPause}
+          aria-label={running ? t('sim.pause') : t('sim.play')}
+          title={running ? t('sim.pause') : t('sim.play')}
         >
           {running ? <PauseIcon /> : <PlayIcon />}
-          <span>{running ? t('sim.pause') : t('sim.play')}</span>
+          <span className="hs-topbar-play-label">{running ? t('sim.pause') : t('sim.play')}</span>
         </button>
 
         <button
@@ -126,9 +138,11 @@ export function TopBar(props: TopBarProps) {
           className="hs-btn"
           disabled={controlsDisabled}
           onClick={onStepOnce}
+          aria-label={t('sim.step')}
+          title={t('sim.step')}
         >
           <StepIcon />
-          <span>{t('sim.step')}</span>
+          <span className="hs-topbar-label">{t('sim.step')}</span>
         </button>
 
         <button
@@ -136,13 +150,15 @@ export function TopBar(props: TopBarProps) {
           className="hs-btn"
           disabled={controlsDisabled}
           onClick={onReset}
+          aria-label={t('sim.reset')}
+          title={t('sim.reset')}
         >
           <ResetIcon />
-          <span>{t('sim.reset')}</span>
+          <span className="hs-topbar-label">{t('sim.reset')}</span>
         </button>
 
         <select
-          className="hs-select"
+          className="hs-select hs-speed-select"
           aria-label={t('sim.speed')}
           title={t('sim.speed')}
           value={String(speedMultiplier)}
@@ -155,6 +171,15 @@ export function TopBar(props: TopBarProps) {
             </option>
           ))}
         </select>
+
+        {showActualSpeed ? (
+          <span
+            className="hs-tag hs-tag-warn hs-speed-actual"
+            title={t('sim.speedActualTitle', { value: actualSpeedLabel, target: speedMultiplier })}
+          >
+            {t('sim.speedActual', { value: actualSpeedLabel })}
+          </span>
+        ) : null}
       </div>
 
       <div className="hs-topbar-right">
@@ -163,10 +188,11 @@ export function TopBar(props: TopBarProps) {
           className="hs-btn hs-btn-ghost"
           disabled={!hasScenario}
           onClick={onResetCamera}
+          aria-label={t('sim.cameraReset')}
           title={t('sim.cameraReset')}
         >
           <CenterViewIcon />
-          <span>{t('sim.cameraReset')}</span>
+          <span className="hs-topbar-label">{t('sim.cameraReset')}</span>
         </button>
 
         <div className="hs-segmented" role="group" aria-label={t('lang.label')}>
