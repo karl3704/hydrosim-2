@@ -3,7 +3,11 @@ import { type Locale, type Translator } from '../../i18n/i18n';
 import { planResampleGrid, type LidarImportOptions, type RawDemGrid } from '../../io/lidarImport';
 import {
   computeBboxMetrics,
+  createOpenDataPostProcessor,
   fetchOnlineDem,
+  fetchOpenMeteoHyetograph,
+  fetchOsmFeatures,
+  OPEN_DATA_HISTORICAL_STORM_HINTS,
   OPEN_DATA_REGION_PRESETS,
   OpenDataDemError,
   validateGeoBbox,
@@ -12,6 +16,9 @@ import {
   type OpenDataDemSource,
   type OpenDataFetchProgress,
   type OpenDataRegionPreset,
+  type OpenMeteoMode,
+  type OpenMeteoResult,
+  type OsmFeatureCollection,
 } from '../../io/openData/demFetcher';
 import { type BboxMapMode } from './BboxMapCanvas';
 import { OpenDataMapStage, type OpenDataErrorKey } from './OpenDataMapStage';
@@ -27,6 +34,7 @@ export interface OpenDataBboxDialogProps {
 
 const GRID_SIZES = [128, 256, 512] as const;
 const DEFAULT_PRESET: OpenDataRegionPreset = OPEN_DATA_REGION_PRESETS[0]!;
+const DEFAULT_STORM_HINT = OPEN_DATA_HISTORICAL_STORM_HINTS[DEFAULT_PRESET.id] ?? { startDate: '2021-07-14', endDate: '2021-07-15' };
 
 function zoomForBbox(bbox: GeoBbox): number {
   const m = computeBboxMetrics(bbox);
@@ -51,6 +59,8 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   const { open, locale, t, onClose, onConfirmImport } = props;
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const osmAbortRef = useRef<AbortController | null>(null);
+  const meteoAbortRef = useRef<AbortController | null>(null);
 
   const [bbox, setBbox] = useState<GeoBbox>(DEFAULT_PRESET.bbox);
   const [center, setCenter] = useState<readonly [number, number]>(() => {
@@ -67,6 +77,26 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [fetched, setFetched] = useState<OpenDataDemFetchResult | null>(null);
 
+  const [osm, setOsm] = useState<OsmFeatureCollection | null>(null);
+  const [osmInclude, setOsmInclude] = useState<boolean>(true);
+  const [osmLoading, setOsmLoading] = useState<boolean>(false);
+  const [osmError, setOsmError] = useState<string | null>(null);
+
+  const [meteoMode, setMeteoMode] = useState<OpenMeteoMode>('forecast');
+  const [meteoStartDate, setMeteoStartDate] = useState<string>(DEFAULT_STORM_HINT.startDate);
+  const [meteoEndDate, setMeteoEndDate] = useState<string>(DEFAULT_STORM_HINT.endDate);
+  const [meteo, setMeteo] = useState<OpenMeteoResult | null>(null);
+  const [meteoInclude, setMeteoInclude] = useState<boolean>(true);
+  const [meteoLoading, setMeteoLoading] = useState<boolean>(false);
+  const [meteoError, setMeteoError] = useState<string | null>(null);
+
+  const resetEnrichment = (): void => {
+    osmAbortRef.current?.abort();
+    meteoAbortRef.current?.abort();
+    setOsm(null); setOsmInclude(true); setOsmLoading(false); setOsmError(null);
+    setMeteo(null); setMeteoInclude(true); setMeteoLoading(false); setMeteoError(null);
+  };
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -74,93 +104,95 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
       if (typeof dialog.showModal === 'function') dialog.showModal();
       else dialog.setAttribute('open', '');
     } else if (!open && dialog.open) {
-      abortRef.current?.abort();
+      abortRef.current?.abort(); osmAbortRef.current?.abort(); meteoAbortRef.current?.abort();
       dialog.close();
     }
   }, [open]);
 
   const bboxCheck = useMemo(() => {
-    try {
-      return { metrics: validateGeoBbox(bbox), errorKey: null as OpenDataErrorKey | null };
-    } catch (err) {
-      return { metrics: computeBboxMetrics(bbox), errorKey: errorKeyForOpenData(err) };
-    }
+    try { return { metrics: validateGeoBbox(bbox), errorKey: null as OpenDataErrorKey | null }; }
+    catch (err) { return { metrics: computeBboxMetrics(bbox), errorKey: errorKeyForOpenData(err) }; }
   }, [bbox]);
 
   const stagedPlan = useMemo(() => {
     if (!fetched) return null;
-    try {
-      return planResampleGrid(fetched.dem, { targetSize, resampleMode: 'bilinear' });
-    } catch {
-      return null;
-    }
+    try { return planResampleGrid(fetched.dem, { targetSize, resampleMode: 'bilinear' }); }
+    catch { return null; }
   }, [fetched, targetSize]);
 
   const applyPreset = (preset: OpenDataRegionPreset): void => {
     const m = computeBboxMetrics(preset.bbox);
-    setBbox(preset.bbox);
-    setCenter([m.centerLon, m.centerLat]);
-    setZoom(zoomForBbox(preset.bbox));
-    setScenarioName(preset.name[locale]);
-    setFetched(null);
-    setFetchError(null);
+    const hint = OPEN_DATA_HISTORICAL_STORM_HINTS[preset.id];
+    setBbox(preset.bbox); setCenter([m.centerLon, m.centerLat]); setZoom(zoomForBbox(preset.bbox));
+    setScenarioName(preset.name[locale]); setFetched(null); setFetchError(null);
+    if (hint) { setMeteoStartDate(hint.startDate); setMeteoEndDate(hint.endDate); }
+    resetEnrichment();
   };
 
   const updateCoord = (key: keyof GeoBbox, raw: string): void => {
     const num = Number(raw);
     if (!Number.isFinite(num)) return;
-    setBbox((prev) => ({ ...prev, [key]: num }));
-    setFetched(null);
-    setFetchError(null);
+    setBbox((prev) => ({ ...prev, [key]: num })); setFetched(null); setFetchError(null); resetEnrichment();
   };
 
   const handleFetch = (): void => {
     if (bboxCheck.errorKey || fetching) return;
-    abortRef.current?.abort();
-    const ac = new AbortController();
-    abortRef.current = ac;
-    setFetching(true);
-    setFetchError(null);
-    setProgress({ completed: 0, total: 1 });
-    void fetchOnlineDem({
-      source, bbox, label: scenarioName.trim() || undefined,
-      signal: ac.signal, onProgress: (p) => setProgress(p),
-    })
-      .then((res) => {
-        if (!ac.signal.aborted) {
-          setFetched(res);
-          if (!scenarioName.trim()) setScenarioName(res.label);
-        }
-      })
+    abortRef.current?.abort(); resetEnrichment();
+    const ac = new AbortController(); abortRef.current = ac;
+    setFetching(true); setFetchError(null); setProgress({ completed: 0, total: 1 });
+    void fetchOnlineDem({ source, bbox, label: scenarioName.trim() || undefined, signal: ac.signal, onProgress: setProgress })
+      .then((res) => { if (!ac.signal.aborted) { setFetched(res); if (!scenarioName.trim()) setScenarioName(res.label); } })
       .catch((err: unknown) => { if (!ac.signal.aborted) setFetchError(t(errorKeyForOpenData(err))); })
       .finally(() => { if (abortRef.current === ac) abortRef.current = null; setFetching(false); });
   };
 
+  const handleFetchOsm = (): void => {
+    if (!fetched || osmLoading) return;
+    osmAbortRef.current?.abort();
+    const ac = new AbortController(); osmAbortRef.current = ac;
+    setOsmLoading(true); setOsmError(null);
+    void fetchOsmFeatures(fetched.bbox, { signal: ac.signal })
+      .then((res) => { if (!ac.signal.aborted) { setOsm(res); setOsmInclude(true); } })
+      .catch(() => { if (!ac.signal.aborted) setOsmError(t('error.openDataOsmFailed')); })
+      .finally(() => { if (osmAbortRef.current === ac) osmAbortRef.current = null; setOsmLoading(false); });
+  };
+
+  const handleFetchMeteo = (): void => {
+    if (!fetched || meteoLoading) return;
+    meteoAbortRef.current?.abort();
+    const ac = new AbortController(); meteoAbortRef.current = ac;
+    setMeteoLoading(true); setMeteoError(null);
+    void fetchOpenMeteoHyetograph({
+      latitude: fetched.metrics.centerLat, longitude: fetched.metrics.centerLon, mode: meteoMode,
+      forecastDays: 2, startDate: meteoStartDate, endDate: meteoEndDate, signal: ac.signal,
+    })
+      .then((res) => { if (!ac.signal.aborted) { setMeteo(res); setMeteoInclude(true); } })
+      .catch(() => { if (!ac.signal.aborted) setMeteoError(t('error.openDataMeteoFailed')); })
+      .finally(() => { if (meteoAbortRef.current === ac) meteoAbortRef.current = null; setMeteoLoading(false); });
+  };
+
   const handleClose = (): void => {
-    abortRef.current?.abort();
-    setFetching(false);
-    setFetched(null);
-    setFetchError(null);
-    onClose();
+    abortRef.current?.abort(); resetEnrichment();
+    setFetching(false); setFetched(null); setFetchError(null); onClose();
   };
 
   const handleConfirm = (): void => {
     if (!fetched || !stagedPlan) return;
+    const postProcessScenario = createOpenDataPostProcessor(fetched.dem, fetched.bbox, {
+      osm: osmInclude ? osm : null,
+      meteo: meteoInclude ? meteo : null,
+    });
     onConfirmImport(fetched.dem, {
-      name: scenarioName.trim() || fetched.label,
-      targetSize, resampleMode: 'bilinear', provenanceSource: 'open-data', idPrefix: 'opendata',
+      name: scenarioName.trim() || fetched.label, targetSize, resampleMode: 'bilinear',
+      provenanceSource: 'open-data', idPrefix: 'opendata', postProcessScenario,
     });
     handleClose();
   };
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="hs-opendata-dialog"
-      aria-labelledby="hs-opendata-title"
+    <dialog ref={dialogRef} className="hs-opendata-dialog" aria-labelledby="hs-opendata-title"
       onCancel={(ev) => { ev.preventDefault(); handleClose(); }}
-      onClick={(ev) => { if (ev.target === dialogRef.current) handleClose(); }}
-    >
+      onClick={(ev) => { if (ev.target === dialogRef.current) handleClose(); }}>
       <div className="hs-opendata-sheet">
         <header className="hs-opendata-head">
           <div>
@@ -174,21 +206,27 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
           <OpenDataStagedPreview
             locale={locale} t={t} fetched={fetched} stagedPlan={stagedPlan}
             scenarioName={scenarioName} targetSize={targetSize} gridSizes={GRID_SIZES}
+            osm={osm} osmInclude={osmInclude} osmLoading={osmLoading} osmError={osmError}
+            meteoMode={meteoMode} meteoStartDate={meteoStartDate} meteoEndDate={meteoEndDate}
+            meteo={meteo} meteoInclude={meteoInclude} meteoLoading={meteoLoading} meteoError={meteoError}
             onChangeName={setScenarioName} onChangeGridSize={setTargetSize}
-            onBack={() => setFetched(null)} onConfirm={handleConfirm}
+            onFetchOsm={handleFetchOsm} onToggleOsmInclude={setOsmInclude}
+            onChangeMeteoMode={(m) => { setMeteoMode(m); setMeteoError(null); }}
+            onChangeMeteoDates={(s, e) => { setMeteoStartDate(s); setMeteoEndDate(e); setMeteoError(null); }}
+            onFetchMeteo={handleFetchMeteo} onToggleMeteoInclude={setMeteoInclude}
+            onBack={() => { resetEnrichment(); setFetched(null); }} onConfirm={handleConfirm}
           />
         ) : (
           <OpenDataMapStage
-            locale={locale} t={t} bbox={bbox} metrics={bboxCheck.metrics}
-            center={center} zoom={zoom} mapMode={mapMode} source={source}
-            targetSize={targetSize} gridSizes={GRID_SIZES} scenarioName={scenarioName}
-            fetching={fetching} progress={progress} bboxErrorKey={bboxCheck.errorKey}
-            fetchError={fetchError} onApplyPreset={applyPreset} onChangeMapMode={setMapMode}
-            onChangeView={(c, z) => { setCenter(c); setZoom(z); }}
+            locale={locale} t={t} bbox={bbox} metrics={bboxCheck.metrics} center={center} zoom={zoom}
+            mapMode={mapMode} source={source} targetSize={targetSize} gridSizes={GRID_SIZES}
+            scenarioName={scenarioName} fetching={fetching} progress={progress}
+            bboxErrorKey={bboxCheck.errorKey} fetchError={fetchError} onApplyPreset={applyPreset}
+            onChangeMapMode={setMapMode} onChangeView={(c, z) => { setCenter(c); setZoom(z); }}
             onFitSelection={() => { setCenter([bboxCheck.metrics.centerLon, bboxCheck.metrics.centerLat]); setZoom(zoomForBbox(bbox)); }}
-            onChangeBbox={(next) => { setBbox(next); setFetchError(null); }}
-            onUpdateCoord={updateCoord} onChangeSource={setSource} onChangeGridSize={setTargetSize}
-            onChangeName={setScenarioName} onClose={handleClose} onFetch={handleFetch}
+            onChangeBbox={(next) => { setBbox(next); setFetchError(null); }} onUpdateCoord={updateCoord}
+            onChangeSource={setSource} onChangeGridSize={setTargetSize} onChangeName={setScenarioName}
+            onClose={handleClose} onFetch={handleFetch}
           />
         )}
       </div>

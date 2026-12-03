@@ -1,7 +1,13 @@
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { type ResampleGridPlan } from '../../io/lidarImport';
-import { type OpenDataDemFetchResult } from '../../io/openData/demFetcher';
+import {
+  type OpenDataDemFetchResult,
+  type OpenMeteoMode,
+  type OpenMeteoResult,
+  type OsmFeatureCollection,
+} from '../../io/openData/demFetcher';
 import { LidarPreviewCanvas } from './LidarPreviewCanvas';
+import { OpenDataEnrichmentPanel } from './OpenDataEnrichmentPanel';
 
 export interface OpenDataStagedPreviewProps {
   readonly locale: Locale;
@@ -11,8 +17,25 @@ export interface OpenDataStagedPreviewProps {
   readonly scenarioName: string;
   readonly targetSize: number;
   readonly gridSizes: readonly number[];
+  readonly osm: OsmFeatureCollection | null;
+  readonly osmInclude: boolean;
+  readonly osmLoading: boolean;
+  readonly osmError: string | null;
+  readonly meteoMode: OpenMeteoMode;
+  readonly meteoStartDate: string;
+  readonly meteoEndDate: string;
+  readonly meteo: OpenMeteoResult | null;
+  readonly meteoInclude: boolean;
+  readonly meteoLoading: boolean;
+  readonly meteoError: string | null;
   readonly onChangeName: (name: string) => void;
   readonly onChangeGridSize: (size: number) => void;
+  readonly onFetchOsm: () => void;
+  readonly onToggleOsmInclude: (include: boolean) => void;
+  readonly onChangeMeteoMode: (mode: OpenMeteoMode) => void;
+  readonly onChangeMeteoDates: (startDate: string, endDate: string) => void;
+  readonly onFetchMeteo: () => void;
+  readonly onToggleMeteoInclude: (include: boolean) => void;
   readonly onBack: () => void;
   readonly onConfirm: () => void;
 }
@@ -22,11 +45,15 @@ function fmtNum(val: number, digits: number, locale: Locale): string {
   return locale === 'de' ? s.replace('.', ',') : s;
 }
 
-/** Stage-2 relief preview and final grid/name confirmation for a fetched online DEM. */
+/** Stage-2 relief preview, optional OSM/Open-Meteo layers, and final grid/name confirmation. */
 export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
   const {
     locale, t, fetched, stagedPlan, scenarioName, targetSize, gridSizes,
-    onChangeName, onChangeGridSize, onBack, onConfirm,
+    osm, osmInclude, osmLoading, osmError,
+    meteoMode, meteoStartDate, meteoEndDate, meteo, meteoInclude, meteoLoading, meteoError,
+    onChangeName, onChangeGridSize, onFetchOsm, onToggleOsmInclude,
+    onChangeMeteoMode, onChangeMeteoDates, onFetchMeteo, onToggleMeteoInclude,
+    onBack, onConfirm,
   } = props;
 
   return (
@@ -89,6 +116,15 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
           </div>
         </div>
       </div>
+      <OpenDataEnrichmentPanel
+        locale={locale} t={t} areaKm2={fetched.metrics.areaKm2}
+        osm={osm} osmInclude={osmInclude} osmLoading={osmLoading} osmError={osmError}
+        meteoMode={meteoMode} meteoStartDate={meteoStartDate} meteoEndDate={meteoEndDate}
+        meteo={meteo} meteoInclude={meteoInclude} meteoLoading={meteoLoading} meteoError={meteoError}
+        onFetchOsm={onFetchOsm} onToggleOsmInclude={onToggleOsmInclude}
+        onChangeMeteoMode={onChangeMeteoMode} onChangeMeteoDates={onChangeMeteoDates}
+        onFetchMeteo={onFetchMeteo} onToggleMeteoInclude={onToggleMeteoInclude}
+      />
       {!stagedPlan ? (
         <div className="hs-banner hs-banner-err" role="alert">
           <span>{t('error.lidarGridTooCoarse')}</span>
@@ -103,7 +139,7 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
           <button
             type="button"
             className="hs-btn hs-btn-compact hs-btn-primary"
-            disabled={!stagedPlan}
+            disabled={!stagedPlan || osmLoading || meteoLoading}
             onClick={onConfirm}
           >
             {t('panel.openData.loadBtn')}

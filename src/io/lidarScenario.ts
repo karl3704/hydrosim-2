@@ -226,9 +226,12 @@ export function buildScenarioFromDem(
     },
   };
 
-  validateScenarioFileV1(scenario);
+  const finalScenario = options.postProcessScenario
+    ? options.postProcessScenario(scenario, resampled)
+    : scenario;
+  validateScenarioFileV1(finalScenario);
   return {
-    scenario,
+    scenario: finalScenario,
     summary: {
       sourceFormat: dem.sourceFormat,
       sourceWidth: dem.width,

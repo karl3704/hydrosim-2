@@ -125,6 +125,52 @@
   gap: 10px;
 }
 
+.hs-opendata-enrich {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--hs-border);
+  border-radius: var(--hs-radius);
+  background: var(--hs-surface-subtle);
+}
+
+.hs-opendata-enrich-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 7px;
+  border-top: 1px solid var(--hs-border);
+}
+
+.hs-opendata-enrich-row:first-of-type {
+  padding-top: 0;
+  border-top: none;
+}
+
+.hs-opendata-enrich-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hs-opendata-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--hs-ink);
+  cursor: pointer;
+}
+
+.hs-opendata-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
 .hs-opendata-foot {
   display: flex;
   flex-wrap: wrap;

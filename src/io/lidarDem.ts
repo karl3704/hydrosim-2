@@ -1,5 +1,6 @@
 import { TILE_SIZE } from '../core/state/arena';
 import { type Season } from '../core/state/vegetationSpecs';
+import { type ScenarioFileV1 } from './scenarioTypes';
 import { SCENARIO_LIMITS } from './scenarioValidators';
 
 export type LidarErrorCode = 'lidar_unsupported' | 'lidar_empty' | 'lidar_parse_error';
@@ -59,6 +60,8 @@ export interface LidarImportOptions {
   readonly provenanceSource?: 'local-lidar' | 'open-data';
   /** Optional scenario ID prefix (defaults to 'lidar'). */
   readonly idPrefix?: string;
+  /** Optional post-processing hook (e.g. v3 OSM/Open-Meteo enrichment) run before final validation. */
+  readonly postProcessScenario?: (scenario: ScenarioFileV1, plan: ResampleGridPlan) => ScenarioFileV1;
 }
 
 export interface ResampleGridPlan {
