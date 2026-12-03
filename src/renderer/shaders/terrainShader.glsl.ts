@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { WET_FILM_GLSL_CHUNK } from './wetFilmChunk.glsl';
 
 /**
  * GLSL ES 3.0 (WebGL2) terrain shaders for smooth height-displaced chunked terrain:
  * - Exact R32F texelFetch displacement + central-difference analytical normals (zero chunk seams)
  * - Bilinear landuse/slope-rock base color + multi-octave procedural world-space micro-noise
- * - Live wet-soil surface-moisture darkening & saturation sheen
+ * - Live wet-soil surface-moisture darkening, 0.1–5 mm glossy wet-film overlay & alpine snowpack
  * - Hemisphere + directional sun lighting, aerial perspective fog, and optional hovered-cell highlight
  */
 
@@ -61,6 +62,9 @@ precision highp float;
 uniform sampler2D uBaseColorTex;
 uniform sampler2D uMoistureTex;
 uniform sampler2D uSnowTex;
+uniform sampler2D uFlowTex;
+uniform vec2 uGridSize;
+uniform float uTime;
 uniform vec3 uSunDirection;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
@@ -109,6 +113,8 @@ float fbmNoise(vec2 p) {
   return value;
 }
 
+${WET_FILM_GLSL_CHUNK}
+
 void main() {
   vec3 normal = normalize(vNormal);
   vec4 baseSample = texture(uBaseColorTex, vUv);
@@ -155,6 +161,7 @@ void main() {
   float snowSpec = pow(max(dot(litNormal, halfVec), 0.0), 32.0) * snowMask * 0.14;
 
   vec3 color = albedo * (ambient + diffuse) + uSunColor * (wetSpec + snowSpec);
+  color = applyWetFilmShading(color, litNormal, viewDir, sunDir, vWorldPos, vGridCoord, snowMask);
 
   // Optional editor cell / brush radius preview highlight
   if (uHasHoveredCell > 0.5) {
@@ -188,6 +195,7 @@ export interface TerrainMaterialParams {
   readonly baseColorTex: THREE.DataTexture;
   readonly moistureTex: THREE.DataTexture;
   readonly snowTex: THREE.DataTexture;
+  readonly flowTex: THREE.DataTexture;
   readonly nx: number;
   readonly ny: number;
   readonly dx: number;
@@ -206,8 +214,10 @@ export function createTerrainShaderMaterial(params: TerrainMaterialParams): THRE
       uBaseColorTex: { value: params.baseColorTex },
       uMoistureTex: { value: params.moistureTex },
       uSnowTex: { value: params.snowTex },
+      uFlowTex: { value: params.flowTex },
       uGridSize: { value: new THREE.Vector2(params.nx, params.ny) },
       uCellSize: { value: params.dx },
+      uTime: { value: 0 },
       uVerticalExaggeration: { value: params.verticalExaggeration },
       uSunDirection: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() },
       uSunColor: { value: new THREE.Color(0xfff6e5) },

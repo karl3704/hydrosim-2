@@ -10,7 +10,7 @@ const UNIT_Z = new THREE.Vector3(0, 0, 1);
 
 export type LayerMeshKey =
   | 'treeTrunks' | 'deciduousCanopies' | 'coniferousCanopies' | 'shrubCanopies'
-  | 'levees' | 'floodwalls' | 'mobileBarriers' | 'retentionBasins'
+  | 'levees' | 'floodwalls' | 'mobileBarriers' | 'spillwaySills' | 'retentionBasins'
   | 'buildingsIntact' | 'buildingsDamaged' | 'buildingsCollapsed'
   | 'gaugePosts' | 'gaugeBeams';
 
@@ -23,6 +23,7 @@ export function createInstancedLayerMaterials(): Record<LayerMeshKey, THREE.Mesh
     levees: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     floodwalls: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     mobileBarriers: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
+    spillwaySills: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     retentionBasins: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     buildingsIntact: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     buildingsDamaged: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
@@ -102,22 +103,28 @@ export function writeBarrierInstanceMatrices(
   leveeMesh: THREE.InstancedMesh | null,
   wallMesh: THREE.InstancedMesh | null,
   mobileMesh: THREE.InstancedMesh | null,
+  sillMesh: THREE.InstancedMesh | null,
   s: MatrixScratch,
   highlightedDefenceId: string | null = null,
 ): void {
   let li = 0;
   let wi = 0;
   let mi = 0;
+  let si = 0;
   for (const b of barriers) {
     const isHl = highlightedDefenceId !== null && b.defenceId === highlightedDefenceId;
     s.pos.set(b.x, b.baseY, b.z);
     s.quat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, b.rotationY);
-    s.scale.set(b.lengthM, isHl ? b.heightM * 1.25 : b.heightM, isHl ? b.widthM * 1.25 : b.widthM);
+    s.scale.set(b.lengthM, isHl ? b.heightM * 1.2 : b.heightM, isHl ? b.widthM * 1.2 : b.widthM);
     s.mat.compose(s.pos, s.quat, s.scale);
     if (b.kind === 'levee' && leveeMesh) {
       leveeMesh.setMatrixAt(li, s.mat);
       leveeMesh.setColorAt(li, s.color.setHex(isHl ? BARRIER_HIGHLIGHT_HEX : BARRIER_NEUTRAL_HEX));
       li++;
+    } else if (b.kind === 'spillway_sill' && sillMesh) {
+      sillMesh.setMatrixAt(si, s.mat);
+      sillMesh.setColorAt(si, s.color.setHex(isHl ? BARRIER_HIGHLIGHT_HEX : BARRIER_NEUTRAL_HEX));
+      si++;
     } else if ((b.kind === 'mobile_barrier' || b.kind === 'mobile_barrier_retracted') && mobileMesh) {
       mobileMesh.setMatrixAt(mi, s.mat);
       mobileMesh.setColorAt(
@@ -131,7 +138,7 @@ export function writeBarrierInstanceMatrices(
       wi++;
     }
   }
-  for (const m of [leveeMesh, wallMesh, mobileMesh]) {
+  for (const m of [leveeMesh, wallMesh, mobileMesh, sillMesh]) {
     if (!m) continue;
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;

@@ -45,7 +45,7 @@ export interface InstancedLayerStats {
   readonly treeCount: number; readonly trunkCount: number;
   readonly deciduousCount: number; readonly coniferousCount: number; readonly shrubCount: number;
   readonly leveeCount: number; readonly floodwallCount: number;
-  readonly mobileBarrierCount: number; readonly retentionBasinCount: number;
+  readonly mobileBarrierCount: number; readonly spillwaySillCount: number; readonly retentionBasinCount: number;
   readonly buildingIntactCount: number; readonly buildingDamagedCount: number; readonly buildingCollapsedCount: number;
   readonly gaugePostCount: number; readonly gaugeBeamCount: number;
   readonly season: Season;
@@ -81,13 +81,14 @@ export class InstancedLayers implements RendererLayerPlugin {
   private retentionBasins: readonly RetentionBasinVisualSpec[] = [];
   private highlightedDefenceId: string | null = null;
   private highlightedBuildingId: number | null = null;
+  private onBarriersChanged: ((barriers: readonly BarrierSegmentSpec[]) => void) | null = null;
   private disposed = false;
 
   private stats: InstancedLayerStats = {
     treeBudget: this.quality.maxInstancedTrees, treeCount: 0, trunkCount: 0, deciduousCount: 0,
     coniferousCount: 0, shrubCount: 0, leveeCount: 0, floodwallCount: 0, mobileBarrierCount: 0,
-    retentionBasinCount: 0, buildingIntactCount: 0, buildingDamagedCount: 0, buildingCollapsedCount: 0,
-    gaugePostCount: 0, gaugeBeamCount: 0, season: 'summer',
+    spillwaySillCount: 0, retentionBasinCount: 0, buildingIntactCount: 0, buildingDamagedCount: 0,
+    buildingCollapsedCount: 0, gaugePostCount: 0, gaugeBeamCount: 0, season: 'summer',
   };
 
   constructor() {
@@ -97,6 +98,7 @@ export class InstancedLayers implements RendererLayerPlugin {
   }
 
   setVisible(visible: boolean): void { this.group.visible = visible; }
+  setOnBarriersChanged(cb: ((barriers: readonly BarrierSegmentSpec[]) => void) | null): void { this.onBarriersChanged = cb; }
   getStats(): InstancedLayerStats { return { ...this.stats }; }
   getMesh(key: LayerMeshKey): THREE.InstancedMesh | null { return this.meshes[key] ?? null; }
 
@@ -106,7 +108,10 @@ export class InstancedLayers implements RendererLayerPlugin {
     if (overlay.season !== undefined) this.season = overlay.season;
     if (overlay.vegType !== undefined) this.vegTypeOverride = overlay.vegType;
     if (overlay.vegAge !== undefined) this.vegAgeOverride = overlay.vegAge;
-    if (overlay.barriers !== undefined) this.barriers = overlay.barriers;
+    if (overlay.barriers !== undefined) {
+      this.barriers = overlay.barriers;
+      this.onBarriersChanged?.(this.barriers);
+    }
     if (overlay.gauges !== undefined) this.gauges = overlay.gauges;
     if (overlay.buildings !== undefined) this.buildings = overlay.buildings;
     if (overlay.retentionBasins !== undefined) this.retentionBasins = overlay.retentionBasins;
@@ -199,9 +204,10 @@ export class InstancedLayers implements RendererLayerPlugin {
   private rebuildBarriers(): void {
     if (!this.metrics) return;
     const placed = computeBarrierPlacements(this.elevation, this.metrics, this.barriers);
-    let leveeN = 0; let wallN = 0; let mobileN = 0;
+    let leveeN = 0; let wallN = 0; let mobileN = 0; let sillN = 0;
     for (const b of placed) {
       if (b.kind === 'levee') leveeN++;
+      else if (b.kind === 'spillway_sill') sillN++;
       else if (b.kind === 'mobile_barrier' || b.kind === 'mobile_barrier_retracted') mobileN++;
       else wallN++;
     }
@@ -209,9 +215,10 @@ export class InstancedLayers implements RendererLayerPlugin {
       placed, this.ensureMesh('levees', this.assets.leveeSegment, leveeN),
       this.ensureMesh('floodwalls', this.assets.floodwallSegment, wallN),
       this.ensureMesh('mobileBarriers', this.assets.mobileBarrierSegment, mobileN),
+      this.ensureMesh('spillwaySills', this.assets.spillwaySillSegment, sillN),
       this.scratch, this.highlightedDefenceId,
     );
-    this.stats = { ...this.stats, leveeCount: leveeN, floodwallCount: wallN, mobileBarrierCount: mobileN };
+    this.stats = { ...this.stats, leveeCount: leveeN, floodwallCount: wallN, mobileBarrierCount: mobileN, spillwaySillCount: sillN };
   }
 
   private rebuildBuildings(): void {

@@ -12,7 +12,7 @@ export interface TerrainGridMetrics {
 /** Curated natural surface albedos (linear-friendly sRGB [0..1]) indexed by VEG_TYPES 0..7. */
 export const LANDUSE_BASE_COLORS: readonly (readonly [number, number, number])[] = Object.freeze([
   [0.57, 0.50, 0.41], // 0: bare soil / scree
-  [0.54, 0.55, 0.57], // 1: urban / paved slate
+  [0.42, 0.40, 0.38], // 1: urban / warm dark asphalt (distinct from cool water tones)
   [0.37, 0.51, 0.25], // 2: grassland / meadow
   [0.56, 0.52, 0.29], // 3: cropland / arable terrace
   [0.34, 0.43, 0.24], // 4: shrubland / heath

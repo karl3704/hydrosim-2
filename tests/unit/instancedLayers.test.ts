@@ -30,7 +30,7 @@ describe('Procedural 3D assets (proceduralAssets.ts)', () => {
   it('builds valid normalized BufferGeometries with finite unit normals and ground-seated bases', () => {
     const lib = createProceduralAssetLibrary();
     const all = Object.entries(lib) as [string, THREE.BufferGeometry][];
-    expect(all.length).toBe(13);
+    expect(all.length).toBe(14);
 
     for (const [name, geo] of all) {
       const pos = geo.getAttribute('position');
@@ -160,17 +160,17 @@ describe('Deterministic instance budgeting and terrain-aligned placement', () =>
     expect(levee.x).toBeCloseTo((5 + 0.5) * 2 - metrics.halfW, 5);
     expect(levee.z).toBeCloseTo(8 * 2 - metrics.halfD, 5);
     expect(levee.rotationY).toBe(0);
-    // 1.5x visual crest exaggeration above ground (ground=12, crest=15 => visual crest = 12 + 3*1.5 = 16.5)
-    expect(levee.crestY).toBeCloseTo(16.5, 5);
-    expect(levee.baseY + levee.heightM).toBeCloseTo(16.5, 5);
+    // True 1.0x crest elevation (crest = 15.0 => visual crest = 15.0)
+    expect(levee.crestY).toBeCloseTo(15.0, 5);
+    expect(levee.baseY + levee.heightM).toBeCloseTo(15.0, 5);
 
     const wall = placedBarriers[1]!;
     expect(wall.kind).toBe('floodwall');
     expect(wall.x).toBeCloseTo(10 * 2 - metrics.halfW, 5);
     expect(wall.z).toBeCloseTo((4 + 0.5) * 2 - metrics.halfD, 5);
     expect(wall.rotationY).toBeCloseTo(Math.PI * 0.5, 5);
-    // 1.5x visual crest exaggeration above ground (ground=12.775, crest=16.5 => visual crest = 18.3625)
-    expect(wall.crestY).toBeCloseTo(18.3625, 4);
+    // True 1.0x crest elevation (crest = 16.5 => visual crest = 16.5)
+    expect(wall.crestY).toBeCloseTo(16.5, 4);
 
     const { posts, beams } = computeGaugePlacements(elevation, metrics, [
       { id: 'g_transect', labelKey: 'gauge.t', cellsA: [4, 3], cellsB: [4, 11] },
@@ -220,7 +220,8 @@ describe('InstancedLayers RendererLayerPlugin lifecycle & SceneManager integrati
     expect(pi5Stats.treeBudget).toBe(400);
     expect(pi5Stats.treeCount).toBeGreaterThan(0);
     expect(pi5Stats.treeCount).toBeLessThanOrEqual(400);
-    expect(pi5Stats.leveeCount).toBe(barriers.length);
+    expect(pi5Stats.leveeCount + pi5Stats.spillwaySillCount).toBe(barriers.length);
+    expect(pi5Stats.spillwaySillCount).toBeGreaterThan(0);
     expect(pi5Stats.gaugePostCount).toBe(scenario.gauges.length * 2);
     expect(pi5Stats.gaugeBeamCount).toBe(scenario.gauges.length);
 

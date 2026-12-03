@@ -79,8 +79,9 @@ export function plotXToSimTime(svgX: number, timeMinSec: number, timeMaxSec: num
   return timeMinSec + norm * (timeMaxSec - timeMinSec);
 }
 
-function dischargeToPlotY(q: number, qAxisMax: number): number {
-  const norm = Math.max(0, Math.min(1, q / Math.max(1e-6, qAxisMax)));
+function dischargeToPlotY(q: number, qAxisMax: number, clampTop = true): number {
+  const rawNorm = q / Math.max(1e-6, qAxisMax);
+  const norm = clampTop ? Math.max(0, Math.min(1, rawNorm)) : Math.max(0, rawNorm);
   return HYDROGRAPH_VIEWBOX.padT + HYDROGRAPH_PLOT_H * (1 - norm);
 }
 
@@ -113,9 +114,18 @@ export function buildHydrographGeometry(
 
   let maxQ = 0;
   let maxRain = buffer.peakRainMmPerHr;
-  for (const spec of gaugeSpecs) {
-    const tr = buffer.trackers[spec.id];
-    if (tr && tr.peakDischargeM3s > maxQ) maxQ = tr.peakDischargeM3s;
+  if (focusedGaugeId) {
+    const focusedTr = buffer.trackers[focusedGaugeId];
+    if (focusedTr) maxQ = focusedTr.peakDischargeM3s;
+    for (const s of samples) {
+      const q = s.gauges[focusedGaugeId]?.dischargeM3s ?? 0;
+      if (q > maxQ) maxQ = q;
+    }
+  } else {
+    for (const spec of gaugeSpecs) {
+      const tr = buffer.trackers[spec.id];
+      if (tr && tr.peakDischargeM3s > maxQ) maxQ = tr.peakDischargeM3s;
+    }
   }
   for (const s of samples) if (s.rainMmPerHr > maxRain) maxRain = s.rainMmPerHr;
 
@@ -135,15 +145,16 @@ export function buildHydrographGeometry(
 
   const series: DischargeSeriesGeom[] = gaugeSpecs.map((spec, idx) => {
     const color = GAUGE_SERIES_COLORS[idx % GAUGE_SERIES_COLORS.length]!;
+    const isFocused = spec.id === focusedGaugeId;
     const points = samples
-      .map((s) => `${simTimeToPlotX(s.simTimeSec, timeMinSec, timeMaxSec).toFixed(1)},${dischargeToPlotY(s.gauges[spec.id]?.dischargeM3s ?? 0, qAxisMax).toFixed(1)}`)
+      .map((s) => `${simTimeToPlotX(s.simTimeSec, timeMinSec, timeMaxSec).toFixed(1)},${dischargeToPlotY(s.gauges[spec.id]?.dischargeM3s ?? 0, qAxisMax, isFocused).toFixed(1)}`)
       .join(' ');
     const tr = buffer.trackers[spec.id];
-    const peakMarker =
-      tr && tr.peakDischargeM3s > 1e-4
-        ? { x: simTimeToPlotX(tr.timeToPeakSec, timeMinSec, timeMaxSec), y: dischargeToPlotY(tr.peakDischargeM3s, qAxisMax), dischargeM3s: tr.peakDischargeM3s }
-        : null;
-    return { id: spec.id, color, isFocused: spec.id === focusedGaugeId, points, peakMarker };
+    const peakVisible = tr !== undefined && tr.peakDischargeM3s > 1e-4 && (isFocused || tr.peakDischargeM3s <= qAxisMax);
+    const peakMarker = peakVisible
+      ? { x: simTimeToPlotX(tr.timeToPeakSec, timeMinSec, timeMaxSec), y: dischargeToPlotY(tr.peakDischargeM3s, qAxisMax, true), dischargeM3s: tr.peakDischargeM3s }
+      : null;
+    return { id: spec.id, color, isFocused, points, peakMarker };
   });
 
   const risingAreaPath =

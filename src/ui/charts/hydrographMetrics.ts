@@ -7,6 +7,9 @@ import {
 const RISING_THRESHOLD_FRACTION = 0.05;
 const FALLING_PEAK_RATIO = 0.97;
 
+/** Minimum stable duration (in simulation seconds) before transitioning out of rising or peak phase. */
+export const HYDROGRAPH_PHASE_HYSTERESIS_SEC = 60;
+
 export type HydrographLimbPhase = 'baseflow' | 'rising' | 'peak' | 'falling';
 
 export interface HydrographEventMetrics {
@@ -111,12 +114,29 @@ export function computeGaugeHydrographMetrics(
 
   let fallingLimbSec: number | null = null;
   let phase: HydrographLimbPhase = 'baseflow';
-  if (hasPeak && timeToPeakSec !== null) {
-    if (state.lastTimeSec > timeToPeakSec + 1e-6) {
-      fallingLimbSec = state.lastTimeSec - timeToPeakSec;
-      phase = tr.lastDischargeM3s < tr.peakDischargeM3s * FALLING_PEAK_RATIO ? 'falling' : 'peak';
-    } else if (hasStormRise) {
+  if (hasPeak && hasStormRise && timeToPeakSec !== null) {
+    const sincePeakSec = state.lastTimeSec - timeToPeakSec;
+    if (sincePeakSec < HYDROGRAPH_PHASE_HYSTERESIS_SEC - 1e-6) {
       phase = 'rising';
+    } else {
+      const fallingThreshold = tr.peakDischargeM3s * FALLING_PEAK_RATIO;
+      let lastHighTimeSec = timeToPeakSec;
+      for (let i = state.samples.length - 1; i >= 0; i--) {
+        const s = state.samples[i]!;
+        if (s.simTimeSec < timeToPeakSec - 1e-6) break;
+        const q = s.gauges[gaugeId]?.dischargeM3s ?? 0;
+        if (q >= fallingThreshold) {
+          lastHighTimeSec = s.simTimeSec;
+          break;
+        }
+      }
+      const stableBelowSec = state.lastTimeSec - lastHighTimeSec;
+      if (tr.lastDischargeM3s < fallingThreshold && stableBelowSec >= HYDROGRAPH_PHASE_HYSTERESIS_SEC - 1e-6) {
+        phase = 'falling';
+        fallingLimbSec = sincePeakSec;
+      } else {
+        phase = 'peak';
+      }
     }
   }
 

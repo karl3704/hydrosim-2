@@ -608,9 +608,10 @@ html, body, #root {
   border: 1px solid rgba(28, 37, 44, 0.25);
   flex-shrink: 0;
 }
-.hs-swatch-levee { background: linear-gradient(180deg, #5b8d43 45%, #8d6b46 45%); }
-.hs-swatch-wall { background: linear-gradient(180deg, #3d4854 35%, #d8dfe6 35%); }
+.hs-swatch-levee { background: linear-gradient(180deg, #dfd5b8 28%, #5b8c42 28%, #5b8c42 54%, #8e6b45 54%); }
+.hs-swatch-wall { background: linear-gradient(180deg, #f2efe6 30%, #c4cdd6 30%, #c4cdd6 74%, #4a5562 74%); }
 .hs-swatch-mobile { background: #f06514; }
+.hs-swatch-sill { background: linear-gradient(180deg, #c89b3c 36%, #dce2e8 36%, #dce2e8 72%, #5c6670 72%); }
 
 .hs-float-card {
   pointer-events: auto;

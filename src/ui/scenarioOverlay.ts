@@ -1,9 +1,11 @@
 import { type GridConfig } from '../core/state/arena';
 import { type Season } from '../core/state/vegetationSpecs';
-import { decodeFloat32Rle, decodeUint8Rle } from '../io/rasterEncoding';
+import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from '../io/rasterEncoding';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import {
+  classifyBarrierFreeboardKind,
+  sampleBarrierBankElevationM,
   type BarrierSegmentSpec,
   type BarrierVisualKind,
   type GaugeMarkerSpec,
@@ -59,12 +61,21 @@ export function extractInstancedOverlayFromScenario(
     }
   }
 
+  const hasRasterBarriers = (rasters.barriersX?.length ?? 0) > 0 || (rasters.barriersY?.length ?? 0) > 0;
+  const elevation = hasRasterBarriers
+    ? decodeFloat32Base64(rasters.elevationB64, cellCount, 'rasters.elevationB64')
+    : null;
+
   const barriers: BarrierSegmentSpec[] = [];
   const seenBarrierFace = new Set<string>();
   if (rasters.barriersX) {
     for (const b of rasters.barriersX) {
       const key = `x:${b.x}:${b.y}`;
-      const kind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+      const baseKind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+      const freeboard = elevation
+        ? b.crestM - sampleBarrierBankElevationM(elevation, scenario.grid.nx, scenario.grid.ny, 'x', b.x, b.y)
+        : Number.POSITIVE_INFINITY;
+      const kind = classifyBarrierFreeboardKind(baseKind, freeboard);
       barriers.push({ axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind });
       seenBarrierFace.add(key);
     }
@@ -72,7 +83,11 @@ export function extractInstancedOverlayFromScenario(
   if (rasters.barriersY) {
     for (const b of rasters.barriersY) {
       const key = `y:${b.x}:${b.y}`;
-      const kind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+      const baseKind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+      const freeboard = elevation
+        ? b.crestM - sampleBarrierBankElevationM(elevation, scenario.grid.nx, scenario.grid.ny, 'y', b.x, b.y)
+        : Number.POSITIVE_INFINITY;
+      const kind = classifyBarrierFreeboardKind(baseKind, freeboard);
       barriers.push({ axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind });
       seenBarrierFace.add(key);
     }

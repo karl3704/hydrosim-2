@@ -66,14 +66,15 @@ describe('Water shader physical helpers: displacement, Beer-Lambert turbidity, f
     expect(turbidDeep.turbidity).toBeGreaterThan(stillDeep.turbidity);
     expect(turbidDeep.r / turbidDeep.b).toBeGreaterThan(stillDeep.r / stillDeep.b);
 
-    // Foam increases monotonically with flow speed and includes shallow shoreline contact foam
+    // Foam increases monotonically with flow speed and activates at fronts rather than shallow sheets
     const slowFoam = computeWaterFoamFactor(0.5, 0.2);
     const mediumFoam = computeWaterFoamFactor(0.5, 1.2);
     const rapidFoam = computeWaterFoamFactor(0.5, 2.8);
     expect(slowFoam).toBe(0);
     expect(mediumFoam).toBeGreaterThan(0);
     expect(rapidFoam).toBeGreaterThan(mediumFoam);
-    expect(computeWaterFoamFactor(0.03, 0.35)).toBeGreaterThan(0);
+    expect(computeWaterFoamFactor(0.006, 0.3, 0)).toBeLessThanOrEqual(0.1);
+    expect(computeWaterFoamFactor(0.006, 0.3, 1)).toBeGreaterThanOrEqual(0.4);
 
     // Fresnel sky reflection respects QualityPresetConfig.waterReflections
     expect(computeFresnelReflectance(0.1, false)).toBe(0);

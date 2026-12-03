@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FlowFieldTextures } from './flowFieldTextures';
 import { type QualityPresetConfig, type RenderFrameTransfer } from './rendererContracts';
 import { createTerrainShaderMaterial } from './shaders/terrainShader.glsl';
 import {
@@ -6,10 +7,16 @@ import {
   syncChunkGeometryVolumes, type TerrainChunkBounds, type TerrainLodLevel,
 } from './terrainChunks';
 import {
+  applyTerrainAnimTimeUniform, applyTerrainHoverUniforms, applyTerrainLightingUniforms,
+  applyTerrainQualityUniforms, makeTerrainDataTex, type TerrainLightingConfig,
+} from './terrainMaterialBindings';
+import {
   bakeTerrainBaseColorRgba, clamp01, createTerrainGridMetrics, type TerrainGridMetrics,
 } from './terrainMath';
 import { raycastHeightfieldCell } from './terrainRaycast';
 import { buildChunkSkirtGeometry, encodeSnowSweByte, syncSkirtGeometryVolumes } from './terrainSkirts';
+
+export { type TerrainLightingConfig } from './terrainMaterialBindings';
 
 interface TerrainChunkNode {
   readonly bounds: TerrainChunkBounds;
@@ -28,37 +35,17 @@ export interface TerrainLodSummary {
   readonly lodCounts: [number, number, number];
 }
 
-export interface TerrainLightingConfig {
-  readonly sunDirection: THREE.Vector3;
-  readonly sunColor: THREE.Color;
-  readonly skyColor: THREE.Color;
-  readonly groundColor: THREE.Color;
-  readonly fogColor: THREE.Color;
-  readonly fogNear: number;
-  readonly fogFar: number;
-}
-
-function makeDataTex(
-  data: Float32Array | Uint8Array, nx: number, ny: number,
-  format: THREE.PixelFormat, type: THREE.TextureDataType, linear: boolean,
-): THREE.DataTexture {
-  const tex = new THREE.DataTexture(data, nx, ny, format, type);
-  tex.minFilter = linear ? THREE.LinearFilter : THREE.NearestFilter;
-  tex.magFilter = linear ? THREE.LinearFilter : THREE.NearestFilter;
-  tex.flipY = false;
-  tex.generateMipmaps = false;
-  return tex;
-}
-
 /**
  * Smooth height-displaced chunked 3D terrain mesh with WebGL2 R32F displacement,
- * analytical normals, per-chunk frustum culling + LOD skirts, live moisture & snowpack tinting.
+ * analytical normals, per-chunk frustum culling + LOD skirts, live wet-film, moisture & snowpack tinting.
  */
 export class TerrainMesh {
   readonly group = new THREE.Group();
+  private readonly flowField: FlowFieldTextures;
+  private readonly ownsFlowField: boolean;
+
   private metrics: TerrainGridMetrics | null = null;
   private lastTerrainRevision = -1;
-  private elevation = new Float32Array(0);
   private landuse = new Uint8Array(0);
   private baseColorRgba = new Uint8Array(0);
   private moistureBytes = new Uint8Array(0);
@@ -66,26 +53,32 @@ export class TerrainMesh {
   private minZ = 0;
   private maxZ = 0;
 
-  private elevationTex: THREE.DataTexture | null = null;
   private baseColorTex: THREE.DataTexture | null = null;
   private moistureTex: THREE.DataTexture | null = null;
   private snowTex: THREE.DataTexture | null = null;
   private material: THREE.ShaderMaterial | null = null;
   private chunks: TerrainChunkNode[] = [];
   private detailNoiseStrength = 0.8;
+  private lastLighting: TerrainLightingConfig | null = null;
 
-  constructor() { this.group.name = 'HydroSimTerrainGroup'; }
+  constructor(sharedFlowField?: FlowFieldTextures) {
+    this.group.name = 'HydroSimTerrainGroup';
+    this.ownsFlowField = !sharedFlowField;
+    this.flowField = sharedFlowField ?? new FlowFieldTextures();
+  }
 
   getMetrics(): TerrainGridMetrics | null { return this.metrics; }
   getChunkCount(): number { return this.chunks.length; }
-  getElevationData(): Float32Array { return this.elevation; }
+  getElevationData(): Float32Array { return this.flowField.getElevationData(); }
   getSnowTextureData(): Uint8Array { return this.snowBytes; }
   getElevationBounds(): { readonly minZ: number; readonly maxZ: number } { return { minZ: this.minZ, maxZ: this.maxZ }; }
 
-  /** Ingests a RenderFrameTransfer, rebuilding chunks on grid resize and updating live moisture + snow. */
+  /** Ingests a RenderFrameTransfer, rebuilding chunks on grid resize and updating live moisture, film & snow. */
   updateFromFrame(frame: RenderFrameTransfer): boolean {
+    const flowUpdate = this.flowField.updateFromFrame(frame);
     const gridChanged =
-      !this.metrics || this.metrics.nx !== frame.nx || this.metrics.ny !== frame.ny || this.metrics.dx !== frame.dx;
+      flowUpdate.gridChanged || !this.metrics ||
+      this.metrics.nx !== frame.nx || this.metrics.ny !== frame.ny || this.metrics.dx !== frame.dx;
     if (gridChanged) this.rebuildGrid(frame.nx, frame.ny, frame.dx);
 
     const metrics = this.metrics!;
@@ -94,14 +87,13 @@ export class TerrainMesh {
 
     if (frame.elevation && frame.elevation.length === cellCount) {
       if (gridChanged || frame.terrainRevision !== this.lastTerrainRevision) {
-        this.elevation.set(frame.elevation);
         if (frame.landuse && frame.landuse.length === cellCount) this.landuse.set(frame.landuse);
-        const range = bakeTerrainBaseColorRgba(this.elevation, this.landuse, metrics, this.baseColorRgba);
+        const elev = this.flowField.getElevationData();
+        const range = bakeTerrainBaseColorRgba(elev, this.landuse, metrics, this.baseColorRgba);
         this.minZ = range.minZ;
         this.maxZ = range.maxZ;
-        this.elevationTex!.needsUpdate = true;
         this.baseColorTex!.needsUpdate = true;
-        syncChunkGeometryVolumes(this.chunks, this.elevation, metrics);
+        syncChunkGeometryVolumes(this.chunks, elev, metrics);
         syncSkirtGeometryVolumes(this.chunks);
         this.lastTerrainRevision = frame.terrainRevision;
         terrainUpdated = true;
@@ -142,39 +134,27 @@ export class TerrainMesh {
     return { chunkCount: this.chunks.length, lodCounts: counts };
   }
 
+  setAnimTime(animTimeSec: number): void { applyTerrainAnimTimeUniform(this.material, animTimeSec); }
+
   setQualityPreset(quality: QualityPresetConfig): void {
     this.detailNoiseStrength = quality.detailNoiseStrength;
-    if (this.material) this.material.uniforms.uDetailNoiseStrength!.value = quality.detailNoiseStrength;
+    applyTerrainQualityUniforms(this.material, quality);
   }
 
   setLighting(cfg: TerrainLightingConfig): void {
-    if (!this.material) return;
-    const u = this.material.uniforms;
-    (u.uSunDirection!.value as THREE.Vector3).copy(cfg.sunDirection).normalize();
-    (u.uSunColor!.value as THREE.Color).copy(cfg.sunColor);
-    (u.uSkyColor!.value as THREE.Color).copy(cfg.skyColor);
-    (u.uGroundColor!.value as THREE.Color).copy(cfg.groundColor);
-    (u.uFogColor!.value as THREE.Color).copy(cfg.fogColor);
-    (u.uFogRange!.value as THREE.Vector2).set(cfg.fogNear, cfg.fogFar);
+    this.lastLighting = cfg;
+    applyTerrainLightingUniforms(this.material, cfg);
   }
 
   setHoveredCell(cell: readonly [number, number] | null, brushRadiusCells = 0.5): void {
-    if (!this.material) return;
-    const u = this.material.uniforms;
-    if (cell) {
-      (u.uHoveredCell!.value as THREE.Vector2).set(cell[0], cell[1]);
-      u.uHasHoveredCell!.value = 1.0;
-      u.uBrushRadius!.value = Math.max(0.5, brushRadiusCells);
-    } else {
-      u.uHasHoveredCell!.value = 0.0;
-    }
+    applyTerrainHoverUniforms(this.material, cell, brushRadiusCells);
   }
 
   raycastWorldRay(origin: THREE.Vector3, direction: THREE.Vector3): [number, number] | null {
     if (!this.metrics || this.chunks.length === 0) return null;
     const hit = raycastHeightfieldCell(
       [origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z],
-      this.elevation, this.metrics, this.chunks.map((c) => c.bounds),
+      this.flowField.getElevationData(), this.metrics, this.chunks.map((c) => c.bounds),
     );
     return hit ? hit.cell : null;
   }
@@ -185,23 +165,25 @@ export class TerrainMesh {
     this.lastTerrainRevision = -1;
 
     const cellCount = nx * ny;
-    this.elevation = new Float32Array(cellCount);
     this.landuse = new Uint8Array(cellCount);
     this.baseColorRgba = new Uint8Array(cellCount * 4);
     this.moistureBytes = new Uint8Array(cellCount);
     this.snowBytes = new Uint8Array(cellCount);
 
-    this.elevationTex = makeDataTex(this.elevation, nx, ny, THREE.RedFormat, THREE.FloatType, false);
-    this.baseColorTex = makeDataTex(this.baseColorRgba, nx, ny, THREE.RGBAFormat, THREE.UnsignedByteType, true);
-    this.moistureTex = makeDataTex(this.moistureBytes, nx, ny, THREE.RedFormat, THREE.UnsignedByteType, true);
-    this.snowTex = makeDataTex(this.snowBytes, nx, ny, THREE.RedFormat, THREE.UnsignedByteType, true);
+    this.baseColorTex = makeTerrainDataTex(this.baseColorRgba, nx, ny, THREE.RGBAFormat, THREE.UnsignedByteType, true);
+    this.moistureTex = makeTerrainDataTex(this.moistureBytes, nx, ny, THREE.RedFormat, THREE.UnsignedByteType, true);
+    this.snowTex = makeTerrainDataTex(this.snowBytes, nx, ny, THREE.RedFormat, THREE.UnsignedByteType, true);
 
     this.material = createTerrainShaderMaterial({
-      elevationTex: this.elevationTex, baseColorTex: this.baseColorTex,
-      moistureTex: this.moistureTex, snowTex: this.snowTex,
+      elevationTex: this.flowField.getElevationTex()!,
+      baseColorTex: this.baseColorTex,
+      moistureTex: this.moistureTex,
+      snowTex: this.snowTex,
+      flowTex: this.flowField.getFlowTex()!,
       nx, ny, dx, verticalExaggeration: this.metrics.verticalExaggeration,
       detailNoiseStrength: this.detailNoiseStrength,
     });
+    if (this.lastLighting) applyTerrainLightingUniforms(this.material, this.lastLighting);
 
     const partitions = computeChunkPartitions(this.metrics, DEFAULT_CHUNK_CELLS);
     this.chunks = partitions.map((bounds) => {
@@ -221,7 +203,7 @@ export class TerrainMesh {
         currentLod: 0,
       };
     });
-    syncChunkGeometryVolumes(this.chunks, this.elevation, this.metrics);
+    syncChunkGeometryVolumes(this.chunks, this.flowField.getElevationData(), this.metrics);
     syncSkirtGeometryVolumes(this.chunks);
   }
 
@@ -234,7 +216,6 @@ export class TerrainMesh {
     }
     this.chunks = [];
     this.material?.dispose(); this.material = null;
-    this.elevationTex?.dispose(); this.elevationTex = null;
     this.baseColorTex?.dispose(); this.baseColorTex = null;
     this.moistureTex?.dispose(); this.moistureTex = null;
     this.snowTex?.dispose(); this.snowTex = null;
@@ -242,6 +223,7 @@ export class TerrainMesh {
 
   dispose(): void {
     this.disposeGpuResources();
+    if (this.ownsFlowField) this.flowField.dispose();
     this.metrics = null;
     this.lastTerrainRevision = -1;
   }

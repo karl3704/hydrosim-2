@@ -33,6 +33,11 @@ export function HydrographSvg(props: HydrographSvgProps) {
         onPointerMove={onPointerMove}
         onPointerLeave={onPointerLeave}
       >
+        <defs>
+          <clipPath id="hs-hydro-plot-clip">
+            <rect x={padL} y={padT} width={HYDROGRAPH_PLOT_W} height={HYDROGRAPH_PLOT_H} />
+          </clipPath>
+        </defs>
         {geom.qTicks.map((tick, idx) => (
           <g key={`q-${idx}`}>
             <line
@@ -110,30 +115,33 @@ export function HydrographSvg(props: HydrographSvgProps) {
           </g>
         ) : null}
 
-        {geom.series.map((s) =>
-          s.points.length > 0 ? (
-            <g key={s.id}>
-              <polyline
-                fill="none"
-                stroke={s.color}
-                strokeOpacity={s.isFocused ? 1 : 0.45}
-                strokeWidth={s.isFocused ? 2.1 : 1.3}
-                strokeLinejoin="round"
-                points={s.points}
-              />
-              {s.peakMarker ? (
-                <circle
-                  cx={s.peakMarker.x}
-                  cy={s.peakMarker.y}
-                  r={s.isFocused ? 3.3 : 2.2}
-                  fill={s.color}
-                  stroke="#ffffff"
-                  strokeWidth={1.2}
+        <g clipPath="url(#hs-hydro-plot-clip)">
+          {geom.series.map((s) =>
+            s.points.length > 0 ? (
+              <g key={s.id}>
+                <polyline
+                  fill="none"
+                  stroke={s.color}
+                  strokeOpacity={s.isFocused ? 1 : 0.28}
+                  strokeWidth={s.isFocused ? 2.1 : 1.15}
+                  strokeLinejoin="round"
+                  points={s.points}
                 />
-              ) : null}
-            </g>
-          ) : null,
-        )}
+                {s.peakMarker ? (
+                  <circle
+                    cx={s.peakMarker.x}
+                    cy={s.peakMarker.y}
+                    r={s.isFocused ? 3.3 : 2.1}
+                    fill={s.color}
+                    fillOpacity={s.isFocused ? 1 : 0.45}
+                    stroke="#ffffff"
+                    strokeWidth={1.2}
+                  />
+                ) : null}
+              </g>
+            ) : null,
+          )}
+        </g>
 
         {hoverX !== null ? (
           <line

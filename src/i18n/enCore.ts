@@ -142,11 +142,12 @@ export const enCore = {
   'error.lidarEmpty': 'No valid elevation values were found in the selected terrain area.',
   'error.lidarParse': 'Could not read this elevation file. Check that it is a valid GeoTIFF (.tif) or ESRI ASCII (.asc) DEM.',
   'error.lidarGridTooCoarse': 'Selected area is too large for this grid size. Zoom in with Crop or choose a larger grid.',
-  'legend.title': 'Flood Defences ({scale}× height)',
+  'legend.title': 'Flood Defences',
   'legend.levee': 'Earth Levee',
   'legend.floodwall': 'Floodwall',
   'legend.mobile': 'Mobile Barrier',
   'legend.mobileRetracted': 'Mobile (retracted)',
+  'legend.spillwaySill': 'Spillway Sill',
   'action.dismiss': 'Close',
   'action.cancel': 'Cancel',
 

@@ -144,11 +144,12 @@ export const deCore: Record<keyof typeof enCore, string> = {
   'error.lidarEmpty': 'Im gewählten Geländeausschnitt wurden keine gültigen Höhenwerte gefunden.',
   'error.lidarParse': 'Die Höhendatei konnte nicht gelesen werden. Bitte eine gültige GeoTIFF- (.tif) oder ESRI-ASCII-Datei (.asc) prüfen.',
   'error.lidarGridTooCoarse': 'Der gewählte Ausschnitt ist zu groß für dieses Gitter. Bitte kleiner zuschneiden oder ein größeres Gitter wählen.',
-  'legend.title': 'Hochwasserschutz ({scale}× Höhe)',
+  'legend.title': 'Hochwasserschutz',
   'legend.levee': 'Erddeich',
   'legend.floodwall': 'Flutschutzwand',
   'legend.mobile': 'Mobilwand',
   'legend.mobileRetracted': 'Mobilwand (abgebaut)',
+  'legend.spillwaySill': 'Überlaufschwelle',
   'action.dismiss': 'Schließen',
   'action.cancel': 'Abbrechen',
 

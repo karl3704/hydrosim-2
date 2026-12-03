@@ -97,7 +97,7 @@ export function Hydrograph(props: HydrographProps) {
           ) : null}
           {focusedMetrics && collapsed && focusedMetrics.peakDischargeM3s > 0 ? (
             <span className="hs-preset-meta">
-              {formatDischarge(focusedMetrics.peakDischargeM3s)}
+              {formatDischarge(focusedMetrics.peakDischargeM3s, locale)}
             </span>
           ) : null}
         </div>

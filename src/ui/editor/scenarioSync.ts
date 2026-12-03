@@ -8,6 +8,8 @@ import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from '../../io/
 import { type BuildingRecordV1, type DefenceRecordV1, type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { type InstancedOverlayConfig } from '../../renderer/instancedLayers';
 import {
+  classifyBarrierFreeboardKind,
+  sampleBarrierBankElevationM,
   type BarrierSegmentSpec,
   type BarrierVisualKind,
   type GaugeMarkerSpec,
@@ -90,11 +92,15 @@ export function createEditableScenarioBuffer(scenario: ScenarioFileV1): Editable
   const barriers = new Map<string, BarrierSegmentSpec>();
   for (const b of rasters.barriersX ?? []) {
     const key = barrierKey('x', b.x, b.y);
-    barriers.set(key, { axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind: defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind });
+    const baseKind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+    const freeboard = b.crestM - sampleBarrierBankElevationM(elevation, scenario.grid.nx, scenario.grid.ny, 'x', b.x, b.y);
+    barriers.set(key, { axis: 'x', x: b.x, y: b.y, crestM: b.crestM, kind: classifyBarrierFreeboardKind(baseKind, freeboard) });
   }
   for (const b of rasters.barriersY ?? []) {
     const key = barrierKey('y', b.x, b.y);
-    barriers.set(key, { axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind: defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind });
+    const baseKind = defenceKindByFace.get(key) ?? defenceKindByCoord.get(`${b.x}:${b.y}`) ?? defaultKind;
+    const freeboard = b.crestM - sampleBarrierBankElevationM(elevation, scenario.grid.nx, scenario.grid.ny, 'y', b.x, b.y);
+    barriers.set(key, { axis: 'y', x: b.x, y: b.y, crestM: b.crestM, kind: classifyBarrierFreeboardKind(baseKind, freeboard) });
   }
 
   const defences = (scenario.v2Data?.defences ?? [])

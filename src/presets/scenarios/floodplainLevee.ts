@@ -102,11 +102,11 @@ export function buildFloodplainLeveeScenario(override: PresetGridOverride = {}):
   // Equilibrium lowland river baseflow in thalweg (zero initial shrinkage)
   const initialDepth = fillChannelStageDepth(z, nx, ny, () => riverCenterV, 0.09, 0.52);
 
-  // Longitudinal thin levee along Y-face separating river from southern polder (flush to west boundary)
+  // Longitudinal thin levee along Y-face separating river from southern polder (closed flush to west & east edges)
   const spillStartX = clampCoord(nx * 0.42, 2, nx - 3);
   const spillEndX = clampCoord(nx * 0.54, 2, nx - 3);
   const barriersY: ScenarioBarrierEntry[] = [];
-  for (let x = 0; x < nx - 2; x++) {
+  for (let x = 0; x < nx; x++) {
     const bankZ = Math.max(z[(leveeFaceY - 1) * nx + x]!, z[leveeFaceY * nx + x]!);
     const isSpillway = x >= spillStartX && x <= spillEndX;
     const freeboard = isSpillway ? 0.06 : 2.3;

@@ -9,16 +9,16 @@ import {
 } from './proceduralAssets';
 import { cellToWorldXZ, sampleElevationBilinear, type TerrainGridMetrics } from './terrainMath';
 
-export type BarrierVisualKind = 'levee' | 'floodwall' | 'mobile_barrier' | 'mobile_barrier_retracted';
-
-export interface BarrierSegmentSpec {
-  readonly axis: 'x' | 'y';
-  readonly x: number;
-  readonly y: number;
-  readonly crestM: number;
-  readonly kind?: BarrierVisualKind;
-  readonly defenceId?: string;
-}
+export {
+  BARRIER_VISUAL_HEIGHT_SCALE,
+  classifyBarrierFreeboardKind,
+  computeBarrierPlacements,
+  sampleBarrierBankElevationM,
+  SPILLWAY_SILL_MAX_FREEBOARD_M,
+  type BarrierInstanceTransform,
+  type BarrierSegmentSpec,
+  type BarrierVisualKind,
+} from './barrierPlacement';
 
 export interface GaugeMarkerSpec {
   readonly id: string;
@@ -41,19 +41,6 @@ export interface TreeInstanceTransform {
   readonly hasTrunk: boolean;
   readonly foliageColorHex: number;
   readonly trunkColorHex: number;
-}
-
-export interface BarrierInstanceTransform {
-  readonly kind: BarrierVisualKind;
-  readonly defenceId?: string;
-  readonly x: number;
-  readonly baseY: number;
-  readonly crestY: number;
-  readonly z: number;
-  readonly rotationY: number;
-  readonly lengthM: number;
-  readonly heightM: number;
-  readonly widthM: number;
 }
 
 export interface GaugePostTransform {
@@ -158,66 +145,6 @@ export function computeTreePlacements(
       foliageColorHex: computeFoliageColorHex(vt, season, hColor),
       trunkColorHex: computeTrunkColorHex(hColor),
     };
-  }
-  return out;
-}
-
-/** Visual vertical crest exaggeration for flood defences so 1–2 m walls remain legible from overview (P1-5). */
-export const BARRIER_VISUAL_HEIGHT_SCALE = 1.5;
-
-/** Places sub-grid levee / floodwall barrier segments aligned to exact cell faces & terrain elevations. */
-export function computeBarrierPlacements(
-  elevation: Float32Array,
-  metrics: TerrainGridMetrics,
-  barriers: readonly BarrierSegmentSpec[],
-): BarrierInstanceTransform[] {
-  const cellCount = metrics.nx * metrics.ny;
-  if (barriers.length === 0 || elevation.length < cellCount) return [];
-
-  const out: BarrierInstanceTransform[] = [];
-  const embedM = 0.22 * metrics.verticalExaggeration;
-  const mapSpan = Math.max(metrics.widthM, metrics.depthM);
-  const minLeveeW = Math.max(metrics.dx * 1.4, mapSpan * 0.008);
-  const minWallW = Math.max(metrics.dx * 1.15, mapSpan * 0.006);
-
-  for (const b of barriers) {
-    if (!Number.isFinite(b.crestM)) continue;
-    let wx: number;
-    let wz: number;
-    let rotationY: number;
-
-    if (b.axis === 'x') {
-      if (b.x < 0 || b.x > metrics.nx || b.y < 0 || b.y >= metrics.ny) continue;
-      wx = b.x * metrics.dx - metrics.halfW;
-      wz = (b.y + 0.5) * metrics.dx - metrics.halfD;
-      rotationY = Math.PI * 0.5;
-    } else {
-      if (b.x < 0 || b.x >= metrics.nx || b.y < 0 || b.y > metrics.ny) continue;
-      wx = (b.x + 0.5) * metrics.dx - metrics.halfW;
-      wz = b.y * metrics.dx - metrics.halfD;
-      rotationY = 0;
-    }
-
-    const groundY = sampleElevationBilinear(elevation, metrics, wx, wz);
-    const kind: BarrierVisualKind = b.kind ?? 'floodwall';
-    const isRetracted = kind === 'mobile_barrier_retracted';
-    const rawAboveM = b.crestM * metrics.verticalExaggeration - groundY;
-    if (!isRetracted && rawAboveM <= 0.02) continue;
-
-    const crestY = isRetracted
-      ? groundY + 0.45 * metrics.verticalExaggeration
-      : groundY + rawAboveM * BARRIER_VISUAL_HEIGHT_SCALE;
-    const baseY = groundY - embedM;
-    const heightM = crestY - baseY;
-    const widthM = kind === 'levee'
-      ? Math.max(minLeveeW, heightM * 1.15)
-      : minWallW;
-
-    out.push({
-      kind,
-      ...(b.defenceId ? { defenceId: b.defenceId } : {}),
-      x: wx, baseY, crestY, z: wz, rotationY, lengthM: metrics.dx * 1.05, heightM, widthM,
-    });
   }
   return out;
 }

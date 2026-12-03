@@ -1,9 +1,10 @@
 /** Matches physics dry threshold h_eps = 1e-4 m (docs/physics.md section 2). */
 export const WATER_DRY_THRESHOLD_M = 1e-4;
-export const WATER_ALPHA_FEATHER_M = 0.005;
+export const WATER_ALPHA_FEATHER_M = 0.0035;
 export const WATER_FOAM_SPEED_MIN = 0.45;
 export const WATER_FOAM_SPEED_MAX = 2.6;
 export const WATER_FRESNEL_F0 = 0.02;
+export const WATER_BARRIER_STEP_M = 0.03;
 
 export interface WaterOpticalSample {
   readonly r: number;
@@ -45,37 +46,65 @@ export function computeWaterVertexY(
   return bedY - 0.05;
 }
 
-/** CPU mirror of Beer-Lambert depth absorption, velocity-driven turbidity, and shoreline feathering. */
-export function computeBeerLambertColor(depthM: number, speedMs: number): WaterOpticalSample {
+/**
+ * CPU mirror of Beer-Lambert depth absorption, velocity turbidity, and river vs. overflow optics.
+ * channelMask in [0, 1] separates permanent river channels (deep blue, crisp rim) from shallow overflow.
+ */
+export function computeBeerLambertColor(
+  depthM: number,
+  speedMs: number,
+  channelMask = 0,
+): WaterOpticalSample {
   if (depthM <= WATER_DRY_THRESHOLD_M) {
     return { r: 0, g: 0, b: 0, alpha: 0, transmittance: [1, 1, 1], turbidity: 0 };
   }
+  const ch = clamp01(channelMask);
   const tR = Math.exp(-1.15 * depthM);
   const tG = Math.exp(-0.42 * depthM);
   const tB = Math.exp(-0.24 * depthM);
-  const cleanR = 0.05 + (0.24 - 0.05) * tR;
-  const cleanG = 0.20 + (0.62 - 0.20) * tG;
-  const cleanB = 0.36 + (0.66 - 0.36) * tB;
 
-  const turbidity = clamp01(Math.max(0, speedMs) / 3.0) * smoothstep(0.04, 0.45, depthM);
-  const tMix = turbidity * 0.68;
-  const r = cleanR + (0.32 - cleanR) * tMix;
+  // River channel (deep saturated blue) vs. overland/floodplain overflow (distinct turbid teal-slate)
+  const deepR = 0.09 + (0.04 - 0.09) * ch;
+  const deepG = 0.25 + (0.19 - 0.25) * ch;
+  const deepB = 0.35 + (0.38 - 0.35) * ch;
+  const shalR = 0.23 + (0.16 - 0.23) * ch;
+  const shalG = 0.56 + (0.50 - 0.56) * ch;
+  const shalB = 0.60 + (0.66 - 0.60) * ch;
+
+  const cleanR = deepR + (shalR - deepR) * tR;
+  const cleanG = deepG + (shalG - deepG) * tG;
+  const cleanB = deepB + (shalB - deepB) * tB;
+
+  const turbidity = clamp01(Math.max(0, speedMs) / 3.0) * smoothstep(0.03, 0.40, depthM);
+  const tMix = turbidity * 0.65;
+  const r = cleanR + (0.33 - cleanR) * tMix;
   const g = cleanG + (0.28 - cleanG) * tMix;
   const b = cleanB + (0.19 - cleanB) * tMix;
 
   const beerAlpha = 1 - Math.exp(-3.4 * depthM);
   const feather = smoothstep(WATER_DRY_THRESHOLD_M, WATER_ALPHA_FEATHER_M, depthM);
-  const alpha = clamp01((0.32 + (0.94 - 0.32) * beerAlpha) * feather + turbidity * 0.12 * feather);
+  const baseMinAlpha = 0.34 + 0.14 * ch;
+  const alpha = clamp01((baseMinAlpha + (0.95 - baseMinAlpha) * beerAlpha) * feather + turbidity * 0.12 * feather);
   return { r, g, b, alpha, transmittance: [tR, tG, tB], turbidity };
 }
 
-/** CPU mirror of fast-flow whitewater and shallow shoreline contact foam intensity [0..1]. */
-export function computeWaterFoamFactor(depthM: number, speedMs: number): number {
+/**
+ * CPU mirror of whitewater & front-only contact foam intensity [0..1].
+ * Eliminates the old shallow-sheet shoreFoam veil: foam forms only in rapid flow,
+ * at advancing wet/dry fronts (frontFactor), or at barrier/weir drops (barrierStepFactor).
+ */
+export function computeWaterFoamFactor(
+  depthM: number,
+  speedMs: number,
+  frontFactor = 0,
+  barrierStepFactor = 0,
+): number {
   if (depthM <= WATER_DRY_THRESHOLD_M) return 0;
   const speed = Math.max(0, speedMs);
   const fastFoam = smoothstep(WATER_FOAM_SPEED_MIN, WATER_FOAM_SPEED_MAX, speed);
-  const shoreFoam = (1 - smoothstep(0.01, 0.09, depthM)) * smoothstep(0.08, 0.45, speed) * 0.65;
-  return Math.min(0.92, fastFoam * 0.85 + shoreFoam);
+  const frontFoam = clamp01(frontFactor) * smoothstep(0.05, 0.25, speed) * 0.58;
+  const barrierFoam = clamp01(barrierStepFactor) * 0.72;
+  return Math.min(0.92, fastFoam * 0.85 + frontFoam + barrierFoam);
 }
 
 /** CPU mirror of Schlick Fresnel reflectance gated by QualityPresetConfig.waterReflections. */
@@ -102,7 +131,7 @@ export function packFlowTextureData(
     const rawH = waterDepth[i]!;
     const h = rawH > 0 && Number.isFinite(rawH) ? rawH : 0;
     const off = i * 4;
-    if (h > dryThreshold) {
+    if (h >= dryThreshold) {
       const vx = Number.isFinite(velX[i]!) ? velX[i]! : 0;
       const vy = Number.isFinite(velY[i]!) ? velY[i]! : 0;
       const speed = Math.hypot(vx, vy);

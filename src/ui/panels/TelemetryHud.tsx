@@ -244,9 +244,9 @@ export function TelemetryHud(props: TelemetryHudProps) {
           forceExpanded={forceExpandHydrograph}
         />
         {hasDefencesOnMap ? (
-          <div className="hs-float-card hs-map-legend" aria-label={t('legend.title', { scale: '1,5' })}>
+          <div className="hs-float-card hs-map-legend" aria-label={t('legend.title')}>
             <span className="hs-legend-title">
-              {t('legend.title', { scale: locale === 'de' ? '1,5' : '1.5' })}
+              {t('legend.title')}
             </span>
             <div className="hs-legend-items">
               <span className="hs-legend-item">
@@ -260,6 +260,10 @@ export function TelemetryHud(props: TelemetryHudProps) {
               <span className="hs-legend-item">
                 <span className="hs-legend-swatch hs-swatch-mobile" />
                 {t('legend.mobile')}
+              </span>
+              <span className="hs-legend-item">
+                <span className="hs-legend-swatch hs-swatch-sill" />
+                {t('legend.spillwaySill')}
               </span>
             </div>
           </div>

@@ -54,8 +54,8 @@ const PRESET_ENTRIES: readonly PresetEntry[] = Object.freeze([
       id: 'steep-gorge',
       name: { en: 'Steep Alpine Gorge Flash Flood', de: 'Steile Gebirgsschlucht (Sturzflut)' },
       description: {
-        en: 'High-gradient V-shaped rocky gorge with a mid-canyon check-dam and an intense 30-minute convective cloudburst.',
-        de: 'Steile, felsige V-Schlucht mit Geschiebesperre und intensivem 30-Minuten-Gewitterstarkregen.',
+        en: 'High-gradient V-shaped rocky gorge with a 30-minute cloudburst and a debris check-dam (traps boulders, holds back little floodwater — fills in ~3 min).',
+        de: 'Steile, felsige V-Schlucht mit 30-Minuten-Gewitterstarkregen und Geschiebesperre (hält Geröll zurück, kaum Hochwasser – nach ~3 min voll).',
       },
       defaultGrid: { nx: 256, ny: 256, dx: 2, nLayers: 6 },
       recommendedHardware: 'pi5',

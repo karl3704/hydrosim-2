@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CameraRig } from './cameraRig';
+import { FlowFieldTextures } from './flowFieldTextures';
 import { GeologyCurtain } from './geologyCurtain';
 import { InstancedLayers } from './instancedLayers';
 import { PrecipitationLayer } from './precipitationLayer';
@@ -30,9 +31,10 @@ export interface SceneManagerOptions {
 export class SceneManager implements RendererBridge {
   readonly scene = new THREE.Scene();
   readonly cameraRig = new CameraRig();
-  readonly terrainMesh = new TerrainMesh();
+  readonly flowField = new FlowFieldTextures();
+  readonly terrainMesh = new TerrainMesh(this.flowField);
   readonly geologyCurtain = new GeologyCurtain();
-  readonly waterSurface = new WaterSurface();
+  readonly waterSurface = new WaterSurface(this.flowField);
   readonly instancedLayers = new InstancedLayers();
   readonly precipitationLayer = new PrecipitationLayer();
 
@@ -80,6 +82,7 @@ export class SceneManager implements RendererBridge {
       this.instancedLayers.group, this.precipitationLayer.group,
     );
     this.terrainMesh.setQualityPreset(this.quality);
+    this.instancedLayers.setOnBarriersChanged((barriers) => this.flowField.setBarriers(barriers));
     this.registerPlugin(this.geologyCurtain);
     this.registerPlugin(this.waterSurface);
     this.registerPlugin(this.instancedLayers);
@@ -121,6 +124,7 @@ export class SceneManager implements RendererBridge {
     const gridKey = `${frame.nx}x${frame.ny}@${frame.dx}`;
     const isNewGrid = gridKey !== this.lastGridKey;
 
+    this.flowField.updateFromFrame(frame);
     this.terrainMesh.updateFromFrame(frame);
     for (const plugin of this.plugins.values()) plugin.applyFrame(frame);
 
@@ -224,6 +228,7 @@ export class SceneManager implements RendererBridge {
     for (const plugin of this.plugins.values()) {
       plugin.update?.([camPos.x, camPos.y, camPos.z]);
     }
+    this.terrainMesh.setAnimTime(this.waterSurface.getAnimTimeSec());
     this.renderer?.render(this.scene, this.cameraRig.camera);
   }
 
@@ -288,6 +293,7 @@ export class SceneManager implements RendererBridge {
     for (const plugin of this.plugins.values()) plugin.dispose();
     this.plugins.clear();
     this.terrainMesh.dispose();
+    this.flowField.dispose();
     this.cameraRig.dispose();
     this.heldFrame = null;
   }

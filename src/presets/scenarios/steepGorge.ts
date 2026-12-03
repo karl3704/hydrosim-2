@@ -42,7 +42,7 @@ const GORGE_GRAVEL_BED: readonly SoilLayerTemplate[] = [
 /**
  * Steep Alpine Gorge Flash Flood preset.
  * High-gradient V-shaped bedrock canyon with convective cloudburst and a mid-gorge
- * sub-grid check-dam demonstrating retention, supercritical flow, and overtopping.
+ * debris check-dam (Geschiebesperre) demonstrating supercritical flow and weir overtopping.
  */
 export function buildSteepGorgeScenario(override: PresetGridOverride = {}): ScenarioFileV1 {
   const grid = createGridConfig({
@@ -168,8 +168,8 @@ export function buildSteepGorgeScenario(override: PresetGridOverride = {}): Scen
     id: 'steep-gorge',
     name: { en: 'Steep Alpine Gorge Flash Flood', de: 'Steile Gebirgsschlucht (Sturzflut)' },
     description: {
-      en: 'High-gradient V-shaped rocky gorge with a mid-canyon check-dam and an intense 30-minute convective cloudburst.',
-      de: 'Steile, felsige V-Schlucht mit Geschiebesperre und intensivem 30-Minuten-Gewitterstarkregen.',
+      en: 'High-gradient V-shaped rocky gorge with a 30-minute cloudburst and a debris check-dam (traps boulders, holds back little floodwater — fills in ~3 min).',
+      de: 'Steile, felsige V-Schlucht mit 30-Minuten-Gewitterstarkregen und Geschiebesperre (hält Geröll zurück, kaum Hochwasser – nach ~3 min voll).',
     },
     grid,
     season: 'summer',

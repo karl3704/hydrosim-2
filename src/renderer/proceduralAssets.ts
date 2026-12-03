@@ -34,6 +34,7 @@ export interface ProceduralAssetLibrary {
   readonly leveeSegment: THREE.BufferGeometry;
   readonly floodwallSegment: THREE.BufferGeometry;
   readonly mobileBarrierSegment: THREE.BufferGeometry;
+  readonly spillwaySillSegment: THREE.BufferGeometry;
   readonly retentionBasinMarker: THREE.BufferGeometry;
   readonly gaugePost: THREE.BufferGeometry;
   readonly gaugeBeam: THREE.BufferGeometry;
@@ -93,11 +94,16 @@ export function createShrubCanopyGeometry(): THREE.BufferGeometry {
   return mergeNormalizedGeometries([center, sideA, sideB]);
 }
 
-/** Trapezoidal earthen levee prism along X in [-0.5, 0.5], y in [0, 1], earth-brown slopes & turf-green crest. */
+/**
+ * Trapezoidal earthen levee prism along X in [-0.5, 0.5], y in [0, 1], with realistic
+ * 1:1.5-1:1.8 side slopes, earthen embankments, turf shoulders, and a bright gravel crest stripe.
+ */
 export function createLeveeSegmentGeometry(): THREE.BufferGeometry {
   const halfLen = 0.5;
-  const baseHalfW = 0.56;
-  const topHalfW = 0.26;
+  const baseHalfW = 0.5;
+  const shoulderHalfW = 0.24;
+  const crestHalfW = 0.14;
+  const shoulderY = 0.86;
   const quad = (
     a: readonly [number, number, number],
     b: readonly [number, number, number],
@@ -105,27 +111,35 @@ export function createLeveeSegmentGeometry(): THREE.BufferGeometry {
     d: readonly [number, number, number],
   ): number[] => [...a, ...b, ...c, ...a, ...c, ...d];
 
-  const p0: [number, number, number] = [-halfLen, 0, baseHalfW];
-  const p1: [number, number, number] = [halfLen, 0, baseHalfW];
-  const p2: [number, number, number] = [halfLen, 1, topHalfW];
-  const p3: [number, number, number] = [-halfLen, 1, topHalfW];
-  const p4: [number, number, number] = [-halfLen, 0, -baseHalfW];
-  const p5: [number, number, number] = [halfLen, 0, -baseHalfW];
-  const p6: [number, number, number] = [halfLen, 1, -topHalfW];
-  const p7: [number, number, number] = [-halfLen, 1, -topHalfW];
+  const bF0: [number, number, number] = [-halfLen, 0, baseHalfW];
+  const bF1: [number, number, number] = [halfLen, 0, baseHalfW];
+  const sF0: [number, number, number] = [-halfLen, shoulderY, shoulderHalfW];
+  const sF1: [number, number, number] = [halfLen, shoulderY, shoulderHalfW];
+  const cF0: [number, number, number] = [-halfLen, 1, crestHalfW];
+  const cF1: [number, number, number] = [halfLen, 1, crestHalfW];
+
+  const bB0: [number, number, number] = [-halfLen, 0, -baseHalfW];
+  const bB1: [number, number, number] = [halfLen, 0, -baseHalfW];
+  const sB0: [number, number, number] = [-halfLen, shoulderY, -shoulderHalfW];
+  const sB1: [number, number, number] = [halfLen, shoulderY, -shoulderHalfW];
+  const cB0: [number, number, number] = [-halfLen, 1, -crestHalfW];
+  const cB1: [number, number, number] = [halfLen, 1, -crestHalfW];
 
   const coords = new Float32Array([
-    ...quad(p0, p1, p2, p3), // +Z slope (6 verts)
-    ...quad(p5, p4, p7, p6), // -Z slope (6 verts)
-    ...quad(p3, p2, p6, p7), // top crest (6 verts)
-    ...quad(p4, p0, p3, p7), // -X cap (6 verts)
-    ...quad(p1, p5, p6, p2), // +X cap (6 verts)
+    ...quad(bF0, bF1, sF1, sF0), // +Z lower earth slope (0..5)
+    ...quad(bB1, bB0, sB0, sB1), // -Z lower earth slope (6..11)
+    ...quad(sF0, sF1, cF1, cF0), // +Z turf shoulder (12..17)
+    ...quad(sB1, sB0, cB0, cB1), // -Z turf shoulder (18..23)
+    ...quad(cF0, cF1, cB1, cB0), // top bright gravel crest path (24..29)
+    ...quad(bB0, bF0, cF0, cB0), // -X end cap (30..35)
+    ...quad(bF1, bB1, cB1, cF1), // +X end cap (36..41)
   ]);
-  const earth = new THREE.Color(0x8d6b46);
-  const crest = new THREE.Color(0x5b8d43);
-  const colors = new Float32Array(30 * 3);
-  for (let v = 0; v < 30; v++) {
-    const col = v >= 12 && v < 18 ? crest : earth;
+  const earth = new THREE.Color(0x8e6b45);
+  const turf = new THREE.Color(0x5b8c42);
+  const crest = new THREE.Color(0xdfd5b8);
+  const colors = new Float32Array(42 * 3);
+  for (let v = 0; v < 42; v++) {
+    const col = v >= 24 && v < 30 ? crest : v >= 12 && v < 24 ? turf : earth;
     colors[v * 3] = col.r;
     colors[v * 3 + 1] = col.g;
     colors[v * 3 + 2] = col.b;
@@ -139,15 +153,26 @@ export function createLeveeSegmentGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/** Concrete floodwall segment along X in [-0.5, 0.5], y in [0, 1], with dark plinth & slate coping cap. */
+/** Concrete floodwall / check-dam segment along X in [-0.5, 0.5], y in [0, 1], with bright coping cap. */
 export function createFloodwallSegmentGeometry(): THREE.BufferGeometry {
-  const plinth = new THREE.BoxGeometry(1.02, 0.16, 0.78);
-  plinth.translate(0, 0.08, 0);
-  const wall = new THREE.BoxGeometry(1.0, 0.68, 0.54);
-  wall.translate(0, 0.50, 0);
-  const cap = new THREE.BoxGeometry(1.04, 0.16, 0.68);
-  cap.translate(0, 0.92, 0);
-  return mergeNormalizedGeometries([plinth, wall, cap], [0x58626c, 0xd8dfe6, 0x3d4854]);
+  const plinth = new THREE.BoxGeometry(1.02, 0.20, 0.94);
+  plinth.translate(0, 0.10, 0);
+  const wall = new THREE.BoxGeometry(1.0, 0.62, 0.62);
+  wall.translate(0, 0.51, 0);
+  const cap = new THREE.BoxGeometry(1.04, 0.18, 0.78);
+  cap.translate(0, 0.91, 0);
+  return mergeNormalizedGeometries([plinth, wall, cap], [0x4a5562, 0xc4cdd6, 0xf2efe6]);
+}
+
+/** Broad low-profile concrete spillway overflow sill along X in [-0.5, 0.5], y in [0, 1]. */
+export function createSpillwaySillSegmentGeometry(): THREE.BufferGeometry {
+  const apron = new THREE.BoxGeometry(1.02, 0.52, 0.98);
+  apron.translate(0, 0.26, 0);
+  const deck = new THREE.BoxGeometry(1.01, 0.34, 0.80);
+  deck.translate(0, 0.69, 0);
+  const crestBand = new THREE.BoxGeometry(1.02, 0.14, 0.42);
+  crestBand.translate(0, 0.93, 0);
+  return mergeNormalizedGeometries([apron, deck, crestBand], [0x5c6670, 0xdce2e8, 0xc89b3c]);
 }
 
 /** Vertical virtual gauging station post with sensor housing cap (y in [0, 1]). */
@@ -174,6 +199,7 @@ export function createProceduralAssetLibrary(): ProceduralAssetLibrary {
     leveeSegment: createLeveeSegmentGeometry(),
     floodwallSegment: createFloodwallSegmentGeometry(),
     mobileBarrierSegment: createMobileBarrierSegmentGeometry(),
+    spillwaySillSegment: createSpillwaySillSegmentGeometry(),
     retentionBasinMarker: createRetentionBasinMarkerGeometry(),
     gaugePost: createGaugePostGeometry(),
     gaugeBeam: createGaugeBeamGeometry(),
@@ -191,6 +217,7 @@ export function disposeProceduralAssetLibrary(lib: ProceduralAssetLibrary): void
   lib.leveeSegment.dispose();
   lib.floodwallSegment.dispose();
   lib.mobileBarrierSegment.dispose();
+  lib.spillwaySillSegment.dispose();
   lib.retentionBasinMarker.dispose();
   lib.gaugePost.dispose();
   lib.gaugeBeam.dispose();
