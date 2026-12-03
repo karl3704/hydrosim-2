@@ -1,8 +1,8 @@
 import { type TelemetrySnapshot } from '../../core/engine/multiRateScheduler';
 import { type StormHyetograph } from '../../core/hydro/hyetograph';
+import { compactHydrographSamples, isTailRedundant, type DischargeScales } from './hydrographDecimation';
 import {
   collectHydrographPinnedTimes,
-  compactHydrographSamples,
   extractRainEventsFromHyetograph,
   findRainEventIndexAtTime,
   rebuildEventPeaksFromSamples,
@@ -99,14 +99,12 @@ export function recordHydrographTelemetry(
   let peakRainStartSec = state.peakRainStartSec;
   let peakRainEndSec = state.peakRainEndSec;
   let inPeakRainPlateau = state.inPeakRainPlateau;
-  let isNewPeak = false;
 
   if (rainMmPerHr > peakRainMmPerHr + HYDROGRAPH_RAIN_EQ_EPS) {
     peakRainMmPerHr = rainMmPerHr;
     peakRainStartSec = simTimeSec;
     peakRainEndSec = simTimeSec;
     inPeakRainPlateau = true;
-    isNewPeak = true;
   } else if (inPeakRainPlateau && peakRainMmPerHr > 0 && Math.abs(rainMmPerHr - peakRainMmPerHr) <= HYDROGRAPH_RAIN_EQ_EPS) {
     peakRainEndSec = simTimeSec;
   } else {
@@ -127,10 +125,8 @@ export function recordHydrographTelemetry(
 
     const prev = trackers[reading.id];
     const evUpd = updateTrackerEventPeaks(prev?.eventPeaks ?? [], eventCount, evIdx, absQ, simTimeSec);
-    if (evUpd.beatEventPeak) isNewPeak = true;
 
     if (!prev) {
-      if (absQ > HYDROGRAPH_SIGNIFICANT_Q_EPS) isNewPeak = true;
       trackers[reading.id] = {
         id: reading.id, firstSampleTimeSec: simTimeSec, initialDischargeM3s: absQ,
         lastDischargeM3s: absQ, lastMaxDepthM: depthM, peakDischargeM3s: absQ,
@@ -138,7 +134,6 @@ export function recordHydrographTelemetry(
       };
     } else {
       const beatPeak = absQ > prev.peakDischargeM3s + 1e-9;
-      if (beatPeak) isNewPeak = true;
       trackers[reading.id] = {
         ...prev, lastDischargeM3s: absQ, lastMaxDepthM: depthM,
         peakDischargeM3s: beatPeak ? absQ : prev.peakDischargeM3s,
@@ -161,9 +156,12 @@ export function recordHydrographTelemetry(
   else if (Math.abs(simTimeSec - last.simTimeSec) <= 1e-6) nextSamples[nextSamples.length - 1] = sample;
   else {
     const prevAnchor = nextSamples.length >= 2 ? nextSamples[nextSamples.length - 2] : undefined;
+    // Rising limbs no longer bypass decimation; instead a tail is only merged when it carries no
+    // visible shape (corner, dip, rain transition), so the live store never collapses into ramps.
     const canCoalesceTail =
-      !isNewPeak && minIntervalSec > 0 && prevAnchor !== undefined &&
-      !pinnedTimes.has(last.simTimeSec) && simTimeSec - prevAnchor.simTimeSec < minIntervalSec;
+      minIntervalSec > 0 && prevAnchor !== undefined &&
+      !pinnedTimes.has(last.simTimeSec) && simTimeSec - prevAnchor.simTimeSec < minIntervalSec &&
+      isTailRedundant(prevAnchor, last, sample, trackerDischargeScales(trackers));
     if (canCoalesceTail) nextSamples[nextSamples.length - 1] = sample;
     else nextSamples.push(sample);
   }
@@ -172,7 +170,7 @@ export function recordHydrographTelemetry(
     const compacted = compactHydrographSamples(nextSamples, pinnedTimes);
     compactionCount += 1;
     const span = Math.max(1, compacted[compacted.length - 1]!.simTimeSec - compacted[0]!.simTimeSec);
-    minIntervalSec = Math.max(minIntervalSec * 2, span / (state.maxSamples * 0.6));
+    minIntervalSec = Math.max(minIntervalSec, span / (state.maxSamples * 0.6));
     if (compacted.length >= nextSamples.length) break;
     nextSamples = compacted;
   }
@@ -183,6 +181,12 @@ export function recordHydrographTelemetry(
     compactionCount, minIntervalSec, lastTimeSec: simTimeSec, peakRainMmPerHr,
     peakRainStartSec, peakRainEndSec, peakRainTimeSec, inPeakRainPlateau, trackers,
   };
+}
+
+function trackerDischargeScales(trackers: Readonly<Record<string, HydrographGaugeTracker>>): DischargeScales {
+  const scales: Record<string, number> = {};
+  for (const [id, tr] of Object.entries(trackers)) scales[id] = Math.max(1e-3, tr.peakDischargeM3s);
+  return scales;
 }
 
 /** Binary-searches the nearest recorded sample index for interactive chart hover scrubbing. */

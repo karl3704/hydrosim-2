@@ -55,7 +55,7 @@ export const deTutorial: Record<keyof typeof enTutorial, string> = {
 
   'tutorial.step.landscape.1': 'Öffne den Tab „Gelände“, um die Landschaft direkt in 3D zu verändern.',
   'tutorial.step.landscape.2': 'Wähle „Bodenbedeckung“ und male Wald auf die offenen Felder im Tal.',
-  'tutorial.step.landscape.3': 'Stell auf „Versiegelt (Stadt)“ und male eine Fläche direkt daneben.',
+  'tutorial.step.landscape.3': 'Stell „Oberfläche & Vegetation“ auf „Siedlung / Versiegelt“ und male eine Fläche direkt daneben.',
   'tutorial.step.landscape.4': 'Starte und vergleiche: Wo läuft bei Regen schneller Wasser ab?',
   'tutorial.step.landscape.5': 'Versiegelte Flächen lassen das Wasser schneller abfließen — die Ganglinie wird spitzer.',
 

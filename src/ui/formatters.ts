@@ -15,7 +15,9 @@ export const SEASON_IDS: readonly Season[] = ['spring', 'summer', 'autumn', 'win
 
 export function formatFixedLocale(value: number, digits: number, locale: Locale = 'en'): string {
   if (!Number.isFinite(value)) return '—';
-  const s = value.toFixed(digits);
+  let s = value.toFixed(digits);
+  // Tiny negative values (e.g. -1e-9 m³/s gauge noise) must never display as "-0.000".
+  if (/^-0(?:\.0+)?$/.test(s)) s = s.slice(1);
   return locale === 'de' ? s.replace('.', ',') : s;
 }
 

@@ -154,12 +154,6 @@ export function updateTrackerEventPeaks(
   return { eventPeaks: next, beatEventPeak: absQ > HYDROGRAPH_SIGNIFICANT_Q_EPS };
 }
 
-function sampleMaxDischarge(sample: HydrographSample): number {
-  let maxQ = 0;
-  for (const reading of Object.values(sample.gauges)) if (reading.dischargeM3s > maxQ) maxQ = reading.dischargeM3s;
-  return maxQ;
-}
-
 export function collectHydrographPinnedTimes(
   trackers: Readonly<Record<string, HydrographGaugeTracker>>,
   peakRainStartSec: number | null,
@@ -175,31 +169,4 @@ export function collectHydrographPinnedTimes(
     }
   }
   return pinned;
-}
-
-/** Peak-preserving 2:1 compaction keeping memory strictly <= maxSamples over multi-day runs. */
-export function compactHydrographSamples(
-  samples: readonly HydrographSample[],
-  pinnedTimes: ReadonlySet<number>,
-): HydrographSample[] {
-  if (samples.length <= 4) return [...samples];
-  const out: HydrographSample[] = [samples[0]!];
-  const lastIdx = samples.length - 1;
-  for (let i = 1; i < lastIdx; i += 2) {
-    const a = samples[i]!;
-    if (i + 1 >= lastIdx) { out.push(a); break; }
-    const b = samples[i + 1]!;
-    const aPinned = pinnedTimes.has(a.simTimeSec);
-    const bPinned = pinnedTimes.has(b.simTimeSec);
-    if (aPinned && bPinned) out.push(a, b);
-    else if (aPinned) out.push(a);
-    else if (bPinned) out.push(b);
-    else {
-      const aQ = sampleMaxDischarge(a);
-      const bQ = sampleMaxDischarge(b);
-      out.push(bQ > aQ + 1e-9 || (Math.abs(bQ - aQ) <= 1e-9 && b.rainMmPerHr > a.rainMmPerHr) ? b : a);
-    }
-  }
-  out.push(samples[lastIdx]!);
-  return out;
 }

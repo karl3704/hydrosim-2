@@ -53,7 +53,7 @@ export const enTutorial = {
 
   'tutorial.step.landscape.1': 'Open the Edit Terrain tab to modify the landscape directly in 3D.',
   'tutorial.step.landscape.2': 'Choose Land Cover and paint forest onto the open fields in the valley.',
-  'tutorial.step.landscape.3': 'Now switch Land Cover to Urban (Sealed) and paint a patch right next to it.',
+  'tutorial.step.landscape.3': 'Now set Surface & Vegetation to “Urban / Sealed” and paint a patch right next to it.',
   'tutorial.step.landscape.4': 'Press Play and watch where surface water runs off faster as the storm hits.',
   'tutorial.step.landscape.5': 'Sealed surfaces cannot absorb rain, so runoff arrives sooner and produces a sharper hydrograph peak.',
 

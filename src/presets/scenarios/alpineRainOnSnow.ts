@@ -4,22 +4,17 @@ import { type StormHyetograph } from '../../core/hydro/hyetograph';
 import { createGridConfig } from '../../core/state/arena';
 import { SOIL_MATERIAL_IDS, type SoilLayerTemplate } from '../../core/state/soilProfiles';
 import { VEG_TYPES } from '../../core/state/vegetationSpecs';
-import {
-  SCENARIO_SCHEMA_VERSION,
-  type BuildingRecordV1,
-  type ScenarioFileV1,
-} from '../../io/scenarioTypes';
+import { SCENARIO_SCHEMA_VERSION, type ScenarioFileV1 } from '../../io/scenarioTypes';
 import {
   clampCoord,
   deterministicRelief,
-  gaussian,
   packScenarioRasters,
   smoothstep,
   type PresetGridOverride,
 } from '../proceduralHelpers';
+import { buildAlpineHamlet, hamletPadGrade, smoothValleyElevation, valleyCenterV } from './alpineTerrain';
 
 const ALPINE_VALLEY_REF_ELEV_M = 1220;
-const HAMLET_BUILDING_SIZE_M = 8;
 
 // Wet spring alpine till & bedrock beneath snowpack (high antecedent moisture -> realistic RoS runoff).
 const ALPINE_SCREE_SOIL: readonly SoilLayerTemplate[] = [
@@ -49,67 +44,6 @@ const ALPINE_TORRENT_BED: readonly SoilLayerTemplate[] = [
   { materialId: SOIL_MATERIAL_IDS.BEDROCK, thicknessM: 3.0 },
 ];
 
-interface HamletTemplate {
-  readonly u: number;
-  readonly v: number;
-  readonly stories: number;
-  readonly occupancy: BuildingRecordV1['occupancy'];
-}
-
-// Placed strictly on the flat alluvial-fan terraces flanking the torrent (P1-7c).
-const HAMLET_LAYOUT: readonly HamletTemplate[] = [
-  { u: 0.81, v: 0.30, stories: 2, occupancy: 'residential' },
-  { u: 0.86, v: 0.31, stories: 2, occupancy: 'residential' },
-  { u: 0.81, v: 0.71, stories: 2, occupancy: 'residential' },
-  { u: 0.86, v: 0.70, stories: 2, occupancy: 'infrastructure' },
-];
-
-function terraceWeight(u: number, v: number): number {
-  const uW = smoothstep(0.74, 0.78, u) * (1 - smoothstep(0.89, 0.93, u));
-  const northBench = smoothstep(0.22, 0.26, v) * (1 - smoothstep(0.34, 0.38, v));
-  const southBench = smoothstep(0.63, 0.67, v) * (1 - smoothstep(0.75, 0.79, v));
-  return uW * Math.max(northBench, southBench);
-}
-
-function buildAlpineHamlet(nx: number, ny: number, dx: number, z: Float32Array): BuildingRecordV1[] {
-  const occupied = new Set<number>();
-  const buildings: BuildingRecordV1[] = [];
-  // Resolution-independent physical footprint in meters (P2-15).
-  const size = Math.max(1, Math.min(Math.floor(nx / 8), Math.round(HAMLET_BUILDING_SIZE_M / dx)));
-  let nextId = 1;
-
-  for (const tpl of HAMLET_LAYOUT) {
-    const cx = clampCoord(tpl.u * (nx - 1), 2, nx - 3);
-    const cy = clampCoord(tpl.v * (ny - 1), 2, ny - 3);
-    const x0 = Math.max(2, Math.min(nx - 2 - size, cx - (size >> 1)));
-    const y0 = Math.max(2, Math.min(ny - 2 - size, cy - (size >> 1)));
-
-    const cells: Array<readonly [number, number]> = [];
-    let overlap = false;
-    let zSum = 0;
-    for (let dy = 0; dy < size && !overlap; dy++) {
-      for (let bxOff = 0; bxOff < size; bxOff++) {
-        const bx = x0 + bxOff;
-        const by = y0 + dy;
-        const flat = by * nx + bx;
-        if (occupied.has(flat)) { overlap = true; break; }
-        cells.push([bx, by]);
-        zSum += z[flat] ?? 0;
-      }
-    }
-    if (overlap || cells.length === 0) continue;
-    for (const [bx, by] of cells) occupied.add(by * nx + bx);
-    buildings.push({
-      id: nextId++,
-      footprintCells: cells,
-      floorElevationM: Math.fround(zSum / cells.length + 0.2),
-      stories: tpl.stories,
-      occupancy: tpl.occupancy,
-    });
-  }
-  return buildings;
-}
-
 /**
  * Alpine Rain-on-Snow (v2) preset.
  * High-relief alpine catchment (1220–1560 m) with valley reference elevation (1220 m),
@@ -136,22 +70,16 @@ export function buildAlpineRainOnSnowScenario(override: PresetGridOverride = {})
     for (let x = 0; x < nx; x++) {
       const u = x / (nx - 1);
       const idx = y * nx + x;
-      const valleyCenter = 0.5 + 0.04 * Math.sin(u * Math.PI * 2.0);
-      const dist = Math.abs(v - valleyCenter);
+      const dist = Math.abs(v - valleyCenterV(u));
       const outletFan = smoothstep(0.65, 1.0, u);
-
-      const longitudinal = 1320.0 - 96.0 * u + 6.0 * outletFan * outletFan;
       const wallWidth = 0.06 + 0.055 * outletFan;
-      const ridgeHeight = (195.0 - 70.0 * outletFan) * Math.pow(Math.min(1, dist / 0.44), 1.35);
-      const headwall = 42.0 * Math.pow(Math.max(0, 1 - u / 0.28), 1.6);
-      const thalwegCut = 4.5 * gaussian(dist, wallWidth);
       const micro = 2.6 * deterministicRelief(u, v, 11) * Math.min(1, dist / 0.08);
-      const rawElev = longitudinal + ridgeHeight + headwall - thalwegCut + micro;
+      const rawElev = smoothValleyElevation(u, dist) + micro;
 
-      // Grade two level alluvial-fan benches (~1242 m, ~4 m above torrent) for the alpine hamlet (P1-7c).
-      const tw = terraceWeight(u, v);
-      const terraceTarget = 1242.0 - 1.2 * (u - 0.80);
-      const elevM = Math.fround(rawElev * (1 - tw) + terraceTarget * tw);
+      // Gently grade a level pad under each hamlet house on the alluvial-fan floor (P1-7c).
+      const pad = hamletPadGrade(u, v);
+      const tw = pad.weight;
+      const elevM = Math.fround(rawElev * (1 - tw) + pad.targetM * tw);
       z[idx] = elevM;
 
       if (dist < wallWidth * 1.1 && tw < 0.3) {

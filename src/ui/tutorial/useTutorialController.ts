@@ -12,6 +12,7 @@ import {
   saveTutorialState,
   startTutorialModule,
 } from './tutorialState';
+import { getTutorialModuleSpec } from './tutorialSteps';
 import {
   type TutorialEvalContext,
   type TutorialModuleId,
@@ -66,6 +67,21 @@ export function useTutorialController(options: UseTutorialControllerOptions) {
 
   const lastAppliedStepKeyRef = useRef<string | null>(null);
 
+  // Tracks whether a pointer is held so tool-switch prerequisites never cut a running paint stroke.
+  const pointerDownRef = useRef(false);
+  useEffect(() => {
+    const down = () => { pointerDownRef.current = true; };
+    const up = () => { pointerDownRef.current = false; };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+  }, []);
+
   useEffect(() => {
     saveTutorialState(tutorialState);
   }, [tutorialState]);
@@ -113,7 +129,14 @@ export function useTutorialController(options: UseTutorialControllerOptions) {
         ctrl.setSpeedMultiplier(pre.speed);
       }
       if (pre.editorTool && ctrl.getState().editor.activeTool !== pre.editorTool) {
-        ctrl.setEditorTool(pre.editorTool);
+        const tool = pre.editorTool;
+        const applyTool = () => {
+          const c = controllerRef.current;
+          if (c && c.getState().editor.activeTool !== tool) c.setEditorTool(tool);
+        };
+        // Defer until the current stroke ends (the advancing brush dab fires mid-drag).
+        if (pointerDownRef.current) window.addEventListener('pointerup', applyTool, { once: true, capture: true });
+        else applyTool();
       }
     }
   }, [
@@ -128,20 +151,33 @@ export function useTutorialController(options: UseTutorialControllerOptions) {
     setSidebarOpen,
   ]);
 
+  // Restart from t = 0 when the module's scenario is already loaded mid-run (edits are kept by Reset).
+  const rewindModuleScenario = useCallback((moduleId: TutorialModuleId) => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    const st = ctrl.getState();
+    const simTimeSec = st.telemetry?.simTimeSec ?? 0;
+    if (st.activePresetId !== getTutorialModuleSpec(moduleId).presetId || !(simTimeSec > 0)) return;
+    if (st.running) ctrl.setRunning(false);
+    ctrl.resetScenario();
+  }, [controllerRef]);
+
   const startModule = useCallback((moduleId: TutorialModuleId) => {
     setMenuOpen(false);
     dismissStartHint();
     lastAppliedStepKeyRef.current = null;
+    rewindModuleScenario(moduleId);
     setTutorialState((prev) => startTutorialModule(prev, moduleId, evalCtxRef.current));
-  }, [dismissStartHint]);
+  }, [dismissStartHint, rewindModuleScenario]);
 
   const restartAll = useCallback(() => {
     setMenuOpen(false);
     dismissStartHint();
     lastAppliedStepKeyRef.current = null;
+    rewindModuleScenario('basics');
     const fresh = resetTutorialState();
     setTutorialState(startTutorialModule(fresh, 'basics', evalCtxRef.current));
-  }, [dismissStartHint]);
+  }, [dismissStartHint, rewindModuleScenario]);
 
   const nextStep = useCallback(() => {
     setTutorialState((prev) => advanceTutorialStep(prev, evalCtxRef.current));
