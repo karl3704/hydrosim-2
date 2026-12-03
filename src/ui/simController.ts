@@ -10,7 +10,6 @@ import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry
 import { type BarrierVisualKind } from '../renderer/instancedPlacement';
 import { type QualityPresetId } from '../renderer/rendererContracts';
 import {
-  type DamageBaselineRecord,
   type EditorBrushCommand,
   type V2TelemetrySnapshot,
   type WorkerEvent,
@@ -30,11 +29,13 @@ import {
 import { MAX_UI_SNOW_INIT_MM, clampUiSpeedMultiplier } from './formatters';
 import { shouldWarnRamBudget } from './scenarioOverlay';
 import {
-  buildTelemetryPatch, computeV2VisualSignature, createAchievedSpeedTracker, createInitialUiState,
-  resetAchievedSpeedTracker, sampleAchievedSpeed,
+  buildDamageBaselineRecord, buildTelemetryPatch, computeBuildingCentroid, computeV2VisualSignature,
+  createAchievedSpeedTracker, createInitialUiState, resetAchievedSpeedTracker, sampleAchievedSpeed,
   type ControllerNotice, type GaugePeakRecord, type SceneControllerTarget,
   type SimUiState, type SimUiStateListener,
 } from './simControllerState';
+import { TutorialEventEmitter, type TutorialEventListener } from './tutorial/tutorialEventBridge';
+import { type TutorialSidebarTabId } from './tutorial/tutorialTypes';
 
 export type { ControllerNotice, GaugePeakRecord, SceneControllerTarget, SimUiState, SimUiStateListener };
 
@@ -54,6 +55,7 @@ export class SimController {
   private readonly renderer: SceneControllerTarget;
   private readonly editorCoordinator: EditorSessionCoordinator;
   private readonly listeners = new Set<SimUiStateListener>();
+  private readonly tutorialEvents = new TutorialEventEmitter();
   private readonly unsubscribeWorker: () => void;
   private readonly speedTracker = createAchievedSpeedTracker();
   private scenarioBuf: EditableScenarioBuffer | null = null;
@@ -77,6 +79,8 @@ export class SimController {
       getState: () => this.state, getBuffer: () => this.scenarioBuf,
       updateState: (patch) => this.updateState(patch),
       hoverAtNdc: (x, y) => this.handlePointerHover(x, y),
+      onToolSelected: (tool) => this.tutorialEvents.emit({ type: 'tool_selected', tool }),
+      onBrushDispatched: (brush) => this.tutorialEvents.emitFromBrush(brush),
     });
     this.unsubscribeWorker = this.worker.onEvent((event) => this.handleWorkerEvent(event));
   }
@@ -84,6 +88,9 @@ export class SimController {
   getState(): SimUiState { return this.state; }
   getActiveLoadEpoch(): number { return this.activeLoadEpoch; }
   subscribe(listener: SimUiStateListener): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  subscribeTutorialEvents(listener: TutorialEventListener): () => void { return this.tutorialEvents.subscribe(listener); }
+  notifyCameraMoved(): void { if (!this.disposed) this.tutorialEvents.emit({ type: 'camera_moved' }); }
+  notifySidebarTab(tab: TutorialSidebarTabId): void { if (!this.disposed) this.tutorialEvents.emit({ type: 'tab', tab }); }
   private updateState(patch: Partial<SimUiState>): void { this.state = { ...this.state, ...patch }; for (const l of this.listeners) l(this.state); }
 
   mountCanvas(canvas: HTMLCanvasElement): void {
@@ -91,6 +98,7 @@ export class SimController {
     try {
       this.renderer.mount(canvas);
       this.renderer.setPrimaryOrbitEnabled?.(this.state.editor.activeTool === 'navigate');
+      this.renderer.setOnUserCameraMove?.(() => this.notifyCameraMoved());
       if (this.state.webglError !== null) this.updateState({ webglError: null });
     } catch (err) { this.updateState({ webglError: err instanceof Error ? err.message : String(err) }); }
   }
@@ -109,9 +117,8 @@ export class SimController {
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
       if (typeof console !== 'undefined') console.warn('[HydroSim] Import error:', raw);
-      const isSyntax = err instanceof SyntaxError || /JSON|position \d+|Unexpected token/i.test(raw);
-      this.updateState({ notice: { kind: 'error', code: isSyntax ? 'import_not_json' : 'import_schema', detail: raw } });
-      return null;
+      const code = err instanceof SyntaxError || /JSON|position \d+|Unexpected token/i.test(raw) ? 'import_not_json' : 'import_schema';
+      this.updateState({ notice: { kind: 'error', code, detail: raw } }); return null;
     }
   }
 
@@ -132,6 +139,7 @@ export class SimController {
     if (!this.disposed && this.state.activeScenario) {
       resetAchievedSpeedTracker(this.speedTracker);
       this.updateState({ running, achievedSpeedMultiplier: null });
+      this.tutorialEvents.emit({ type: 'run_state', running });
       this.worker.setRunState(running, this.state.speedMultiplier);
     }
   }
@@ -154,12 +162,15 @@ export class SimController {
   resetScenario(): void {
     if (this.disposed || !this.state.activeScenario || !this.scenarioBuf) return;
     const base = this.state.activeScenario; this.returnHeldRendererFrame();
+    this.tutorialEvents.resetDerived();
     if (this.scenarioBuf.manualEditsApplied) {
-      this.loadScenarioInternal(materializeScenarioFromBuffer(this.scenarioBuf, base, this.state.season), this.state.activePresetId, null); return;
+      this.loadScenarioInternal(materializeScenarioFromBuffer(this.scenarioBuf, base, this.state.season), this.state.activePresetId, null);
+      this.tutorialEvents.emit({ type: 'reset' }); return;
     }
     this.editorCoordinator.clearPendingRollbacks(); this.pendingLoadCount++; this.lastV2VisualSig = '';
     this.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(this.scenarioBuf, base.season));
     this.updateState({ loading: true, running: false, season: base.season, gaugePeaks: {}, hydrograph: createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, this.scenarioBuf.hyetograph), notice: null });
+    this.tutorialEvents.emit({ type: 'reset' });
     this.worker.resetScenario();
   }
   setSeason(season: Season): void {
@@ -180,20 +191,13 @@ export class SimController {
   setHyetograph(hyetograph: StormHyetograph): void { if (!this.disposed) this.editorCoordinator.setHyetograph(hyetograph); }
   focusTerrain(): void { if (!this.disposed) this.renderer.focusTerrain?.(); }
   focusBuilding(buildingId: number): void {
-    if (this.disposed || !this.state.v2) return;
-    const b = this.state.v2.buildings.find((item) => item.id === buildingId);
-    if (!b || b.footprintCells.length === 0) return;
-    let sx = 0; let sy = 0;
-    for (const [cx, cy] of b.footprintCells) { sx += cx; sy += cy; }
+    const center = this.disposed ? null : computeBuildingCentroid(this.state.v2, buildingId);
+    if (!center) return;
     this.renderer.instancedLayers?.setHighlightedBuilding?.(buildingId);
-    this.renderer.focusCell?.(sx / b.footprintCells.length, sy / b.footprintCells.length, 90);
+    this.renderer.focusCell?.(center[0], center[1], 90);
   }
-  setHighlightedDefence(defenceId: string | null): void {
-    if (!this.disposed) this.renderer.instancedLayers?.setHighlightedDefence?.(defenceId);
-  }
-  setHighlightedBuilding(buildingId: number | null): void {
-    if (!this.disposed) this.renderer.instancedLayers?.setHighlightedBuilding?.(buildingId);
-  }
+  setHighlightedDefence(defenceId: string | null): void { if (!this.disposed) this.renderer.instancedLayers?.setHighlightedDefence?.(defenceId); }
+  setHighlightedBuilding(buildingId: number | null): void { if (!this.disposed) this.renderer.instancedLayers?.setHighlightedBuilding?.(buildingId); }
   clearNotice(): void { if (this.state.notice !== null) this.updateState({ notice: null }); }
   setBudgetCap(budgetCapEur: number | null): void {
     if (this.disposed) return;
@@ -205,21 +209,16 @@ export class SimController {
     const clamped = Number.isFinite(snowInitMm) ? Math.max(0, Math.min(MAX_UI_SNOW_INIT_MM, Math.round(snowInitMm))) : 0;
     this.scenarioBuf.snowInitMm = clamped; this.scenarioBuf.manualEditsApplied = true;
     this.updateState({ snowInitMm: clamped, hasManualEdits: true }); this.worker.setSnowInit(clamped);
+    if (clamped === 0) this.tutorialEvents.emit({ type: 'snow_cleared' });
   }
   toggleMobileBarrier(defenceId: string, deployed: boolean): void { this.applyBrushCommand({ kind: 'toggle_mobile_barrier', defenceId, deployed }); }
   removeDefence(defenceId: string): void { this.applyBrushCommand({ kind: 'remove_defence', defenceId }); }
   removeBuilding(buildingId: number): void { this.applyBrushCommand({ kind: 'remove_building', buildingId }); }
   captureDamageBaseline(): void {
-    if (this.disposed || !this.state.v2 || !this.state.activeScenario) return;
-    const rec: DamageBaselineRecord = {
-      scenarioId: this.state.activeScenario.id,
-      loadEpoch: this.activeLoadEpoch,
-      simTimeSec: this.state.telemetry?.simTimeSec ?? 0,
-      damageEur: { ...this.state.v2.damage.totalDamageEur },
-      defenceIds: this.state.v2.defences.map((d) => d.id),
-      defenceNpvCostEur: this.state.v2.defenceLedger.totalNpvCostEur,
-    };
+    const rec = this.disposed ? null : buildDamageBaselineRecord(this.state, this.activeLoadEpoch);
+    if (!rec) return;
     this.updateState({ baselineDamageEur: rec.damageEur, baselineRecord: rec });
+    this.tutorialEvents.emit({ type: 'baseline_saved' });
     this.worker.setRoiConfig(rec, this.state.roiReturnPeriodMode);
   }
   clearDamageBaseline(): void {
@@ -258,7 +257,7 @@ export class SimController {
     const buf = createEditableScenarioBuffer(scenario);
     this.scenarioBuf = buf; this.lastV2VisualSig = '';
     this.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, scenario.season));
-    this.returnHeldRendererFrame(); this.pendingLoadCount++;
+    this.returnHeldRendererFrame(); this.pendingLoadCount++; this.tutorialEvents.resetDerived();
     const sameScenario = this.state.activeScenario?.id === scenario.id;
     const nextBaseline = sameScenario ? this.state.baselineRecord : null;
     if (!sameScenario) this.pendingCameraFocus = true;
@@ -285,6 +284,7 @@ export class SimController {
       if (this.pendingLoadCount > 0 || event.loadEpoch < this.activeLoadEpoch) return;
       this.activeLoadEpoch = event.loadEpoch; this.editorCoordinator.clearPendingRollbacks(); this.syncV2Overlay(event.v2);
       this.updateState({ loading: false, running: false, terrainRevision: event.terrainRevision, ...buildTelemetryPatch(this.state, event.telemetry, true, event.v2) });
+      this.tutorialEvents.emit({ type: 'preset_loaded', presetId: this.state.activePresetId });
       if (this.state.budgetCapEur !== null) this.worker.setBudgetCap(this.state.budgetCapEur);
       if (this.state.baselineRecord && this.state.baselineRecord.scenarioId === event.scenarioId) {
         this.worker.setRoiConfig(this.state.baselineRecord, this.state.roiReturnPeriodMode);
@@ -301,40 +301,38 @@ export class SimController {
       this.editorCoordinator.confirmPendingBrush(); if (this.scenarioBuf) syncBufferFromFrame(this.scenarioBuf, event.frame);
       this.syncV2Overlay(event.v2);
       let previous = null;
-      try {
-        previous = this.renderer.applyFrame(event.frame);
-      } catch (err) {
+      try { previous = this.renderer.applyFrame(event.frame); } catch (err) {
         try { this.worker.returnFrameBuffer(event.frame); } catch { /* ignore */ }
-        this.updateState({ notice: { kind: 'error', code: 'worker_error', detail: err instanceof Error ? err.message : String(err) } });
-        return;
+        this.updateState({ notice: { kind: 'error', code: 'worker_error', detail: err instanceof Error ? err.message : String(err) } }); return;
       }
       if (previous !== null) this.worker.returnFrameBuffer(previous);
-      if (this.pendingCameraFocus && event.frame.elevation) {
-        this.pendingCameraFocus = false;
-        this.renderer.focusTerrain?.();
-      }
+      if (this.pendingCameraFocus && event.frame.elevation) { this.pendingCameraFocus = false; this.renderer.focusTerrain?.(); }
       const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const achievedSpeedMultiplier = sampleAchievedSpeed(this.speedTracker, event.telemetry.simTimeSec, nowMs, this.state.running);
       this.updateState({
         loading: false, terrainRevision: event.frame.terrainRevision, frameCount: this.state.frameCount + 1,
         achievedSpeedMultiplier, ...buildTelemetryPatch(this.state, event.telemetry, false, event.v2),
       });
+      this.tutorialEvents.emitFromTelemetry(this.state);
     } else if (event.type === 'TELEMETRY') {
       this.editorCoordinator.confirmPendingBrush(); this.syncV2Overlay(event.v2);
       const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const achievedSpeedMultiplier = sampleAchievedSpeed(this.speedTracker, event.telemetry.simTimeSec, nowMs, this.state.running);
       this.updateState({ achievedSpeedMultiplier, ...buildTelemetryPatch(this.state, event.telemetry, false, event.v2) });
+      this.tutorialEvents.emitFromTelemetry(this.state);
     } else if (event.type === 'RUN_STATE') {
       if (!event.running) resetAchievedSpeedTracker(this.speedTracker);
       this.updateState({
         running: event.running, speedMultiplier: clampUiSpeedMultiplier(event.speedMultiplier),
         ...(event.running ? {} : { achievedSpeedMultiplier: null }),
       });
+      this.tutorialEvents.emit({ type: 'run_state', running: event.running });
     }
   }
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true; this.editorCoordinator.endStroke(); this.editorCoordinator.clearPendingRollbacks();
+    this.renderer.setOnUserCameraMove?.(null); this.tutorialEvents.clear();
     this.unsubscribeWorker(); this.returnHeldRendererFrame(); this.renderer.dispose(); this.worker.dispose();
     this.scenarioBuf = null; this.listeners.clear();
   }

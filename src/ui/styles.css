@@ -977,3 +977,187 @@ html, body, #root {
   .hs-speed-select { max-width: 108px; }
   .hs-readout-bar { flex-wrap: wrap; gap: 10px; }
 }
+
+/* ── Modular Interactive Tutorial (Non-Blocking Spotlight & Menu) ───────── */
+.hs-tutorial-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 45;
+}
+
+.hs-tutorial-spotlight {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 9px;
+  border: 2px solid var(--hs-accent);
+  transition: left 180ms ease, top 180ms ease, width 180ms ease, height 180ms ease;
+}
+.hs-tutorial-spotlight.is-dimmed {
+  box-shadow: 0 0 0 9999px rgba(28, 37, 44, 0.16), 0 0 0 3px rgba(22, 96, 136, 0.25);
+}
+.hs-tutorial-spotlight.is-outline-only {
+  box-shadow: 0 0 0 4px rgba(22, 96, 136, 0.22);
+}
+
+.hs-tutorial-card {
+  position: fixed;
+  pointer-events: auto;
+  width: min(336px, calc(100vw - 28px));
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border-color: var(--hs-accent-border);
+  background: var(--hs-surface-raised);
+  box-shadow: 0 8px 28px rgba(28, 37, 44, 0.16), 0 2px 6px rgba(28, 37, 44, 0.08);
+  transition: left 180ms ease, top 180ms ease;
+  z-index: 46;
+}
+.hs-tutorial-complete-card {
+  right: 16px;
+  bottom: 16px;
+}
+
+.hs-tutorial-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hs-tutorial-card-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--hs-accent-strong);
+}
+
+.hs-tutorial-progress-track {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--hs-surface-subtle);
+  overflow: hidden;
+}
+.hs-tutorial-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--hs-accent);
+  transition: width 200ms ease;
+}
+
+.hs-tutorial-card-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--hs-ink);
+}
+.hs-tutorial-card-cue {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--hs-ink-secondary);
+}
+
+.hs-tutorial-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--hs-accent);
+  flex-shrink: 0;
+  animation: hs-tutorial-pulse 1.6s ease-in-out infinite;
+}
+@keyframes hs-tutorial-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.82); }
+}
+
+.hs-tutorial-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.hs-tutorial-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 37, 44, 0.22);
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: calc(var(--hs-topbar-h) + 10px) 14px 14px;
+  z-index: 50;
+}
+.hs-tutorial-menu {
+  width: min(400px, calc(100vw - 28px));
+  max-height: calc(100dvh - var(--hs-topbar-h) - 24px);
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  background: var(--hs-surface-raised);
+}
+.hs-tutorial-menu-title {
+  margin: 0 0 2px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--hs-ink);
+}
+.hs-tutorial-menu-progress {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--hs-accent-strong);
+  padding: 5px 9px;
+  border-radius: var(--hs-radius-sm);
+  background: var(--hs-accent-soft);
+  border: 1px solid var(--hs-accent-border);
+}
+.hs-tutorial-module-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hs-tutorial-module-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 11px;
+  border-radius: var(--hs-radius);
+  border: 1px solid var(--hs-border);
+  background: var(--hs-surface);
+}
+.hs-tutorial-module-card.is-active {
+  border-color: var(--hs-accent);
+  background: var(--hs-accent-soft);
+}
+.hs-tutorial-module-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--hs-ink);
+}
+.hs-tutorial-module-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.hs-tutorial-module-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+.hs-tutorial-menu-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hs-border);
+}

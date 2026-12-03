@@ -105,6 +105,9 @@ export class CameraRig {
   private boundsMinZ = 0;
   private boundsMaxZ = 0;
   private primaryOrbitEnabled = true;
+  private onUserCameraMove: (() => void) | null = null;
+  private userInteracting = false;
+  private readonly lastUserCamPos = new THREE.Vector3();
 
   constructor(fovDeg = 45, aspect = 16 / 9) {
     this.camera = new THREE.PerspectiveCamera(fovDeg, aspect, 1, 5000);
@@ -127,6 +130,18 @@ export class CameraRig {
     controls.zoomSpeed = 1.05;
     controls.target.copy(this.targetVec);
     controls.update();
+    controls.addEventListener('start', () => {
+      this.userInteracting = true;
+      this.lastUserCamPos.copy(this.camera.position);
+    });
+    controls.addEventListener('change', () => {
+      if (!this.userInteracting) return;
+      if (this.camera.position.distanceToSquared(this.lastUserCamPos) > 0.25) {
+        this.lastUserCamPos.copy(this.camera.position);
+        this.onUserCameraMove?.();
+      }
+    });
+    controls.addEventListener('end', () => { this.userInteracting = false; });
     this.controls = controls;
     this.setPrimaryOrbitEnabled(this.primaryOrbitEnabled);
 
@@ -145,7 +160,12 @@ export class CameraRig {
     this.controls.touches.ONE = enabled ? THREE.TOUCH.ROTATE : null;
   }
 
+  setOnUserCameraMove(cb: (() => void) | null): void {
+    this.onUserCameraMove = cb;
+  }
+
   detach(): void {
+    this.userInteracting = false;
     if (this.controls) {
       this.controls.dispose();
       this.controls = null;

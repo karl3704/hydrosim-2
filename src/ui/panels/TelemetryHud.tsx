@@ -32,6 +32,7 @@ export interface TelemetryHudProps {
   readonly notice: ControllerNotice | null;
   readonly showStartHint: boolean;
   readonly hasDefencesOnMap: boolean;
+  readonly forceExpandHydrograph?: boolean;
   readonly onExitEditorTool: () => void;
   readonly onDismissNotice: () => void;
   readonly onDismissStartHint: () => void;
@@ -100,7 +101,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
   const {
     locale, t, loading, running, telemetry, v2, gaugeSpecs, gaugePeaks, hydrograph,
     hoveredCell, curtainExaggeration, activeEditorTool, gaugePendingStart, defencePendingStart,
-    defenceKind, barrierErase, notice, showStartHint, hasDefencesOnMap,
+    defenceKind, barrierErase, notice, showStartHint, hasDefencesOnMap, forceExpandHydrograph,
     onExitEditorTool, onDismissNotice, onDismissStartHint, onQuickStart,
   } = props;
 
@@ -129,7 +130,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
               <span className="hs-metric-label">{t('hud.simClock')}</span>
               <span className="hs-metric-value">{formatSimTime(telemetry?.simTimeSec ?? 0)}</span>
             </div>
-            <div className="hs-metric">
+            <div className="hs-metric" data-tutorial-id="hud-rain">
               <span className="hs-metric-label">{t('hud.rainfall')}</span>
               <span className="hs-metric-value">{formatRainRate(telemetry?.rainMmPerHr ?? 0, locale)}</span>
             </div>
@@ -223,7 +224,10 @@ export function TelemetryHud(props: TelemetryHudProps) {
       </div>
 
       <div className="hs-hud-bottom">
-        <Hydrograph locale={locale} t={t} buffer={hydrograph} gaugeSpecs={gaugeSpecs} />
+        <Hydrograph
+          locale={locale} t={t} buffer={hydrograph} gaugeSpecs={gaugeSpecs}
+          forceExpanded={forceExpandHydrograph}
+        />
         {hasDefencesOnMap ? (
           <div className="hs-float-card hs-map-legend" aria-label={t('legend.title', { scale: '1,5' })}>
             <span className="hs-legend-title">

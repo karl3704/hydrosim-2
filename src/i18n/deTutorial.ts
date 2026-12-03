@@ -1,0 +1,78 @@
+import type { enTutorial } from './enTutorial';
+
+export const deTutorial: Record<keyof typeof enTutorial, string> = {
+  'tutorial.topbar.button': 'Tutorial',
+  'tutorial.topbar.aria': 'Interaktives Tutorial-Menü öffnen',
+  'tutorial.menu.title': 'Interaktive Einführung',
+  'tutorial.menu.subtitle': 'Vier kurze Praxismodule — jedes Thema lässt sich einzeln starten.',
+  'tutorial.menu.completed': 'Fertig',
+  'tutorial.menu.inProgress': 'Aktiv',
+  'tutorial.menu.start': 'Starten',
+  'tutorial.menu.resume': 'Fortsetzen',
+  'tutorial.menu.replay': 'Wiederholen',
+  'tutorial.menu.restartAll': 'Tutorial neu starten',
+  'tutorial.menu.close': 'Schließen',
+  'tutorial.menu.progress': '{done} von {total} Modulen abgeschlossen',
+
+  'tutorial.card.stepCounter': 'Schritt {current} / {total}',
+  'tutorial.card.next': 'Weiter',
+  'tutorial.card.finish': 'Abschließen',
+  'tutorial.card.skip': 'Überspringen',
+  'tutorial.card.end': 'Modul beenden',
+  'tutorial.card.waiting': 'Probier es direkt in der App aus — geht automatisch weiter.',
+  'tutorial.card.anchorMissing': 'Öffne den hervorgehobenen Bereich, um das Element zu sehen.',
+
+  'tutorial.complete.title': 'Modul abgeschlossen',
+  'tutorial.complete.body': 'Du hast „{module}“ abgeschlossen. Mach mit dem nächsten Modul weiter oder erkunde frei.',
+  'tutorial.complete.nextModule': 'Weiter: {module}',
+  'tutorial.complete.allDone': 'Alle vier Module abgeschlossen! Du kannst jedes Modul im Tutorial-Menü neu starten.',
+  'tutorial.complete.overview': 'Alle Module',
+  'tutorial.complete.close': 'Frei erkunden',
+
+  'tutorial.module.basics.title': '1. Erste Schritte',
+  'tutorial.module.basics.subtitle': '3D-Flusstal drehen, Regen starten und die Ganglinie lesen.',
+  'tutorial.module.basics.duration': '~2 Min.',
+
+  'tutorial.module.landscape.title': '2. Landschaft verändern',
+  'tutorial.module.landscape.subtitle': 'Vergleiche, wie Wald und versiegelte Stadtflächen den Abfluss verändern.',
+  'tutorial.module.landscape.duration': '~3 Min.',
+
+  'tutorial.module.defences.title': '3. Schutz & Kosten',
+  'tutorial.module.defences.subtitle': 'Mobilwand testen, vermiedenen Schaden messen und Nutzen-Kosten prüfen.',
+  'tutorial.module.defences.duration': '~5 Min.',
+
+  'tutorial.module.snow.title': '4. Schnee & Tauwetter',
+  'tutorial.module.snow.subtitle': 'Erlebe, wie warmer Regen Schnee schmilzt und den Abfluss verstärkt.',
+  'tutorial.module.snow.duration': '~3 Min.',
+
+  'tutorial.step.basics.1': 'Das ist ein Flusstal, 500 × 500 m groß, mit Wald oben und Feldern unten. Jeder Tropfen Wasser wird exakt bilanziert.',
+  'tutorial.step.basics.2': 'Ziehen mit links dreht die Landschaft, das Mausrad zoomt. Probier’s aus!',
+  'tutorial.step.basics.3': 'Drück Start — gleich beginnt es im Tal zu regnen.',
+  'tutorial.step.basics.4': 'Hier siehst du, wie stark es gerade regnet.',
+  'tutorial.step.basics.5': 'Die Kurve zeigt, wie viel Wasser durch den Fluss fließt. Sie steigt verzögert — der Boden speichert zuerst.',
+  'tutorial.step.basics.6': 'Zu langsam oder zu schnell? Hier stellst du das Simulationstempo jederzeit um.',
+  'tutorial.step.basics.7': 'Mit Zurücksetzen beginnt alles wieder von vorn. Geschafft!',
+
+  'tutorial.step.landscape.1': 'Öffne den Tab „Gelände“, um die Landschaft direkt in 3D zu verändern.',
+  'tutorial.step.landscape.2': 'Wähle „Bodenbedeckung“ und male Wald auf die offenen Felder im Tal.',
+  'tutorial.step.landscape.3': 'Stell auf „Versiegelt (Stadt)“ und male eine Fläche direkt daneben.',
+  'tutorial.step.landscape.4': 'Starte und vergleiche: Wo läuft bei Regen schneller Wasser ab?',
+  'tutorial.step.landscape.5': 'Versiegelte Flächen lassen das Wasser schneller abfließen — die Ganglinie wird spitzer.',
+
+  'tutorial.step.defences.1': 'Lade die Auenstadt. Ein Deich und eine Mobilwand schützen sie derzeit vor Hochwasser.',
+  'tutorial.step.defences.2': 'Fahre die Mobilwand ein — wir testen, was ohne sie passiert.',
+  'tutorial.step.defences.3': 'Starte und beobachte, wie die Flutwelle in die ungeschützte Stadt läuft.',
+  'tutorial.step.defences.4': 'Das ist der geschätzte Schaden — als Spanne, weil Schadenskurven immer unsicher sind.',
+  'tutorial.step.defences.5': 'Speichere diesen ungeschützten Lauf als Vergleichsbasis.',
+  'tutorial.step.defences.6': 'Baue jetzt die Mobilwand auf, um die Lücke am Ufer zu schließen.',
+  'tutorial.step.defences.7': 'Setze zurück, um die Flutwelle neu zu starten — deine Vergleichsbasis bleibt erhalten.',
+  'tutorial.step.defences.8': 'Starte erneut und lass den geschützten Lauf bis zur selben Zeit laufen.',
+  'tutorial.step.defences.9': 'Ein Nutzen-Kosten-Faktor über 1 heißt: Der Schutz spart mehr Schaden, als er kostet.',
+  'tutorial.step.defences.10': 'Ein HQ100 kommt im Schnitt alle 100 Jahre. Wählst du HQ10, tun wir so, als käme es zehnmal öfter — Vorsicht beim Vergleichen!',
+
+  'tutorial.step.snow.1': 'Lade das alpine Szenario: ein Gebirgstal im Frühling mit Schnee auf den Hängen.',
+  'tutorial.step.snow.2': 'Oben ist es kälter: Dort fällt Schnee, im Tal dagegen flüssiger Regen.',
+  'tutorial.step.snow.3': 'Starte. Warmer Regen schmilzt den Schnee zusätzlich und speist den Bach.',
+  'tutorial.step.snow.4': 'Siehst du den kräftigen Anstieg in der Ganglinie? Schmelzwasser verstärkt den Regenabfluss.',
+  'tutorial.step.snow.5': 'Leere hier den Schnee, setze danach zurück und vergleiche die Hochwasserspitze ohne Tauwetter.',
+};

@@ -35,6 +35,8 @@ export interface EditorDispatchContext {
   readonly getBuffer: () => EditableScenarioBuffer | null;
   readonly updateState: (patch: Partial<SimUiState>) => void;
   readonly hoverAtNdc: (ndcX: number, ndcY: number) => readonly [number, number] | null;
+  readonly onToolSelected?: (tool: EditorToolId) => void;
+  readonly onBrushDispatched?: (brush: EditorBrushCommand) => void;
 }
 
 interface PendingBrushRollback {
@@ -71,6 +73,7 @@ export class EditorSessionCoordinator {
     this.ctx.renderer.setPrimaryOrbitEnabled?.(activeTool === 'navigate');
     this.ctx.renderer.setHoveredCell?.(state.hoveredCell, getToolPreviewRadius(editor));
     this.ctx.updateState({ editor });
+    this.ctx.onToolSelected?.(activeTool);
   }
 
   updateConfig(patch: Partial<EditorBrushConfig>): void {
@@ -81,6 +84,7 @@ export class EditorSessionCoordinator {
     }
     this.ctx.renderer.setHoveredCell?.(state.hoveredCell, getToolPreviewRadius(editor));
     this.ctx.updateState({ editor });
+    if (patch.activeTool !== undefined) this.ctx.onToolSelected?.(editor.activeTool);
   }
 
   setSoilLayer(layerIdx: number, patch: Partial<SoilLayerTemplate>): void {
@@ -173,6 +177,7 @@ export class EditorSessionCoordinator {
       hasManualEdits: true,
     });
     this.ctx.worker.applyBrush(brush);
+    this.ctx.onBrushDispatched?.(brush);
   }
 
   applyAtCell(

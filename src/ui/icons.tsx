@@ -121,6 +121,15 @@ export function SlidersIcon(props: IconProps) {
   );
 }
 
+export function TutorialIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2.5 3.5h4.2a2.3 2.3 0 0 1 2.3 2.3v7.2a1.7 1.7 0 0 0-1.7-1.7H2.5z" />
+      <path d="M13.5 3.5H9.3A2.3 2.3 0 0 0 7 5.8v7.2a1.7 1.7 0 0 1 1.7-1.7h4.8z" />
+    </SvgIcon>
+  );
+}
+
 export function ToolIcon({ tool, size = 14 }: { readonly tool: EditorToolId; readonly size?: number }) {
   switch (tool) {
     case 'navigate':

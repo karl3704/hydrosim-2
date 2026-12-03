@@ -1,4 +1,4 @@
-import { useMemo, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useState, type PointerEvent } from 'react';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
 import { formatGaugeLabel, type Locale, type Translator } from '../../i18n/i18n';
 import {
@@ -25,6 +25,7 @@ export interface HydrographProps {
   readonly t: Translator;
   readonly buffer: HydrographBufferState;
   readonly gaugeSpecs: readonly GaugeStationSpec[];
+  readonly forceExpanded?: boolean;
 }
 
 function phaseTagClass(phase: HydrographLimbPhase): string {
@@ -35,10 +36,13 @@ function phaseTagClass(phase: HydrographLimbPhase): string {
 }
 
 export function Hydrograph(props: HydrographProps) {
-  const { locale, t, buffer, gaugeSpecs } = props;
+  const { locale, t, buffer, gaugeSpecs, forceExpanded } = props;
   const [collapsed, setCollapsed] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 900 : false,
   );
+  useEffect(() => {
+    if (forceExpanded) setCollapsed(false);
+  }, [forceExpanded]);
   const [selectedGaugeId, setSelectedGaugeId] = useState<string | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -80,6 +84,7 @@ export function Hydrograph(props: HydrographProps) {
 
   return (
     <section
+      data-tutorial-id="hydrograph"
       className={`hs-float-card hs-hydro-card ${collapsed ? 'is-collapsed' : ''}`}
       aria-label={t('hydro.title')}
     >

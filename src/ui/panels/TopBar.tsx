@@ -10,6 +10,7 @@ import {
   ResetIcon,
   SidebarIcon,
   StepIcon,
+  TutorialIcon,
 } from '../icons';
 
 export interface TopBarProps {
@@ -24,6 +25,7 @@ export interface TopBarProps {
   readonly achievedSpeedMultiplier: number | null;
   readonly sidebarOpen: boolean;
   readonly hasScenario: boolean;
+  readonly tutorialActive?: boolean;
   readonly onToggleSidebar: () => void;
   readonly onSelectPreset: (id: PresetId) => void;
   readonly onTogglePlayPause: () => void;
@@ -31,6 +33,7 @@ export interface TopBarProps {
   readonly onReset: () => void;
   readonly onChangeSpeed: (speed: number) => void;
   readonly onResetCamera: () => void;
+  readonly onOpenTutorial?: () => void;
   readonly onChangeLocale: (locale: Locale) => void;
 }
 
@@ -52,6 +55,7 @@ export function TopBar(props: TopBarProps) {
     achievedSpeedMultiplier,
     sidebarOpen,
     hasScenario,
+    tutorialActive = false,
     onToggleSidebar,
     onSelectPreset,
     onTogglePlayPause,
@@ -59,6 +63,7 @@ export function TopBar(props: TopBarProps) {
     onReset,
     onChangeSpeed,
     onResetCamera,
+    onOpenTutorial,
     onChangeLocale,
   } = props;
 
@@ -123,6 +128,7 @@ export function TopBar(props: TopBarProps) {
       <div className="hs-topbar-center" role="group" aria-label={t('sim.speed')}>
         <button
           type="button"
+          data-tutorial-id="play"
           className={`hs-btn ${running ? 'hs-btn-active' : 'hs-btn-primary'}`}
           disabled={controlsDisabled}
           onClick={onTogglePlayPause}
@@ -147,6 +153,7 @@ export function TopBar(props: TopBarProps) {
 
         <button
           type="button"
+          data-tutorial-id="reset"
           className="hs-btn"
           disabled={controlsDisabled}
           onClick={onReset}
@@ -158,6 +165,7 @@ export function TopBar(props: TopBarProps) {
         </button>
 
         <select
+          data-tutorial-id="speed"
           className="hs-select hs-speed-select"
           aria-label={t('sim.speed')}
           title={t('sim.speed')}
@@ -183,6 +191,19 @@ export function TopBar(props: TopBarProps) {
       </div>
 
       <div className="hs-topbar-right">
+        {onOpenTutorial ? (
+          <button
+            type="button"
+            className={`hs-btn ${tutorialActive ? 'hs-btn-active' : 'hs-btn-ghost'}`}
+            onClick={onOpenTutorial}
+            aria-label={t('tutorial.topbar.aria')}
+            title={t('tutorial.topbar.aria')}
+          >
+            <TutorialIcon />
+            <span className="hs-topbar-label">{t('tutorial.topbar.button')}</span>
+          </button>
+        ) : null}
+
         <button
           type="button"
           className="hs-btn hs-btn-ghost"

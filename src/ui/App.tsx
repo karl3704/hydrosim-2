@@ -8,36 +8,17 @@ import {
 import { DEFAULT_PRESET_ID, getPresetMeta, listPresets, type PresetId } from '../presets/presetRegistry';
 import { SceneManager } from '../renderer/sceneManager';
 import { createSimWorkerClient } from '../worker/workerClient';
+import { pointerEventToNdc, triggerJsonDownload } from './domHelpers';
 import { detectInitialQualityPreset } from './formatters';
-import { ControlSidebar } from './panels/ControlSidebar';
+import { ControlSidebar, type SidebarTabId } from './panels/ControlSidebar';
 import { TelemetryHud } from './panels/TelemetryHud';
 import { TopBar } from './panels/TopBar';
 import { buildScenarioFilename } from './scenarioOverlay';
 import { SimController, type SimUiState } from './simController';
 import { createInitialUiState } from './simControllerState';
-
-function triggerJsonDownload(filename: string, json: string): void {
-  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
-}
-
-function pointerEventToNdc(
-  event: PointerEvent<HTMLCanvasElement>,
-  canvas: HTMLCanvasElement,
-): readonly [number, number] | null {
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  const ndcY = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
-  return [ndcX, ndcY];
-}
+import { TutorialMenu } from './tutorial/TutorialMenu';
+import { TutorialOverlay } from './tutorial/TutorialOverlay';
+import { useTutorialController } from './tutorial/useTutorialController';
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => loadInitialLocale());
@@ -48,6 +29,9 @@ export function App() {
   const [simState, setSimState] = useState<SimUiState>(() => createInitialUiState(initialQuality));
   const [showStartHint, setShowStartHint] = useState<boolean>(true);
   const [pendingPresetId, setPendingPresetId] = useState<PresetId | null>(null);
+  const [activeTab, setActiveTab] = useState<SidebarTabId>('scenarios');
+  const [roiDetailsOpen, setRoiDetailsOpen] = useState<boolean>(false);
+  const [forceExpandHydrograph, setForceExpandHydrograph] = useState<boolean>(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -178,6 +162,30 @@ export function App() {
     controllerRef.current?.togglePlayPause();
   }, []);
 
+  const handleChangeTab = useCallback((tab: SidebarTabId) => {
+    setActiveTab(tab);
+    controllerRef.current?.notifySidebarTab(tab);
+  }, []);
+
+  const loadPresetDirect = useCallback((id: PresetId) => {
+    setPendingPresetId(null);
+    controllerRef.current?.loadPreset(id);
+  }, []);
+
+  const dismissStartHint = useCallback(() => setShowStartHint(false), []);
+
+  const tutorial = useTutorialController({
+    controllerRef,
+    simState,
+    activeTab,
+    setSidebarOpen,
+    setActiveTab,
+    setRoiDetailsOpen,
+    setForceExpandHydrograph,
+    dismissStartHint,
+    loadPresetDirect,
+  });
+
   const scenarioTitle = simState.activeScenario ? simState.activeScenario.name[locale] : null;
   const isEditing = simState.editor.activeTool !== 'navigate';
   const pendingPresetName = pendingPresetId ? (getPresetMeta(pendingPresetId)?.name[locale] ?? pendingPresetId) : null;
@@ -190,12 +198,15 @@ export function App() {
         scenarioTitle={scenarioTitle} running={simState.running} loading={simState.loading}
         speedMultiplier={simState.speedMultiplier} achievedSpeedMultiplier={simState.achievedSpeedMultiplier}
         sidebarOpen={sidebarOpen} hasScenario={simState.activeScenario !== null}
+        tutorialActive={tutorial.tutorialState.activeModule !== null || tutorial.menuOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)} onSelectPreset={handleSelectPreset}
         onTogglePlayPause={handleTogglePlayPause}
         onStepOnce={() => { setShowStartHint(false); controllerRef.current?.stepOnce(); }}
         onReset={() => controllerRef.current?.resetScenario()}
         onChangeSpeed={(speed) => controllerRef.current?.setSpeedMultiplier(speed)}
-        onResetCamera={() => controllerRef.current?.focusTerrain()} onChangeLocale={setLocale}
+        onResetCamera={() => controllerRef.current?.focusTerrain()}
+        onOpenTutorial={tutorial.openMenu}
+        onChangeLocale={setLocale}
       />
 
       {pendingPresetName ? (
@@ -240,7 +251,9 @@ export function App() {
           hasManualEdits={simState.hasManualEdits} v2={simState.v2}
           baselineRecord={simState.baselineRecord} roiReturnPeriodMode={simState.roiReturnPeriodMode}
           budgetCapEur={simState.budgetCapEur}
-          snowInitMm={simState.snowInitMm} onSelectPreset={handleSelectPreset}
+          snowInitMm={simState.snowInitMm} activeTab={activeTab} roiDetailsOpen={roiDetailsOpen}
+          onChangeTab={handleChangeTab} onToggleRoiDetails={setRoiDetailsOpen}
+          onSelectPreset={handleSelectPreset}
           onSelectQuality={(q) => controllerRef.current?.setQuality(q)}
           onSelectSeason={(s) => controllerRef.current?.setSeason(s)}
           onExportJson={handleExportJson} onImportJsonFile={handleImportJsonFile}
@@ -261,9 +274,9 @@ export function App() {
           onChangeRoiReturnPeriod={(mode) => controllerRef.current?.setRoiReturnPeriod(mode)}
         />
 
-        <main ref={viewportRef} className="hs-viewport" aria-label={t('app.subtitle')}>
+        <main ref={viewportRef} data-tutorial-id="scene" className="hs-viewport" aria-label={t('app.subtitle')}>
           <canvas
-            ref={canvasRef} className={`hs-canvas ${isEditing ? 'hs-canvas-edit' : ''}`}
+            ref={canvasRef} data-tutorial-id="camera" className={`hs-canvas ${isEditing ? 'hs-canvas-edit' : ''}`}
             onPointerDown={handlePointerDown} onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp} onPointerLeave={handlePointerLeave}
           />
@@ -284,14 +297,28 @@ export function App() {
             gaugePendingStart={simState.editor.gaugePendingStart}
             defencePendingStart={simState.editor.defencePendingStart}
             defenceKind={simState.editor.defenceKind} barrierErase={simState.editor.barrierErase}
-            notice={simState.notice} showStartHint={showStartHint} hasDefencesOnMap={hasDefencesOnMap}
+            notice={simState.notice}
+            showStartHint={showStartHint && tutorial.tutorialState.activeModule === null}
+            hasDefencesOnMap={hasDefencesOnMap}
+            forceExpandHydrograph={forceExpandHydrograph}
             onExitEditorTool={() => controllerRef.current?.setEditorTool('navigate')}
             onDismissNotice={() => controllerRef.current?.clearNotice()}
-            onDismissStartHint={() => setShowStartHint(false)}
+            onDismissStartHint={dismissStartHint}
             onQuickStart={handleTogglePlayPause}
           />
         </main>
       </div>
+
+      <TutorialOverlay
+        t={t} state={tutorial.tutorialState} onNext={tutorial.nextStep} onSkip={tutorial.skipStep}
+        onEndModule={tutorial.endModule} onStartModule={tutorial.startModule}
+        onOpenMenu={tutorial.openMenu} onDismissComplete={tutorial.dismissComplete}
+      />
+
+      <TutorialMenu
+        open={tutorial.menuOpen} t={t} state={tutorial.tutorialState}
+        onStartModule={tutorial.startModule} onRestartAll={tutorial.restartAll} onClose={tutorial.closeMenu}
+      />
     </div>
   );
 }

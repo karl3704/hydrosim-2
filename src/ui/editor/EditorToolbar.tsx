@@ -87,6 +87,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
                 <button
                   key={toolId}
                   type="button"
+                  data-tutorial-id={toolId === 'paint_landuse' ? 'tool-landuse' : undefined}
                   disabled={disabled}
                   className={`hs-btn hs-tool-btn ${tool === toolId ? 'hs-btn-active' : ''}`}
                   aria-pressed={tool === toolId}
@@ -205,6 +206,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
               <label className="hs-slider-field">
                 <span>{t('editor.param.landuse')}</span>
                 <select
+                  data-tutorial-id="tool-landuse-type"
                   className="hs-select"
                   value={String(config.vegType)}
                   onChange={(ev) => onUpdateConfig({ vegType: Number(ev.target.value) as VegTypeId })}

@@ -38,6 +38,10 @@ export interface ControlSidebarProps {
   readonly roiReturnPeriodMode: RoiReturnPeriodMode;
   readonly budgetCapEur: number | null;
   readonly snowInitMm: number;
+  readonly activeTab?: SidebarTabId;
+  readonly roiDetailsOpen?: boolean;
+  readonly onChangeTab?: (tab: SidebarTabId) => void;
+  readonly onToggleRoiDetails?: (open: boolean) => void;
   readonly onSelectPreset: (id: PresetId) => void;
   readonly onSelectQuality: (quality: QualityPresetId) => void;
   readonly onSelectSeason: (season: Season) => void;
@@ -65,13 +69,19 @@ export function ControlSidebar(props: ControlSidebarProps) {
     open, locale, t, presets, activePresetId, activeScenario, quality, season, ramWarning,
     editorConfig, hyetograph, simTimeSec, running, boundaryCount, barrierCount, hasManualEdits,
     v2, baselineRecord, roiReturnPeriodMode, budgetCapEur, snowInitMm,
+    activeTab: controlledTab, roiDetailsOpen, onChangeTab, onToggleRoiDetails,
     onSelectPreset, onSelectQuality, onSelectSeason, onExportJson, onImportJsonFile,
     onSelectEditorTool, onUpdateEditorConfig, onChangeSoilLayer, onApplySoilPreset, onChangeHyetograph,
     onChangeBudgetCap, onChangeSnowInitMm, onToggleMobileBarrier, onRemoveDefence,
     onRemoveBuilding, onHoverDefence, onFocusBuilding, onCaptureBaseline, onClearBaseline, onChangeRoiReturnPeriod,
   } = props;
 
-  const [activeTab, setActiveTab] = useState<SidebarTabId>('scenarios');
+  const [uncontrolledTab, setUncontrolledTab] = useState<SidebarTabId>('scenarios');
+  const activeTab = controlledTab ?? uncontrolledTab;
+  const selectTab = (tab: SidebarTabId): void => {
+    setUncontrolledTab(tab);
+    onChangeTab?.(tab);
+  };
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const qualityConfig = getQualityPreset(quality);
 
@@ -93,9 +103,10 @@ export function ControlSidebar(props: ControlSidebarProps) {
             key={tab}
             type="button"
             role="tab"
+            data-tutorial-id={tab === 'editor' ? 'tab-editor' : undefined}
             aria-selected={activeTab === tab}
             className={`hs-tab ${activeTab === tab ? 'is-active' : ''}`}
-            onClick={() => setActiveTab(tab)}
+            onClick={() => selectTab(tab)}
           >
             {t(`panel.tab.${tab}`)}
             {tab === 'editor' && editorConfig.activeTool !== 'navigate' ? (
@@ -125,6 +136,13 @@ export function ControlSidebar(props: ControlSidebarProps) {
                 return (
                   <button
                     key={preset.id} type="button"
+                    data-tutorial-id={
+                      preset.id === 'floodplain-town'
+                        ? 'preset-floodplain-town'
+                        : preset.id === 'alpine-rain-on-snow'
+                          ? 'preset-alpine'
+                          : undefined
+                    }
                     className={`hs-preset-card ${isActive ? 'is-active' : ''}`}
                     aria-pressed={isActive} onClick={() => onSelectPreset(preset.id)}
                   >
@@ -216,6 +234,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
           locale={locale} t={t} v2={v2} baselineRecord={baselineRecord}
           roiReturnPeriodMode={roiReturnPeriodMode} budgetCapEur={budgetCapEur}
           snowInitMm={snowInitMm} running={running} disabled={!activeScenario}
+          roiDetailsOpen={roiDetailsOpen} onToggleRoiDetails={onToggleRoiDetails}
           onChangeBudgetCap={onChangeBudgetCap} onChangeSnowInitMm={onChangeSnowInitMm}
           onToggleMobileBarrier={onToggleMobileBarrier} onRemoveDefence={onRemoveDefence}
           onRemoveBuilding={onRemoveBuilding} onHoverDefence={onHoverDefence} onFocusBuilding={onFocusBuilding}

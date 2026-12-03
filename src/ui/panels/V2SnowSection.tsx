@@ -52,6 +52,7 @@ export function V2SnowSection(props: V2SnowSectionProps) {
         </button>
         <button
           type="button"
+          data-tutorial-id="snow-clear"
           className="hs-btn hs-btn-compact hs-btn-ghost"
           disabled={disabled || (snowDraftMm === 0 && (v2?.maxSnowSweMm ?? 0) === 0)}
           onClick={() => {

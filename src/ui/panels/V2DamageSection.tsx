@@ -36,7 +36,7 @@ export function V2DamageSection(props: V2DamageSectionProps) {
   const medPct = hasDamage ? Math.max(lowPct, Math.min(98, (totalBand.median / totalBand.high) * 100)) : 0;
 
   return (
-    <section className="hs-section" aria-label={t('v2.damage.title')}>
+    <section className="hs-section" data-tutorial-id="damage-range" aria-label={t('v2.damage.title')}>
       <h2 className="hs-section-title">{t('v2.damage.title')}</h2>
 
       {hasDamage ? (

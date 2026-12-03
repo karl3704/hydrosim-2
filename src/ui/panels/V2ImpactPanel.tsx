@@ -16,6 +16,8 @@ export interface V2ImpactPanelProps {
   readonly snowInitMm: number;
   readonly running: boolean;
   readonly disabled: boolean;
+  readonly roiDetailsOpen?: boolean;
+  readonly onToggleRoiDetails?: (open: boolean) => void;
   readonly onChangeBudgetCap: (capEur: number | null) => void;
   readonly onChangeSnowInitMm: (snowInitMm: number) => void;
   readonly onToggleMobileBarrier: (defenceId: string, deployed: boolean) => void;
@@ -44,6 +46,7 @@ function viabilityTagClass(v: 'yes' | 'uncertain' | 'no' | 'single_event'): stri
 export function V2ImpactPanel(props: V2ImpactPanelProps) {
   const {
     locale, t, v2, baselineRecord, roiReturnPeriodMode, budgetCapEur, snowInitMm, running, disabled,
+    roiDetailsOpen, onToggleRoiDetails,
     onChangeBudgetCap, onChangeSnowInitMm, onToggleMobileBarrier,
     onRemoveDefence, onRemoveBuilding, onHoverDefence, onFocusBuilding,
     onCaptureBaseline, onClearBaseline, onChangeRoiReturnPeriod,
@@ -124,7 +127,12 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
                 </div>
                 <div className="hs-v2-row-actions">
                   {d.kind === 'mobile_barrier' ? (
-                    <button type="button" className="hs-btn hs-btn-compact" onClick={() => onToggleMobileBarrier(d.id, !d.deployed)}>
+                    <button
+                      type="button"
+                      data-tutorial-id={d.deployed ? 'budget-mobile-retract' : 'budget-mobile-deploy'}
+                      className="hs-btn hs-btn-compact"
+                      onClick={() => onToggleMobileBarrier(d.id, !d.deployed)}
+                    >
                       {d.deployed ? t('v2.budget.retract') : t('v2.budget.deploy')}
                     </button>
                   ) : null}
@@ -137,8 +145,12 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
           </div>
         )}
 
-        <details className="hs-details">
-          <summary className="hs-details-summary">
+        <details
+          className="hs-details"
+          open={roiDetailsOpen}
+          onToggle={(ev) => onToggleRoiDetails?.(ev.currentTarget.open)}
+        >
+          <summary className="hs-details-summary" data-tutorial-id={!roiSummary ? 'roi-bcr' : undefined}>
             <span>{t('v2.roi.title')}</span>
             {roiSummary ? (
               <span className={viabilityTagClass(roiSummary.economicallyViable)}>
@@ -151,7 +163,7 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
             <div className="hs-slider-field">
               <span>{t('v2.roi.returnPeriodLabel')}</span>
               <p className="hs-v2-note">{t('v2.roi.returnPeriodHint')}</p>
-              <div className="hs-grid-2" role="group" aria-label={t('v2.roi.returnPeriodLabel')}>
+              <div className="hs-grid-2" role="group" data-tutorial-id="roi-period" aria-label={t('v2.roi.returnPeriodLabel')}>
                 {ROI_RETURN_PERIOD_OPTIONS.map((opt) => (
                   <button
                     key={String(opt)} type="button"
@@ -165,7 +177,7 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
               </div>
             </div>
             <div className="hs-grid-2">
-              <button type="button" className="hs-btn hs-btn-compact" disabled={disabled || !v2} onClick={onCaptureBaseline}>
+              <button type="button" data-tutorial-id="roi-save-baseline" className="hs-btn hs-btn-compact" disabled={disabled || !v2} onClick={onCaptureBaseline}>
                 {t('v2.roi.captureBaseline')}
               </button>
               <button type="button" className="hs-btn hs-btn-compact hs-btn-ghost" disabled={!baselineRecord} onClick={onClearBaseline}>
@@ -205,7 +217,7 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
                         <strong>{formatEurBand(roiSummary.evaluatedBenefitEur, locale)}</strong>
                       </div>
                     ) : null}
-                    <div className="hs-kv-row">
+                    <div className="hs-kv-row" data-tutorial-id="roi-bcr">
                       <span>{t('v2.roi.bcrLabel')}</span>
                       <strong>{formatBcrBand(roiSummary.benefitCost.benefitCostRatio, locale)}</strong>
                     </div>

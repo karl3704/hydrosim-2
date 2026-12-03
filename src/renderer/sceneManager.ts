@@ -167,6 +167,7 @@ export class SceneManager implements RendererBridge {
 
   setHoveredCell(cell: readonly [number, number] | null, brushRadiusCells = 0.5): void { this.terrainMesh.setHoveredCell(cell, brushRadiusCells); }
   setPrimaryOrbitEnabled(enabled: boolean): void { this.cameraRig.setPrimaryOrbitEnabled(enabled); }
+  setOnUserCameraMove(cb: (() => void) | null): void { this.cameraRig.setOnUserCameraMove(cb); }
   getCurtainExaggeration(): number { return this.geologyCurtain.getCurtainExaggeration(); }
   setCurtainExaggeration(factor: number): void { this.geologyCurtain.setCurtainExaggeration(factor); }
   focusTerrain(): void {

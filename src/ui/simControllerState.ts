@@ -138,6 +138,7 @@ export interface SceneControllerTarget extends RendererBridge {
   focusCell?(cellX: number, cellY: number, zoomDistanceM?: number): void;
   setHoveredCell?(cell: readonly [number, number] | null, brushRadiusCells?: number): void;
   setPrimaryOrbitEnabled?(enabled: boolean): void;
+  setOnUserCameraMove?(cb: (() => void) | null): void;
   getCurtainExaggeration?(): number;
   setCurtainExaggeration?(factor: number): void;
 }
@@ -228,4 +229,34 @@ export function computeV2VisualSignature(v2: V2TelemetrySnapshot | null | undefi
   const bSig = v2.buildings.map((b) => `${b.id}:${b.structuralState}`).join(',');
   const dSig = v2.defences.map((d) => `${d.id}:${d.kind}:${d.deployed ? 1 : 0}:${d.faces.length}:${d.cells.length}`).join(',');
   return `${bSig}|${dSig}`;
+}
+
+export function buildDamageBaselineRecord(
+  state: SimUiState,
+  loadEpoch: number,
+): DamageBaselineRecord | null {
+  if (!state.v2 || !state.activeScenario) return null;
+  return {
+    scenarioId: state.activeScenario.id,
+    loadEpoch,
+    simTimeSec: state.telemetry?.simTimeSec ?? 0,
+    damageEur: { ...state.v2.damage.totalDamageEur },
+    defenceIds: state.v2.defences.map((d) => d.id),
+    defenceNpvCostEur: state.v2.defenceLedger.totalNpvCostEur,
+  };
+}
+
+export function computeBuildingCentroid(
+  v2: V2TelemetrySnapshot | null,
+  buildingId: number,
+): readonly [number, number] | null {
+  const b = v2?.buildings.find((item) => item.id === buildingId);
+  if (!b || b.footprintCells.length === 0) return null;
+  let sx = 0;
+  let sy = 0;
+  for (const [cx, cy] of b.footprintCells) {
+    sx += cx;
+    sy += cy;
+  }
+  return [sx / b.footprintCells.length, sy / b.footprintCells.length];
 }
