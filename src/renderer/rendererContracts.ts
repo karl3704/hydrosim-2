@@ -133,5 +133,7 @@ export interface RendererBridge {
   setSelectionRect?(rect: ColumnRect | null): void;
   /** Samples live surface flow & moisture at grid cell (x, y) without Worker round-trips. */
   sampleSurface?(x: number, y: number): SurfaceProbeSample | null;
+  /** Returns true when at least one cell in the active subsurface bedrock field has depth < 1 m. */
+  hasShallowBedrock?(): boolean;
   dispose(): void;
 }

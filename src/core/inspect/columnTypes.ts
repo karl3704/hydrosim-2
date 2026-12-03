@@ -25,6 +25,9 @@ export interface ColumnSurfaceSummary {
   readonly speedMs: StatBand;
   readonly velocityXMs: number;
   readonly velocityYMs: number;
+  readonly wetFraction: number;
+  readonly wetWaterDepthM: StatBand | null;
+  readonly wetSpeedMs: StatBand | null;
   readonly snowSweM: StatBand;
   readonly dominantLanduse: number;
 }

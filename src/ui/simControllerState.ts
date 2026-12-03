@@ -125,6 +125,7 @@ export interface SimUiState {
   readonly hoveredCell: readonly [number, number] | null;
   readonly inspectionRect: ColumnRect | null;
   readonly inspection: ColumnProfileSnapshot | null;
+  readonly hasShallowBedrock: boolean;
   readonly editor: EditorBrushConfig;
   readonly hyetograph: StormHyetograph;
   readonly boundaryCount: number;
@@ -154,6 +155,7 @@ export interface SceneControllerTarget extends RendererBridge {
   setMapLayerMode?(mode: MapLayerMode): void;
   setSelectionRect?(rect: ColumnRect | null): void;
   sampleSurface?(x: number, y: number): SurfaceProbeSample | null;
+  hasShallowBedrock?(): boolean;
   getCurtainExaggeration?(): number;
   setCurtainExaggeration?(factor: number): void;
 }
@@ -168,7 +170,7 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     telemetry: null, v2: null, baselineDamageEur: null, baselineRecord: null,
     roiReturnPeriodMode: 100, budgetCapEur: null, snowInitMm: 0, gaugePeaks: {},
     hydrograph: createHydrographBuffer(), terrainRevision: 0, frameCount: 0, hoveredCell: null,
-    inspectionRect: null, inspection: null,
+    inspectionRect: null, inspection: null, hasShallowBedrock: false,
     editor: createDefaultEditorConfig(6), hyetograph: { segments: [] },
     boundaryCount: 0, barrierCount: 0, hasManualEdits: false, ramWarning: false,
     webglError: null, notice: null,

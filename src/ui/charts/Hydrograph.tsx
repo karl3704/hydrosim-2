@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
 import { formatGaugeLabel, type Locale, type Translator } from '../../i18n/i18n';
 import {
@@ -26,6 +26,7 @@ export interface HydrographProps {
   readonly buffer: HydrographBufferState;
   readonly gaugeSpecs: readonly GaugeStationSpec[];
   readonly forceExpanded?: boolean;
+  readonly autoCollapseForInspector?: boolean;
 }
 
 function phaseTagClass(phase: HydrographLimbPhase): string {
@@ -36,13 +37,32 @@ function phaseTagClass(phase: HydrographLimbPhase): string {
 }
 
 export function Hydrograph(props: HydrographProps) {
-  const { locale, t, buffer, gaugeSpecs, forceExpanded } = props;
+  const { locale, t, buffer, gaugeSpecs, forceExpanded, autoCollapseForInspector = false } = props;
   const [collapsed, setCollapsed] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 900 : false,
   );
+  const wasOpenBeforeInspectorRef = useRef<boolean>(false);
+  const prevAutoCollapseRef = useRef<boolean>(false);
   useEffect(() => {
     if (forceExpanded) setCollapsed(false);
   }, [forceExpanded]);
+  useEffect(() => {
+    if (autoCollapseForInspector === prevAutoCollapseRef.current) return;
+    prevAutoCollapseRef.current = autoCollapseForInspector;
+    if (forceExpanded) return;
+    if (autoCollapseForInspector) {
+      const compactViewport = typeof window !== 'undefined' && window.innerHeight <= 800;
+      if (compactViewport) {
+        setCollapsed((curr) => {
+          wasOpenBeforeInspectorRef.current = !curr;
+          return true;
+        });
+      }
+    } else if (wasOpenBeforeInspectorRef.current) {
+      wasOpenBeforeInspectorRef.current = false;
+      setCollapsed(false);
+    }
+  }, [autoCollapseForInspector, forceExpanded]);
   const [selectedGaugeId, setSelectedGaugeId] = useState<string | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -80,6 +100,12 @@ export function Hydrograph(props: HydrographProps) {
     setHoverIdx(idx >= 0 ? idx : null);
   };
 
+  const focusedGaugeSpec = useMemo(
+    () => (focusedGaugeId ? gaugeSpecs.find((g) => g.id === focusedGaugeId) ?? null : null),
+    [gaugeSpecs, focusedGaugeId],
+  );
+  const focusedGaugeLabel = focusedGaugeSpec ? formatGaugeLabel(locale, focusedGaugeSpec) : null;
+
   const phase = focusedMetrics?.phase ?? 'baseflow';
   const hasStarted = buffer.lastTimeSec > 0;
 
@@ -98,7 +124,7 @@ export function Hydrograph(props: HydrographProps) {
           ) : null}
           {focusedMetrics && hasStarted && collapsed && focusedMetrics.peakDischargeM3s > 0 ? (
             <span className="hs-preset-meta">
-              {formatDischarge(focusedMetrics.peakDischargeM3s, locale)}
+              {focusedGaugeLabel ? `${focusedGaugeLabel} · ` : ''}{formatDischarge(focusedMetrics.peakDischargeM3s, locale)}
             </span>
           ) : null}
         </div>

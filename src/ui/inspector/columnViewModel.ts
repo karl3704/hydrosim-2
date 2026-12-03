@@ -1,13 +1,31 @@
-import { type ColumnProfileSnapshot, type MapLayerMode } from '../../core/inspect/columnTypes';
+import { type ColumnProfileSnapshot } from '../../core/inspect/columnTypes';
 import { SOIL_MATERIAL_IDS, SOIL_MATERIALS } from '../../core/state/soilProfiles';
 import { VEGETATION_SPECS } from '../../core/state/vegetationSpecs';
 import { type Locale, type Translator, translateDynamic } from '../../i18n/i18n';
-import { classifyWaterwayStage } from '../../renderer/mapLayers';
-import { type SurfaceProbeSample } from '../../renderer/rendererContracts';
 import { formatAreaM2, formatFixedLocale, formatSnowMm } from '../formatters';
+import {
+  classifyCompassDirection,
+  classifyMoistureState,
+  formatDepthMShort,
+  formatHoverProbeLines,
+  formatHoverProbeText,
+  formatSpeedPlain,
+  formatWaterDepthPlain,
+  type CompassDirKey,
+  type HoverProbeLines,
+  type MoistureStateKey,
+} from './hoverProbeFormat';
 
-export type MoistureStateKey = 'dry' | 'moist' | 'wet' | 'saturated';
-export type CompassDirKey = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+export {
+  classifyCompassDirection,
+  classifyMoistureState,
+  formatHoverProbeLines,
+  formatHoverProbeText,
+  formatWaterDepthPlain,
+  type CompassDirKey,
+  type HoverProbeLines,
+  type MoistureStateKey,
+};
 
 export interface InspectorKvRow {
   readonly id: string;
@@ -44,44 +62,6 @@ export interface ColumnInspectorViewModel {
   readonly surfaceWaterDepthM: number;
 }
 
-const COMPASS_KEYS: readonly CompassDirKey[] = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
-
-export function classifyMoistureState(sat01: number): MoistureStateKey {
-  if (!Number.isFinite(sat01) || sat01 < 0.25) return 'dry';
-  if (sat01 < 0.65) return 'moist';
-  if (sat01 < 0.95) return 'wet';
-  return 'saturated';
-}
-
-/** Maps grid velocity (+x = East, +y = South) to an 8-point compass direction key. */
-export function classifyCompassDirection(vx: number, vy: number): CompassDirKey {
-  const angle = Math.atan2(vy, vx);
-  const octant = ((Math.round((angle * 4) / Math.PI) % 8) + 8) % 8;
-  return COMPASS_KEYS[octant]!;
-}
-
-/** Formats water depth into plain human-readable units (mm / cm / m). */
-export function formatWaterDepthPlain(depthM: number, locale: Locale): string {
-  if (!Number.isFinite(depthM) || depthM <= 1e-4) return locale === 'de' ? '0 cm' : '0 cm';
-  if (depthM < 0.01) {
-    const mm = depthM * 1000;
-    return mm < 1 ? '< 1 mm' : `${Math.round(mm)} mm`;
-  }
-  if (depthM < 1.0) {
-    const cm = depthM * 100;
-    return cm < 10 ? `${formatFixedLocale(cm, 1, locale)} cm` : `${Math.round(cm)} cm`;
-  }
-  return `${formatFixedLocale(depthM, 2, locale)} m`;
-}
-
-function formatDepthMShort(depthM: number, locale: Locale): string {
-  return `${formatFixedLocale(depthM, 1, locale)} m`;
-}
-
-function formatSpeedPlain(speedMs: number, locale: Locale): string {
-  return `${formatFixedLocale(speedMs, speedMs >= 10 ? 1 : 2, locale)} m/s`;
-}
-
 function formatKsMmPerHr(ksMs: number, locale: Locale): string {
   if (!Number.isFinite(ksMs) || ksMs <= 0) return '0 mm/h';
   const mmHr = ksMs * 3_600_000;
@@ -93,6 +73,34 @@ function formatKsMmPerHr(ksMs: number, locale: Locale): string {
 function materialHexString(materialId: number): string {
   const mat = SOIL_MATERIALS[materialId] ?? SOIL_MATERIALS[4]!;
   return `#${mat.colorHex.toString(16).padStart(6, '0')}`;
+}
+
+function formatSurfaceWaterRow(snapshot: ColumnProfileSnapshot, locale: Locale, t: Translator): string {
+  const { surface, cellCount } = snapshot;
+  const isArea = cellCount > 1;
+  if (isArea && surface.wetFraction <= 0) return t('inspect.surfaceWaterDry');
+  if (isArea && surface.wetFraction < 0.995 && surface.wetWaterDepthM) {
+    const pct = Math.max(1, Math.round(surface.wetFraction * 100));
+    const depth = formatWaterDepthPlain(surface.wetWaterDepthM.max, locale);
+    const maxSpeed = surface.wetSpeedMs?.max ?? 0;
+    if (maxSpeed >= 0.05) {
+      return t('inspect.surfaceWaterAreaFlow', { pct, depth, speed: formatSpeedPlain(maxSpeed, locale) });
+    }
+    return t('inspect.surfaceWaterAreaStill', { pct, depth });
+  }
+  const hMean = isArea && surface.wetWaterDepthM ? surface.wetWaterDepthM.mean : surface.waterDepthM.mean;
+  const spdMean = isArea && surface.wetSpeedMs ? surface.wetSpeedMs.mean : surface.speedMs.mean;
+  if (hMean <= 1e-4) return t('inspect.surfaceWaterDry');
+  const depthStr = formatWaterDepthPlain(hMean, locale);
+  if (spdMean >= 0.05) {
+    const dirKey = classifyCompassDirection(surface.velocityXMs, surface.velocityYMs);
+    return t('inspect.surfaceWaterFlow', {
+      depth: depthStr,
+      speed: formatSpeedPlain(spdMean, locale),
+      dir: t(`inspect.dir.${dirKey}`),
+    });
+  }
+  return t('inspect.surfaceWaterStill', { depth: depthStr });
 }
 
 /** Pure View-Model builder converting ColumnProfileSnapshot into localized plain-language rows. */
@@ -108,23 +116,7 @@ export function buildColumnViewModel(
     ? t('inspect.title.area', { count: snapshot.cellCount, area: formatAreaM2(snapshot.areaM2, locale) })
     : t('inspect.title.cell', { w: dxStr, h: dxStr });
 
-  const hMean = snapshot.surface.waterDepthM.mean;
-  const spdMean = snapshot.surface.speedMs.mean;
-  let waterVal = t('inspect.surfaceWaterDry');
-  if (hMean > 1e-4) {
-    const depthStr = formatWaterDepthPlain(hMean, locale);
-    if (spdMean >= 0.05) {
-      const dirKey = classifyCompassDirection(snapshot.surface.velocityXMs, snapshot.surface.velocityYMs);
-      waterVal = t('inspect.surfaceWaterFlow', {
-        depth: depthStr,
-        speed: formatSpeedPlain(spdMean, locale),
-        dir: t(`inspect.dir.${dirKey}`),
-      });
-    } else {
-      waterVal = t('inspect.surfaceWaterStill', { depth: depthStr });
-    }
-  }
-
+  const waterVal = formatSurfaceWaterRow(snapshot, locale, t);
   const rootPct = Math.round(Math.max(0, Math.min(1, snapshot.rootZoneSaturation.mean)) * 100);
   const rootState = t(`inspect.state.${classifyMoistureState(snapshot.rootZoneSaturation.mean)}`);
   const isPerched = snapshot.perchedFraction > 0.5;
@@ -150,24 +142,11 @@ export function buildColumnViewModel(
   ];
 
   const veg = VEGETATION_SPECS[snapshot.surface.dominantLanduse];
-  const landcoverLabel = veg ? translateDynamic(locale, veg.nameKey) : '—';
   const detailRows: InspectorKvRow[] = [
-    {
-      id: 'elevation',
-      label: t('inspect.detail.elevation'),
-      value: `${formatFixedLocale(snapshot.surface.elevationM.mean, 1, locale)} m`,
-    },
-    { id: 'landcover', label: t('inspect.detail.landcover'), value: landcoverLabel },
-    {
-      id: 'infilRate',
-      label: t('inspect.detail.infilRate'),
-      value: `${formatFixedLocale(snapshot.infiltrationRateMmPerHr.mean, 1, locale)} mm/h`,
-    },
-    {
-      id: 'cumInfil',
-      label: t('inspect.detail.cumInfil'),
-      value: `${formatFixedLocale(snapshot.cumInfiltrationM.mean * 1000, 1, locale)} mm`,
-    },
+    { id: 'elevation', label: t('inspect.detail.elevation'), value: `${formatFixedLocale(snapshot.surface.elevationM.mean, 1, locale)} m` },
+    { id: 'landcover', label: t('inspect.detail.landcover'), value: veg ? translateDynamic(locale, veg.nameKey) : '—' },
+    { id: 'infilRate', label: t('inspect.detail.infilRate'), value: `${formatFixedLocale(snapshot.infiltrationRateMmPerHr.mean, 1, locale)} mm/h` },
+    { id: 'cumInfil', label: t('inspect.detail.cumInfil'), value: `${formatFixedLocale(snapshot.cumInfiltrationM.mean * 1000, 1, locale)} mm` },
   ];
   if (snapshot.surface.snowSweM.max > 1e-4) {
     detailRows.push({
@@ -215,52 +194,6 @@ export function buildColumnViewModel(
     totalDepthM,
     groundwaterDepthM: snapshot.groundwaterDepthM ? snapshot.groundwaterDepthM.mean : null,
     isPerched,
-    surfaceWaterDepthM: hMean,
+    surfaceWaterDepthM: snapshot.surface.waterDepthM.mean,
   };
-}
-
-/** Formats the zero-Worker-message HoverProbe tooltip string for a single hovered cell. */
-export function formatHoverProbeText(
-  sample: SurfaceProbeSample,
-  mapLayer: MapLayerMode,
-  locale: Locale,
-  t: Translator,
-): string {
-  const parts: string[] = [];
-  const stage = classifyWaterwayStage(sample.waterDepthM, sample.speedMs, sample.channelMask);
-  if (!stage) {
-    parts.push(t('probe.dry'));
-  } else if (stage === 'pondedRain') {
-    parts.push(t('probe.pondedRain', { depth: formatWaterDepthPlain(sample.waterDepthM, locale) }));
-  } else {
-    parts.push(t('probe.waterDepth', { depth: formatWaterDepthPlain(sample.waterDepthM, locale) }));
-    if (sample.speedMs >= 0.05) {
-      const dirKey = classifyCompassDirection(sample.velXMs, sample.velYMs);
-      parts.push(
-        t('probe.flowing', {
-          speed: formatSpeedPlain(sample.speedMs, locale),
-          dir: t(`inspect.dir.${dirKey}`),
-        }),
-      );
-    }
-  }
-
-  const moist =
-    mapLayer === 'soilMoisture' && sample.overlayScalar !== null && sample.overlayScalar >= 0
-      ? sample.overlayScalar
-      : sample.surfaceMoisture;
-  const pct = Math.round(Math.max(0, Math.min(1, moist)) * 100);
-  const state = t(`inspect.state.${classifyMoistureState(moist)}`);
-  parts.push(t('probe.soilMoisture', { pct, state }));
-
-  if (mapLayer === 'subsurface') {
-    if (sample.overlayScalar !== null && sample.overlayScalar >= 0) {
-      parts.push(t('probe.gwDepth', { depth: formatDepthMShort(sample.overlayScalar, locale) }));
-    }
-    if (sample.bedrockDepthM !== null && sample.bedrockDepthM >= 0 && sample.bedrockDepthM < 1.0) {
-      parts.push(t('probe.bedrockShallow', { depth: formatDepthMShort(sample.bedrockDepthM, locale) }));
-    }
-  }
-
-  return parts.join(' · ');
 }

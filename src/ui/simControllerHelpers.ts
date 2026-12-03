@@ -73,6 +73,7 @@ export function buildScenarioLoadPatch(
     hydrograph: createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, buf.hyetograph), hoveredCell: null,
     inspectionRect: sameScenario ? prev.inspectionRect : null,
     inspection: sameScenario ? prev.inspection : null,
+    hasShallowBedrock: false,
     editor: {
       ...prev.editor,
       soilLayers: adaptSoilLayersToCount(scenario.soilTemplates, scenario.grid.nLayers),
@@ -112,6 +113,7 @@ export interface WorkerEventDispatchContext {
   getPendingLoadCount(): number;
   decPendingLoadCount(): void;
   consumePendingCameraFocus(): boolean;
+  consumePendingLoadSameScenario(): boolean;
   syncV2Overlay(v2: V2TelemetrySnapshot | undefined): void;
   onScenarioLoadedSync(sameScenario: boolean): void;
   updateState(patch: Partial<SimUiState>): void;
@@ -137,7 +139,7 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     if (next.baselineRecord && next.baselineRecord.scenarioId === event.scenarioId) {
       ctx.worker.setRoiConfig(next.baselineRecord, next.roiReturnPeriodMode);
     }
-    ctx.onScenarioLoadedSync(prev.activeScenario?.id === event.scenarioId);
+    ctx.onScenarioLoadedSync(ctx.consumePendingLoadSameScenario());
     return;
   }
   if (event.type === 'ERROR') {
@@ -169,6 +171,7 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     const achievedSpeedMultiplier = sampleAchievedSpeed(ctx.speedTracker, event.telemetry.simTimeSec, getNowMs(), prev.running);
     ctx.updateState({
       loading: false, terrainRevision: event.frame.terrainRevision, frameCount: prev.frameCount + 1,
+      hasShallowBedrock: ctx.renderer.hasShallowBedrock?.() ?? false,
       achievedSpeedMultiplier, ...buildTelemetryPatch(prev, event.telemetry, false, event.v2),
       ...(event.inspection !== undefined ? { inspection: event.inspection } : {}),
     });

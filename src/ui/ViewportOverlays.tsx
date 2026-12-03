@@ -106,12 +106,14 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
         notice={simState.notice}
         showStartHint={showStartHint}
         forceExpandHydrograph={forceExpandHydrograph}
+        autoCollapseHydrograph={simState.inspectionRect !== null}
         bottomRightSlot={
           <div className="hs-map-dock">
             <MapLegend
               t={t}
               activeLayer={simState.mapLayer}
               presentDefenceKinds={presentDefenceKinds}
+              hasShallowBedrock={simState.hasShallowBedrock}
             />
             <MapLayerSwitcher
               t={t}

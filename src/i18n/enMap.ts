@@ -19,7 +19,7 @@ export const enMap = {
   'map.legend.soilS2': '40–60 % moist',
   'map.legend.soilS3': '60–80 % wet',
   'map.legend.soilS4': '80–100 % saturated',
-  'map.legend.subsurfaceTitle': 'Groundwater Depth & Bedrock',
+  'map.legend.subsurfaceTitle': 'Groundwater & Rock',
   'map.legend.gw0': '< 1 m (shallow)',
   'map.legend.gw1': '1–2 m',
   'map.legend.gw2': '2–3 m',

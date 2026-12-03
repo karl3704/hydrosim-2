@@ -45,6 +45,7 @@ export class SceneLayerRegistry {
 
   getMapLayerMode(): MapLayerMode { return this.mapLayerMode; }
   getLastWeatherOvercast(): number { return this.lastWeatherOvercast; }
+  hasShallowBedrock(): boolean { return this.targets.flowField.hasShallowBedrock(); }
 
   register(plugin: RendererLayerPlugin, quality: QualityPresetConfig): void {
     const existing = this.plugins.get(plugin.id);

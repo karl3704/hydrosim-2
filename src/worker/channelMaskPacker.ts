@@ -3,6 +3,9 @@ import { type SimStateArena } from '../core/state/arena';
 /** Initial surface depth threshold (> 5 cm) classifying permanent river channel cells. */
 export const WORKER_CHANNEL_DEPTH_THRESHOLD_M = 0.05;
 
+/** Wet-fringe depth threshold (> 1 mm) for shallow bank cells connected to the t = 0 river channel. */
+export const WORKER_CHANNEL_FRINGE_DEPTH_M = 0.001;
+
 const D8_DX = [-1, 0, 1, -1, 1, -1, 0, 1] as const;
 const D8_DY = [-1, -1, -1, 0, 0, 1, 1, 1] as const;
 const D8_INV = [Math.SQRT1_2, 1, Math.SQRT1_2, 1, 1, Math.SQRT1_2, 1, Math.SQRT1_2] as const;
@@ -137,7 +140,49 @@ export function computeD8FlowAccumulationMask(
   return count;
 }
 
-/** Builds initial R8 channel mask: (initialDepth > 5 cm) U preset thalweg, or D8 fallback if empty. */
+/**
+ * O(n) 8-connected BFS expanding an existing channel mask into contiguous t = 0 wet bank cells
+ * (h > fringeDepthM), preventing shallow river edges from being misclassified as "Ponded rain" (P2-2).
+ */
+export function expandConnectedWetFringe(
+  h: Float32Array,
+  nx: number,
+  ny: number,
+  mask: Uint8Array,
+  fringeDepthM: number = WORKER_CHANNEL_FRINGE_DEPTH_M,
+): number {
+  const n = nx * ny;
+  if (n === 0 || h.length < n || mask.length < n) return 0;
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  for (let i = 0; i < n; i++) {
+    if (mask[i]! > 0) queue[tail++] = i;
+  }
+  if (tail === 0) return 0;
+  let added = 0;
+  while (head < tail) {
+    const idx = queue[head++]!;
+    const x = idx % nx;
+    const y = (idx / nx) | 0;
+    for (let k = 0; k < 8; k++) {
+      const nx2 = x + D8_DX[k]!;
+      const ny2 = y + D8_DY[k]!;
+      if (nx2 < 0 || nx2 >= nx || ny2 < 0 || ny2 >= ny) continue;
+      const nb = ny2 * nx + nx2;
+      if (mask[nb] !== 0) continue;
+      const hNb = h[nb]!;
+      if (Number.isFinite(hNb) && hNb > fringeDepthM) {
+        mask[nb] = 255;
+        queue[tail++] = nb;
+        added++;
+      }
+    }
+  }
+  return added;
+}
+
+/** Builds initial R8 channel mask: (h > 5 cm U preset thalweg U connected wet fringe > 1 mm), or D8 fallback. */
 export function buildInitialChannelMask(arena: SimStateArena, scenarioId?: string): Uint8Array {
   const mask = new Uint8Array(arena.cellCount);
   let count = 0;
@@ -146,7 +191,8 @@ export function buildInitialChannelMask(arena: SimStateArena, scenarioId?: strin
     if (Number.isFinite(h) && h > WORKER_CHANNEL_DEPTH_THRESHOLD_M) { mask[i] = 255; count++; }
   }
   count += markPresetThalwegCells(scenarioId, arena.config.nx, arena.config.ny, mask);
-  if (count === 0) computeD8FlowAccumulationMask(arena.z, arena.config.nx, arena.config.ny, mask);
+  if (count === 0) count += computeD8FlowAccumulationMask(arena.z, arena.config.nx, arena.config.ny, mask);
+  if (count > 0) expandConnectedWetFringe(arena.h, arena.config.nx, arena.config.ny, mask);
   return mask;
 }
 

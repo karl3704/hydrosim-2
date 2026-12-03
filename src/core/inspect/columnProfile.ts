@@ -18,46 +18,22 @@ import {
 import {
   computeCellBedrockDepth,
   computeCellRootZoneSaturation,
-  evaluateCellGroundwater,
+  evalCellGroundwaterKernel,
+  type MutableGroundwaterCell,
 } from './derivedFields';
 
 const SURFACE_WET_EPS_M = 1e-4;
 const MS_TO_MM_PER_HR = 3_600_000;
 
-interface BandAccum {
-  sum: number;
-  min: number;
-  max: number;
-  count: number;
-}
-
-function makeAccum(): BandAccum {
-  return { sum: 0, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY, count: 0 };
-}
-
-function pushAccum(acc: BandAccum, value: number): void {
-  acc.sum += value;
-  if (value < acc.min) acc.min = value;
-  if (value > acc.max) acc.max = value;
-  acc.count++;
-}
-
-function finishAccum(acc: BandAccum): StatBand {
-  if (acc.count === 0) return { mean: 0, min: 0, max: 0 };
-  return { mean: acc.sum / acc.count, min: acc.min, max: acc.max };
-}
-
-function finishOptionalAccum(acc: BandAccum): StatBand | null {
-  if (acc.count === 0) return null;
-  return { mean: acc.sum / acc.count, min: acc.min, max: acc.max };
-}
+interface BandAccum { sum: number; min: number; max: number; count: number; }
+function makeAccum(): BandAccum { return { sum: 0, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY, count: 0 }; }
+function pushAccum(a: BandAccum, v: number): void { a.sum += v; if (v < a.min) a.min = v; if (v > a.max) a.max = v; a.count++; }
+function finishAccum(a: BandAccum): StatBand { return a.count === 0 ? { mean: 0, min: 0, max: 0 } : { mean: a.sum / a.count, min: a.min, max: a.max }; }
+function finishOpt(a: BandAccum): StatBand | null { return a.count === 0 ? null : { mean: a.sum / a.count, min: a.min, max: a.max }; }
 
 /** Allocates reusable histogram scratch buffers for zero-alloc column inspection queries. */
 export function createColumnProfileScratch(): ColumnProfileScratch {
-  return {
-    matCounts: new Uint32Array(16),
-    luCounts: new Uint32Array(16),
-  };
+  return { matCounts: new Uint32Array(16), luCounts: new Uint32Array(16) };
 }
 
 /** Clamps and orders a ColumnRect into valid inclusive grid coordinates [0..nx-1, 0..ny-1]. */
@@ -68,12 +44,7 @@ export function normalizeColumnRect(rect: ColumnRect, nx: number, ny: number): C
   const bx = Math.max(0, Math.min(maxX, Math.round(rect.x1)));
   const ay = Math.max(0, Math.min(maxY, Math.round(rect.y0)));
   const by = Math.max(0, Math.min(maxY, Math.round(rect.y1)));
-  return {
-    x0: ax < bx ? ax : bx,
-    y0: ay < by ? ay : by,
-    x1: ax > bx ? ax : bx,
-    y1: ay > by ? ay : by,
-  };
+  return { x0: ax < bx ? ax : bx, y0: ay < by ? ay : by, x1: ax > bx ? ax : bx, y1: ay > by ? ay : by };
 }
 
 function computeCellInfiltrationRateMmPerHr(arena: SimStateArena, cellIdx: number): number {
@@ -86,28 +57,28 @@ function computeCellInfiltrationRateMmPerHr(arena: SimStateArena, cellIdx: numbe
   if (dz0 <= 0 || phi0 <= 0 || ks0 <= 0 || theta0 >= phi0) return 0;
   const mat = SOIL_MATERIALS[arena.layerMatId[cellIdx] ?? 0];
   if (!mat) return 0;
-
   const p = DEFAULT_INFILTRATION_PARAMS;
   const veg = VEGETATION_SPECS[arena.vegType[cellIdx] ?? 0];
   const rootScale = veg ? veg.rootMacroporeScale : 0;
-  const age = Math.max(0, arena.vegAge[cellIdx] ?? 0);
-  const fRoot = 1 + rootScale * (p.maxRootFactor - 1) * (1 - Math.exp(-age / p.rootMaturityYears));
+  const fRoot = 1 + rootScale * (p.maxRootFactor - 1) * (1 - Math.exp(-Math.max(0, arena.vegAge[cellIdx] ?? 0) / p.rootMaturityYears));
   const fCrust = computeDryCrustFactor(theta0, phi0, mat.residualTheta, p);
-  const capMs = computeGreenAmptCapacity(
-    ks0 * fCrust * fRoot,
-    mat.suctionHeadM,
-    h,
-    phi0,
-    theta0,
-    arena.cumInfil[cellIdx] ?? 0,
-    p.minCumInfilM,
-  );
+  const capMs = computeGreenAmptCapacity(ks0 * fCrust * fRoot, mat.suctionHeadM, h, phi0, theta0, arena.cumInfil[cellIdx] ?? 0, p.minCumInfilM);
   return Math.max(0, capMs * MS_TO_MM_PER_HR);
 }
 
+function argMaxUint32(counts: Uint32Array): { readonly id: number; readonly count: number } {
+  let id = 0;
+  let count = 0;
+  for (let i = 0; i < counts.length; i++) {
+    const c = counts[i]!;
+    if (c > count) { count = c; id = i; }
+  }
+  return { id, count };
+}
+
 /**
- * Pure read-only column/area inspector aggregating surface flow, 5..10 soil layers,
- * root-zone saturation, groundwater/perched depth, bedrock depth, and infiltration rate.
+ * Pure read-only column/area inspector aggregating surface flow (incl. wet-only stats),
+ * 5..10 soil layers, root-zone saturation, groundwater/perched depth, bedrock depth & infiltration rate.
  */
 export function computeColumnProfile(
   arena: SimStateArena,
@@ -116,27 +87,18 @@ export function computeColumnProfile(
 ): ColumnProfileSnapshot {
   const { nx, ny, dx, nLayers } = arena.config;
   const rect = normalizeColumnRect(rawRect, nx, ny);
-  const widthCells = rect.x1 - rect.x0 + 1;
-  const heightCells = rect.y1 - rect.y0 + 1;
-  const count = widthCells * heightCells;
+  const count = (rect.x1 - rect.x0 + 1) * (rect.y1 - rect.y0 + 1);
   const areaM2 = count * dx * dx;
 
   const { cellCount, z, h, qx, qy, snowSwe, landuseId, cumInfil, layerDz, layerPorosity, layerKs, layerTheta, layerMatId } = arena;
   const { matCounts, luCounts } = scratch;
   luCounts.fill(0);
 
-  const elevAcc = makeAccum();
-  const depthAcc = makeAccum();
-  const speedAcc = makeAccum();
-  const snowAcc = makeAccum();
-  const rootSatAcc = makeAccum();
-  const gwAcc = makeAccum();
-  const bedrockAcc = makeAccum();
-  const cumInfilAcc = makeAccum();
-  const infilRateAcc = makeAccum();
-  let vxSum = 0;
-  let vySum = 0;
-  let perchedCount = 0;
+  const elevAcc = makeAccum(), depthAcc = makeAccum(), speedAcc = makeAccum(), snowAcc = makeAccum();
+  const wetDepthAcc = makeAccum(), wetSpeedAcc = makeAccum(), rootSatAcc = makeAccum();
+  const gwAcc = makeAccum(), bedrockAcc = makeAccum(), cumInfilAcc = makeAccum(), infilRateAcc = makeAccum();
+  let vxWetSum = 0, vyWetSum = 0, perchedCount = 0;
+  const gwSlot: MutableGroundwaterCell = { depthM: NO_DEPTH_SENTINEL, perched: 0 };
 
   for (let y = rect.y0; y <= rect.y1; y++) {
     const rowOff = y * nx;
@@ -146,13 +108,17 @@ export function computeColumnProfile(
       const vx = hi > 0 ? desingularizeVelocity(hi, qx[idx] ?? 0) : 0;
       const vy = hi > 0 ? desingularizeVelocity(hi, qy[idx] ?? 0) : 0;
       const spd = Math.hypot(vx, vy);
-      vxSum += vx;
-      vySum += vy;
 
       pushAccum(elevAcc, z[idx] ?? 0);
       pushAccum(depthAcc, hi);
       pushAccum(speedAcc, spd);
       pushAccum(snowAcc, snowSwe[idx] ?? 0);
+      if (hi > SURFACE_WET_EPS_M) {
+        pushAccum(wetDepthAcc, hi);
+        pushAccum(wetSpeedAcc, spd);
+        vxWetSum += vx;
+        vyWetSum += vy;
+      }
       pushAccum(rootSatAcc, computeCellRootZoneSaturation(arena, idx));
       pushAccum(cumInfilAcc, cumInfil[idx] ?? 0);
       pushAccum(infilRateAcc, computeCellInfiltrationRateMmPerHr(arena, idx));
@@ -160,51 +126,37 @@ export function computeColumnProfile(
       const lu = landuseId[idx] ?? 0;
       if (lu < luCounts.length) luCounts[lu] = (luCounts[lu] ?? 0) + 1;
 
-      const gw = evaluateCellGroundwater(arena, idx);
-      if (gw.depthM !== NO_DEPTH_SENTINEL) pushAccum(gwAcc, gw.depthM);
-      if (gw.perched) perchedCount++;
+      evalCellGroundwaterKernel(arena, idx, gwSlot);
+      if (gwSlot.depthM !== NO_DEPTH_SENTINEL) pushAccum(gwAcc, gwSlot.depthM);
+      if (gwSlot.perched !== 0) perchedCount++;
 
       const br = computeCellBedrockDepth(arena, idx);
       if (br !== NO_DEPTH_SENTINEL) pushAccum(bedrockAcc, br);
     }
   }
 
-  let dominantLanduse = 0;
-  let dominantLuCount = 0;
-  for (let i = 0; i < luCounts.length; i++) {
-    const c = luCounts[i]!;
-    if (c > dominantLuCount) {
-      dominantLuCount = c;
-      dominantLanduse = i;
-    }
-  }
-
+  const dominantLanduse = argMaxUint32(luCounts).id;
+  const wetCount = wetDepthAcc.count;
+  const topDepthPerCell = new Float32Array(count);
   const layers: ColumnLayerSummary[] = [];
+
   for (let l = 0; l < nLayers; l++) {
     matCounts.fill(0);
-    const topAcc = makeAccum();
-    const thickAcc = makeAccum();
-    const satAcc = makeAccum();
-    let logKsSum = 0;
-    let zeroKsCount = 0;
+    const topAcc = makeAccum(), thickAcc = makeAccum(), satAcc = makeAccum();
+    let logKsSum = 0, zeroKsCount = 0, localPos = 0;
     const layerBase = l * cellCount;
 
     for (let y = rect.y0; y <= rect.y1; y++) {
       const rowOff = y * nx;
       for (let x = rect.x0; x <= rect.x1; x++) {
-        const cIdx = rowOff + x;
-        let topDepth = 0;
-        for (let k = 0; k < l; k++) {
-          const dzPrev = layerDz[k * cellCount + cIdx] ?? 0;
-          if (dzPrev > 0) topDepth += dzPrev;
-        }
-        const idx = layerBase + cIdx;
+        const idx = layerBase + rowOff + x;
+        const topDepth = topDepthPerCell[localPos]!;
         const dz = layerDz[idx] ?? 0;
+        topDepthPerCell[localPos++] = topDepth + (dz > 0 ? dz : 0);
         const phi = layerPorosity[idx] ?? 0;
         const sat = phi > 0 ? Math.max(0, Math.min(1, (layerTheta[idx] ?? 0) / phi)) : 0;
         const matId = layerMatId[idx] ?? 0;
         const ks = layerKs[idx] ?? 0;
-
         if (matId < matCounts.length) matCounts[matId] = (matCounts[matId] ?? 0) + 1;
         pushAccum(topAcc, topDepth);
         pushAccum(thickAcc, dz);
@@ -214,25 +166,15 @@ export function computeColumnProfile(
       }
     }
 
-    let dominantMaterialId = 0;
-    let dominantMatCount = 0;
-    for (let m = 0; m < matCounts.length; m++) {
-      const c = matCounts[m]!;
-      if (c > dominantMatCount) {
-        dominantMatCount = c;
-        dominantMaterialId = m;
-      }
-    }
-
-    const ksGeoMeanMs = zeroKsCount > 0 ? 0 : Math.exp(logKsSum / count);
+    const dom = argMaxUint32(matCounts);
     layers.push({
       index: l,
-      dominantMaterialId,
-      dominantFraction: count > 0 ? dominantMatCount / count : 1,
+      dominantMaterialId: dom.id,
+      dominantFraction: count > 0 ? dom.count / count : 1,
       topDepthM: finishAccum(topAcc),
       thicknessM: finishAccum(thickAcc),
       saturation: finishAccum(satAcc),
-      ksGeoMeanMs,
+      ksGeoMeanMs: zeroKsCount > 0 ? 0 : Math.exp(logKsSum / count),
     });
   }
 
@@ -244,16 +186,19 @@ export function computeColumnProfile(
       elevationM: finishAccum(elevAcc),
       waterDepthM: finishAccum(depthAcc),
       speedMs: finishAccum(speedAcc),
-      velocityXMs: count > 0 ? vxSum / count : 0,
-      velocityYMs: count > 0 ? vySum / count : 0,
+      velocityXMs: wetCount > 0 ? vxWetSum / wetCount : 0,
+      velocityYMs: wetCount > 0 ? vyWetSum / wetCount : 0,
+      wetFraction: count > 0 ? wetCount / count : 0,
+      wetWaterDepthM: finishOpt(wetDepthAcc),
+      wetSpeedMs: finishOpt(wetSpeedAcc),
       snowSweM: finishAccum(snowAcc),
       dominantLanduse,
     },
     layers,
     rootZoneSaturation: finishAccum(rootSatAcc),
-    groundwaterDepthM: finishOptionalAccum(gwAcc),
+    groundwaterDepthM: finishOpt(gwAcc),
     perchedFraction: count > 0 ? perchedCount / count : 0,
-    bedrockDepthM: finishOptionalAccum(bedrockAcc),
+    bedrockDepthM: finishOpt(bedrockAcc),
     cumInfiltrationM: finishAccum(cumInfilAcc),
     infiltrationRateMmPerHr: finishAccum(infilRateAcc),
   };

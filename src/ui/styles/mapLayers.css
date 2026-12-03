@@ -80,6 +80,10 @@
   padding: 4px 9px;
 }
 
+.hs-legend-unit {
+  text-transform: none;
+}
+
 /* Colorblind-safe Waterways swatches with pattern encoding (streaks, dots, solid, outline) */
 .hs-waterways-swatch {
   width: 18px;

@@ -32,6 +32,7 @@ export interface TelemetryHudProps {
   readonly notice: ControllerNotice | null;
   readonly showStartHint: boolean;
   readonly forceExpandHydrograph?: boolean;
+  readonly autoCollapseHydrograph?: boolean;
   readonly bottomRightSlot?: ReactNode;
   readonly onExitEditorTool: () => void;
   readonly onDismissNotice: () => void;
@@ -116,7 +117,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
   const {
     locale, t, loading, running, telemetry, v2, gaugeSpecs, gaugePeaks, hydrograph,
     hoveredCell, curtainExaggeration, activeEditorTool, gaugePendingStart, defencePendingStart,
-    defenceKind, barrierErase, notice, showStartHint, forceExpandHydrograph, bottomRightSlot,
+    defenceKind, barrierErase, notice, showStartHint, forceExpandHydrograph, autoCollapseHydrograph, bottomRightSlot,
     onExitEditorTool, onDismissNotice, onDismissStartHint, onQuickStart,
   } = props;
 
@@ -238,6 +239,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
         <Hydrograph
           locale={locale} t={t} buffer={hydrograph} gaugeSpecs={gaugeSpecs}
           forceExpanded={forceExpandHydrograph}
+          autoCollapseForInspector={autoCollapseHydrograph}
         />
         {bottomRightSlot ?? null}
       </div>

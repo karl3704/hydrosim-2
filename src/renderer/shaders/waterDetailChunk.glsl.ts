@@ -205,13 +205,20 @@ vec4 shadeWaterwaysLayer(
 }
 
 vec4 shadeOverlayWaterOutline(float depth, float channelMask, float edgeFactor) {
-  float outline = max(
-    smoothstep(0.18, 0.55, edgeFactor) * smoothstep(0.003, 0.015, depth),
-    smoothstep(0.32, 0.52, channelMask) * (1.0 - smoothstep(0.56, 0.78, channelMask)) * smoothstep(0.005, 0.03, depth)
-  );
-  float fill = smoothstep(0.015, 0.08, depth) * 0.08;
-  float alpha = clamp(max(outline * 0.78, fill), 0.0, 0.82);
-  vec3 col = mix(vec3(0.24, 0.48, 0.72), vec3(0.07, 0.22, 0.42), clamp(outline, 0.0, 1.0));
+  float depthMask = smoothstep(0.002, 0.012, depth);
+  float shoreHalo = smoothstep(0.08, 0.42, edgeFactor) * depthMask;
+  float shoreCore = smoothstep(0.32, 0.70, edgeFactor) * depthMask;
+  float bankBand = smoothstep(0.24, 0.48, channelMask) * (1.0 - smoothstep(0.56, 0.82, channelMask)) * smoothstep(0.004, 0.025, depth);
+  float bankCore = smoothstep(0.38, 0.50, channelMask) * (1.0 - smoothstep(0.54, 0.68, channelMask)) * smoothstep(0.004, 0.025, depth);
+  float halo = max(shoreHalo, bankBand);
+  float core = max(shoreCore, bankCore);
+  float fill = smoothstep(0.015, 0.08, depth) * 0.14;
+  float alpha = clamp(max(max(halo * 0.92, core * 0.96), fill), 0.0, 0.96);
+  vec3 haloCol = vec3(0.957, 0.945, 0.918); // #f4f1ea high-contrast warm halo (>= 3:1 on all 5 soil/gw steps)
+  vec3 coreCol = vec3(0.043, 0.141, 0.278); // #0b2447 crisp dark shoreline core
+  vec3 fillCol = vec3(0.86, 0.92, 0.96);
+  vec3 col = mix(fillCol, haloCol, clamp(halo * 1.15, 0.0, 1.0));
+  col = mix(col, coreCol, clamp(core * 0.72, 0.0, 0.72));
   return vec4(col, alpha);
 }
 `;

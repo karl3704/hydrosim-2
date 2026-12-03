@@ -175,20 +175,31 @@
   border-top: 1px solid var(--hs-border);
 }
 
-/* Zero-Worker-message HoverProbe tooltip */
+/* Zero-Worker-message two-line HoverProbe tooltip (never clips layer primary value) */
 .hs-hover-probe {
   position: absolute;
   z-index: 16;
   pointer-events: none;
-  max-width: 290px;
-  padding: 4px 8px;
+  max-width: 300px;
+  padding: 5px 9px;
   font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.3;
+  line-height: 1.32;
   color: var(--hs-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hs-probe-primary {
+  font-weight: 600;
+  color: var(--hs-ink);
+}
+
+.hs-probe-secondary {
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--hs-ink-secondary);
 }
 
 /* Cursor feedback in area-selection mode */

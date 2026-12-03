@@ -136,3 +136,18 @@ export function rasterizeBarrierFaceMask(
   }
   return activeFaces;
 }
+
+/** Shallow-bedrock depth threshold [m] matching the subsurface hatch & legend (Review #7 §4.1, P2-3). */
+export const SHALLOW_BEDROCK_THRESHOLD_M = 1.0;
+
+/** Returns true if at least one cell has bedrock depth in [0, thresholdM). */
+export function hasShallowBedrockCell(
+  bedrockDepthM: Float32Array,
+  thresholdM: number = SHALLOW_BEDROCK_THRESHOLD_M,
+): boolean {
+  for (let i = 0; i < bedrockDepthM.length; i++) {
+    const d = bedrockDepthM[i]!;
+    if (d >= 0 && d < thresholdM) return true;
+  }
+  return false;
+}

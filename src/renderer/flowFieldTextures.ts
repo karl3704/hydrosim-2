@@ -3,7 +3,8 @@ import { type OverlayScalarKind } from '../core/inspect/columnTypes';
 import { type BarrierSegmentSpec } from './barrierPlacement';
 import {
   BARRIER_MASK_EAST, BARRIER_MASK_NORTH, BARRIER_MASK_SOUTH, BARRIER_MASK_WEST,
-  buildChannelMaskFromDepth, CHANNEL_MASK_DEPTH_M, computeDepthMaxMips, rasterizeBarrierFaceMask,
+  buildChannelMaskFromDepth, CHANNEL_MASK_DEPTH_M, computeDepthMaxMips,
+  hasShallowBedrockCell, rasterizeBarrierFaceMask,
 } from './flowFieldPackers';
 import { createTileableNoiseTexture } from './noiseTexture';
 import { type RenderFrameTransfer } from './rendererContracts';
@@ -43,7 +44,7 @@ export class FlowFieldTextures {
   private nx = 0; private ny = 0; private dx = 0;
   private lastTerrainRevision = -1; private lastLoadEpoch = -1;
   private lastSimTimeSec: number | null = null; private lastFrameRef: RenderFrameTransfer | null = null;
-  private channelCaptured = false; private hasOverlay = false; private hasBedrock = false;
+  private channelCaptured = false; private hasOverlay = false; private hasBedrock = false; private shallowBedrock = false;
   private overlayKind: OverlayScalarKind | null = null;
   private barriers: readonly BarrierSegmentSpec[] = [];
 
@@ -82,6 +83,7 @@ export class FlowFieldTextures {
   getBedrockDepthData(): Float32Array { return this.bedrockDepthM; }
   hasOverlayData(): boolean { return this.hasOverlay; }
   hasBedrockData(): boolean { return this.hasBedrock; }
+  hasShallowBedrock(): boolean { return this.shallowBedrock; }
   getOverlayKind(): OverlayScalarKind | null { return this.overlayKind; }
   getLastFlowSummary(): WaterFlowPackSummary { return this.lastFlowSummary; }
 
@@ -127,6 +129,7 @@ export class FlowFieldTextures {
     if (isReloadOrReset) {
       this.channelCaptured = false;
       this.hasBedrock = false;
+      this.shallowBedrock = false;
     }
 
     const cellCount = this.nx * this.ny;
@@ -173,6 +176,7 @@ export class FlowFieldTextures {
       this.bedrockDepthM.set(frame.bedrockDepthM);
       this.bedrockTex!.needsUpdate = true;
       this.hasBedrock = true;
+      this.shallowBedrock = hasShallowBedrockCell(this.bedrockDepthM);
     }
 
     this.lastFlowSummary = packFlowTextureData(
@@ -201,7 +205,7 @@ export class FlowFieldTextures {
     this.disposeGridTextures();
     this.nx = nx; this.ny = ny; this.dx = dx;
     this.lastTerrainRevision = -1; this.channelCaptured = false;
-    this.hasOverlay = false; this.hasBedrock = false; this.overlayKind = null;
+    this.hasOverlay = false; this.hasBedrock = false; this.shallowBedrock = false; this.overlayKind = null;
 
     const cellCount = nx * ny;
     const m1W = Math.ceil(nx / 2), m1H = Math.ceil(ny / 2);
@@ -250,6 +254,6 @@ export class FlowFieldTextures {
     this.nx = 0; this.ny = 0; this.dx = 0;
     this.lastTerrainRevision = -1; this.lastLoadEpoch = -1; this.lastSimTimeSec = null;
     this.lastFrameRef = null; this.channelCaptured = false;
-    this.hasOverlay = false; this.hasBedrock = false; this.overlayKind = null;
+    this.hasOverlay = false; this.hasBedrock = false; this.shallowBedrock = false; this.overlayKind = null;
   }
 }

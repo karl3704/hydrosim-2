@@ -62,6 +62,7 @@ export class SimController {
   private activeLoadEpoch = 0;
   private pendingLoadCount = 0;
   private pendingCameraFocus = false;
+  private pendingLoadSameScenario = false;
   private lastV2VisualSig = '';
   private disposed = false;
   private state: SimUiState;
@@ -193,7 +194,7 @@ export class SimController {
       this.loadScenarioInternal(materializeScenarioFromBuffer(this.scenarioBuf, base, this.state.season), this.state.activePresetId, null);
       this.tutorialEvents.emit({ type: 'reset' }); return;
     }
-    this.editorCoordinator.clearPendingRollbacks(); this.pendingLoadCount++; this.lastV2VisualSig = '';
+    this.editorCoordinator.clearPendingRollbacks(); this.pendingLoadCount++; this.pendingLoadSameScenario = true; this.lastV2VisualSig = '';
     this.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(this.scenarioBuf, base.season));
     this.updateState(buildScenarioResetPatch(base, this.scenarioBuf));
     this.tutorialEvents.emit({ type: 'reset' });
@@ -282,7 +283,12 @@ export class SimController {
     this.renderer.instancedLayers?.setSceneOverlay(buildInstancedOverlayFromBuffer(buf, scenario.season));
     safeReturnFrame(this.worker, this.renderer.releaseHeldFrame?.() ?? null);
     this.pendingLoadCount++; this.tutorialEvents.resetDerived();
-    if (this.state.activeScenario?.id !== scenario.id) this.pendingCameraFocus = true;
+    const sameScenario = this.state.activeScenario?.id === scenario.id;
+    this.pendingLoadSameScenario = sameScenario;
+    if (!sameScenario) {
+      this.pendingCameraFocus = true;
+      this.inspectCoordinator.clearSelectionOnSwitch();
+    }
     resetAchievedSpeedTracker(this.speedTracker);
     this.updateState(buildScenarioLoadPatch(this.state, scenario, presetId, buf, notice));
     this.worker.loadScenario(scenario);
@@ -296,6 +302,7 @@ export class SimController {
       getActiveLoadEpoch: () => this.activeLoadEpoch, setActiveLoadEpoch: (e) => { this.activeLoadEpoch = e; },
       getPendingLoadCount: () => this.pendingLoadCount, decPendingLoadCount: () => { this.pendingLoadCount = Math.max(0, this.pendingLoadCount - 1); },
       consumePendingCameraFocus: () => { const f = this.pendingCameraFocus; this.pendingCameraFocus = false; return f; },
+      consumePendingLoadSameScenario: () => { const s = this.pendingLoadSameScenario; this.pendingLoadSameScenario = false; return s; },
       syncV2Overlay: (v2) => this.syncV2Overlay(v2),
       onScenarioLoadedSync: (same) => this.inspectCoordinator.syncAfterScenarioLoaded(same),
       updateState: (patch) => this.updateState(patch),

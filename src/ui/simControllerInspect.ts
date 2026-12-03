@@ -86,6 +86,10 @@ export class SimInspectCoordinator {
     }
   }
 
+  clearSelectionOnSwitch(): void {
+    this.host.renderer.setSelectionRect?.(null);
+  }
+
   /** Re-synchronizes active mapLayer & inspection selection after a scenario load or reset. */
   syncAfterScenarioLoaded(sameScenario: boolean): void {
     const state = this.host.getState();
@@ -99,8 +103,8 @@ export class SimInspectCoordinator {
       }
       return;
     }
+    this.host.renderer.setSelectionRect?.(state.inspectionRect);
     if (state.inspectionRect) {
-      this.host.renderer.setSelectionRect?.(state.inspectionRect);
       this.host.worker.setInspection(state.inspectionRect);
     }
   }

@@ -14,6 +14,15 @@ export interface MapLegendProps {
   readonly t: Translator;
   readonly activeLayer: MapLayerMode;
   readonly presentDefenceKinds: readonly LegendDefenceKind[];
+  readonly hasShallowBedrock?: boolean;
+}
+
+/** Preserves lowercase SI unit "m" inside uppercase legend headings (Review #9 Nit). */
+function renderLegendTitle(title: string) {
+  const parts = title.split(/(\bm\b)/);
+  return parts.map((part, idx) =>
+    part === 'm' ? <span key={idx} className="hs-legend-unit">m</span> : part,
+  );
 }
 
 const STAGE_SWATCH_CLASS: Readonly<Record<WaterwayStageId, string>> = {
@@ -73,12 +82,12 @@ export function normalizeLegendDefenceKinds(kinds: Iterable<BarrierVisualKind | 
  * Always shows exactly one legend (<= 5 entries) matching the active MapLayerMode.
  */
 export function MapLegend(props: MapLegendProps) {
-  const { t, activeLayer, presentDefenceKinds } = props;
+  const { t, activeLayer, presentDefenceKinds, hasShallowBedrock = false } = props;
 
   if (activeLayer === 'waterways') {
     return (
       <div className="hs-float-card hs-map-legend" aria-label={t('map.legend.waterwaysTitle')}>
-        <span className="hs-legend-title">{t('map.legend.waterwaysTitle')}</span>
+        <span className="hs-legend-title">{renderLegendTitle(t('map.legend.waterwaysTitle'))}</span>
         <div className="hs-legend-items">
           {WATERWAYS_STAGES.map((stage) => (
             <span key={stage.id} className="hs-legend-item">
@@ -98,7 +107,7 @@ export function MapLegend(props: MapLegendProps) {
   if (activeLayer === 'soilMoisture') {
     return (
       <div className="hs-float-card hs-map-legend" aria-label={t('map.legend.soilMoistureTitle')}>
-        <span className="hs-legend-title">{t('map.legend.soilMoistureTitle')}</span>
+        <span className="hs-legend-title">{renderLegendTitle(t('map.legend.soilMoistureTitle'))}</span>
         <div className="hs-legend-items">
           {SOIL_MOISTURE_STAGES.map((stage, idx) => (
             <span key={stage.id} className="hs-legend-item">
@@ -114,7 +123,7 @@ export function MapLegend(props: MapLegendProps) {
   if (activeLayer === 'subsurface') {
     return (
       <div className="hs-float-card hs-map-legend" aria-label={t('map.legend.subsurfaceTitle')}>
-        <span className="hs-legend-title">{t('map.legend.subsurfaceTitle')}</span>
+        <span className="hs-legend-title">{renderLegendTitle(t('map.legend.subsurfaceTitle'))}</span>
         <div className="hs-legend-items">
           {SUBSURFACE_GW_STAGES.map((stage, idx) => (
             <span key={stage.id} className="hs-legend-item">
@@ -122,10 +131,12 @@ export function MapLegend(props: MapLegendProps) {
               {t(GW_LABEL_KEYS[idx]!)}
             </span>
           ))}
-          <span className="hs-legend-item">
-            <span className="hs-legend-swatch hs-swatch-bedrock-hatch" aria-hidden="true" />
-            {t('map.legend.shallowBedrock')}
-          </span>
+          {hasShallowBedrock ? (
+            <span className="hs-legend-item">
+              <span className="hs-legend-swatch hs-swatch-bedrock-hatch" aria-hidden="true" />
+              {t('map.legend.shallowBedrock')}
+            </span>
+          ) : null}
         </div>
       </div>
     );

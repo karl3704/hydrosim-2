@@ -163,6 +163,7 @@ export class SceneManager implements RendererBridge {
   }
 
   sampleSurface(x: number, y: number): SurfaceProbeSample | null { return this.layers.sampleSurface(x, y); }
+  hasShallowBedrock(): boolean { return this.layers.hasShallowBedrock(); }
   setSelectionRect(rect: ColumnRect | null): void { this.terrainMesh.setSelectionRect(rect); }
   setHoveredCell(cell: readonly [number, number] | null, brushRadiusCells = 0.5): void { this.terrainMesh.setHoveredCell(cell, brushRadiusCells); }
   setPrimaryOrbitEnabled(enabled: boolean): void { this.cameraRig.setPrimaryOrbitEnabled(enabled); }

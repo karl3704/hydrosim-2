@@ -16,15 +16,22 @@ for (const mat of SOIL_MATERIALS) {
   }
 }
 
-/** Single-cell groundwater classification result used by both field and column-profile readers. */
+/** Mutable zero-allocation scratch slot populated by evalCellGroundwaterKernel(). */
+export interface MutableGroundwaterCell {
+  depthM: number;
+  perched: number;
+}
+
+/** Single-cell groundwater classification result used by public readers & tests. */
 export interface CellGroundwaterResult {
-  /** Depth to water table below ground surface [m], or NO_DEPTH_SENTINEL (-1) if unsaturated. */
   readonly depthM: number;
-  /** True when a saturated layer overlies at least one unsaturated permeable layer below it. */
   readonly perched: boolean;
 }
 
-/** Computes thickness-weighted root-zone saturation θ/φ in [0, 1] over [0, maxDepthM] for a single cell. */
+/**
+ * Shared single-cell kernel for thickness-weighted root-zone saturation θ/φ in [0, 1] over [0, maxDepthM].
+ * Called by both computeCellRootZoneSaturation and computeRootZoneSaturation so cell & field never diverge.
+ */
 export function computeCellRootZoneSaturation(
   arena: SimStateArena,
   cellIdx: number,
@@ -54,20 +61,24 @@ export function computeCellRootZoneSaturation(
 }
 
 /**
- * Evaluates groundwater depth below surface [m] and perched-saturation flag for a single cell
- * in a single top-down pass:
- * - Bottom-up contiguous saturated block -> phreatic water table (with smooth sub-layer interpolation)
- * - Saturated layer above an unsaturated layer -> perched water table (perched = true)
- * - No saturated layer -> NO_DEPTH_SENTINEL (-1), perched = false
+ * Shared zero-allocation single-pass cell kernel for groundwater depth [m] and perched status.
+ * Writes directly into `out` so both evaluateCellGroundwater and computeGroundwaterDepth share one rule:
+ * - Bottom-up contiguous saturated block -> phreatic water table (smooth sub-layer interpolation above)
+ * - Saturated layer above an unsaturated layer -> perched water table (perched = 1)
+ * - No saturated layer -> NO_DEPTH_SENTINEL (-1), perched = 0
  */
-export function evaluateCellGroundwater(arena: SimStateArena, cellIdx: number): CellGroundwaterResult {
+export function evalCellGroundwaterKernel(
+  arena: SimStateArena,
+  cellIdx: number,
+  out: MutableGroundwaterCell,
+): void {
   const { nLayers } = arena.config;
   const { cellCount, layerDz, layerPorosity, layerTheta, layerMatId } = arena;
 
   let cumDepth = 0;
   let firstSat = -1;
   let firstSatDepth = 0;
-  let perched = false;
+  let perched = 0;
   let phreaticTop = -1;
   let phreaticTopDepth = 0;
   let inBottomSat = false;
@@ -81,7 +92,7 @@ export function evaluateCellGroundwater(arena: SimStateArena, cellIdx: number): 
         if (firstSat < 0) { firstSat = l; firstSatDepth = cumDepth; }
         if (!inBottomSat) { inBottomSat = true; phreaticTop = l; phreaticTopDepth = cumDepth; }
       } else {
-        if (firstSat >= 0) perched = true;
+        if (firstSat >= 0) perched = 1;
         inBottomSat = false;
         phreaticTop = -1;
       }
@@ -89,8 +100,15 @@ export function evaluateCellGroundwater(arena: SimStateArena, cellIdx: number): 
     if (dz > 0) cumDepth += dz;
   }
 
-  if (firstSat < 0) return { depthM: NO_DEPTH_SENTINEL, perched: false };
-  if (perched) return { depthM: firstSatDepth, perched: true };
+  out.perched = perched;
+  if (firstSat < 0) {
+    out.depthM = NO_DEPTH_SENTINEL;
+    return;
+  }
+  if (perched !== 0) {
+    out.depthM = firstSatDepth;
+    return;
+  }
 
   let depth = phreaticTopDepth;
   if (phreaticTop > 0) {
@@ -104,12 +122,22 @@ export function evaluateCellGroundwater(arena: SimStateArena, cellIdx: number): 
       const thetaAbove = layerTheta[aboveIdx]!;
       const span = phiAbove - fc;
       if (span > 1e-4 && thetaAbove > fc + 1e-4) {
-        const frac = Math.min(1, (thetaAbove - fc) / span);
-        depth = Math.max(0, depth - frac * dzAbove);
+        let frac = (thetaAbove - fc) / span;
+        if (frac > 1) frac = 1;
+        depth -= frac * dzAbove;
+        if (depth < 0) depth = 0;
       }
     }
   }
-  return { depthM: depth, perched: false };
+  out.depthM = depth;
+}
+
+const SHARED_GW_SCRATCH: MutableGroundwaterCell = { depthM: NO_DEPTH_SENTINEL, perched: 0 };
+
+/** Evaluates groundwater depth & perched flag for one cell using the shared kernel. */
+export function evaluateCellGroundwater(arena: SimStateArena, cellIdx: number): CellGroundwaterResult {
+  evalCellGroundwaterKernel(arena, cellIdx, SHARED_GW_SCRATCH);
+  return { depthM: SHARED_GW_SCRATCH.depthM, perched: SHARED_GW_SCRATCH.perched !== 0 };
 }
 
 /** Computes cumulative thickness [m] down to the top of the first BEDROCK layer, or -1 if absent. */
@@ -126,118 +154,40 @@ export function computeCellBedrockDepth(arena: SimStateArena, cellIdx: number): 
   return NO_DEPTH_SENTINEL;
 }
 
-/**
- * Zero-allocation field writer for thickness-weighted root-zone saturation (0..1 m) across all cells.
- * Performance target: 256² × 6 layers in < 3 ms on Node.
- */
+/** Zero-allocation field writer for root-zone saturation (0..1 m); 256² × 6 runs < 3 ms in Node. */
 export function computeRootZoneSaturation(
   arena: SimStateArena,
   out: Float32Array,
   maxDepthM: number = ROOT_ZONE_DEPTH_M,
 ): Float32Array {
-  const { nLayers } = arena.config;
-  const { cellCount, layerDz, layerPorosity, layerTheta } = arena;
+  const { cellCount } = arena;
   if (out.length < cellCount) {
     throw new RangeError(`Root-zone output length (${out.length}) < cellCount (${cellCount}).`);
   }
   for (let i = 0; i < cellCount; i++) {
-    let depth = 0;
-    let weightedSat = 0;
-    let totalWeight = 0;
-    for (let l = 0; l < nLayers; l++) {
-      const idx = l * cellCount + i;
-      const dz = layerDz[idx]!;
-      if (dz <= 0) continue;
-      const rem = maxDepthM - depth;
-      if (rem <= 0) break;
-      const slice = dz < rem ? dz : rem;
-      const phi = layerPorosity[idx]!;
-      let sat = phi > 0 ? layerTheta[idx]! / phi : 0;
-      if (sat < 0) sat = 0;
-      else if (sat > 1) sat = 1;
-      weightedSat += sat * slice;
-      totalWeight += slice;
-      depth += dz;
-    }
-    out[i] = totalWeight > 0 ? weightedSat / totalWeight : 0;
+    out[i] = computeCellRootZoneSaturation(arena, i, maxDepthM);
   }
   return out;
 }
 
-/**
- * Single-pass zero-allocation field writer for groundwater depth below ground surface [m].
- * Writes NO_DEPTH_SENTINEL (-1) where no layer is saturated and optionally marks perched cells.
- */
+/** Zero-allocation field writer for groundwater depth [m] using the shared single-pass cell kernel. */
 export function computeGroundwaterDepth(
   arena: SimStateArena,
   outDepthM: Float32Array,
   outPerched?: Uint8Array | null,
 ): Float32Array {
-  const { nLayers } = arena.config;
-  const { cellCount, layerDz, layerPorosity, layerTheta, layerMatId } = arena;
+  const { cellCount } = arena;
   if (outDepthM.length < cellCount) {
     throw new RangeError(`Groundwater output length (${outDepthM.length}) < cellCount (${cellCount}).`);
   }
   if (outPerched && outPerched.length < cellCount) {
     throw new RangeError(`Perched output length (${outPerched.length}) < cellCount (${cellCount}).`);
   }
-
+  const slot = SHARED_GW_SCRATCH;
   for (let i = 0; i < cellCount; i++) {
-    let cumDepth = 0;
-    let firstSat = -1;
-    let firstSatDepth = 0;
-    let perched = 0;
-    let phreaticTop = -1;
-    let phreaticTopDepth = 0;
-    let inBottomSat = false;
-
-    for (let l = 0; l < nLayers; l++) {
-      const idx = l * cellCount + i;
-      const dz = layerDz[idx]!;
-      const phi = layerPorosity[idx]!;
-      if (dz > 0 && phi > 0) {
-        if (layerTheta[idx]! >= phi * GROUNDWATER_SAT_THRESHOLD) {
-          if (firstSat < 0) { firstSat = l; firstSatDepth = cumDepth; }
-          if (!inBottomSat) { inBottomSat = true; phreaticTop = l; phreaticTopDepth = cumDepth; }
-        } else {
-          if (firstSat >= 0) perched = 1;
-          inBottomSat = false;
-          phreaticTop = -1;
-        }
-      }
-      if (dz > 0) cumDepth += dz;
-    }
-
-    if (outPerched) outPerched[i] = perched;
-    if (firstSat < 0) {
-      outDepthM[i] = NO_DEPTH_SENTINEL;
-      continue;
-    }
-    if (perched !== 0) {
-      outDepthM[i] = firstSatDepth;
-      continue;
-    }
-
-    let depth = phreaticTopDepth;
-    if (phreaticTop > 0) {
-      const aboveIdx = (phreaticTop - 1) * cellCount + i;
-      const dzAbove = layerDz[aboveIdx]!;
-      const phiAbove = layerPorosity[aboveIdx]!;
-      if (dzAbove > 0 && phiAbove > 0) {
-        const matId = layerMatId[aboveIdx]!;
-        const fcRaw = matId < 16 ? MAT_FIELD_CAPACITY[matId]! : phiAbove;
-        const fc = fcRaw < phiAbove ? fcRaw : phiAbove;
-        const thetaAbove = layerTheta[aboveIdx]!;
-        const span = phiAbove - fc;
-        if (span > 1e-4 && thetaAbove > fc + 1e-4) {
-          let frac = (thetaAbove - fc) / span;
-          if (frac > 1) frac = 1;
-          depth -= frac * dzAbove;
-          if (depth < 0) depth = 0;
-        }
-      }
-    }
-    outDepthM[i] = depth;
+    evalCellGroundwaterKernel(arena, i, slot);
+    outDepthM[i] = slot.depthM;
+    if (outPerched) outPerched[i] = slot.perched;
   }
   return outDepthM;
 }

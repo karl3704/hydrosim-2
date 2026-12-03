@@ -133,7 +133,7 @@ export class FrameBufferPool {
       }
       return recycled;
     }
-    this.allocatedOverlayCount = Math.min(this.maxOverlaySlots + 1, this.allocatedOverlayCount + 1);
+    this.allocatedOverlayCount++;
     return new Float32Array(this.cellCount);
   }
 
