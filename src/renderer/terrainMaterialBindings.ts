@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mapLayerModeToUniform, type MapLayerMode } from './mapLayers';
 import { type QualityPresetConfig } from './rendererContracts';
 
 export interface TerrainLightingConfig {
@@ -71,4 +72,12 @@ export function applyTerrainAnimTimeUniform(
 ): void {
   if (!material || !material.uniforms.uTime) return;
   material.uniforms.uTime.value = animTimeSec;
+}
+
+export function applyTerrainMapLayerUniform(
+  material: THREE.ShaderMaterial | null,
+  mode: MapLayerMode,
+): void {
+  if (!material || !material.uniforms.uMapLayerMode) return;
+  material.uniforms.uMapLayerMode.value = mapLayerModeToUniform(mode);
 }

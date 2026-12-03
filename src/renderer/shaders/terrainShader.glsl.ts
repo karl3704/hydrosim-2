@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mapLayerModeToUniform, type MapLayerMode } from '../mapLayers';
 import { WET_FILM_GLSL_CHUNK } from './wetFilmChunk.glsl';
 
 /**
@@ -72,6 +73,7 @@ uniform vec3 uGroundColor;
 uniform vec3 uFogColor;
 uniform vec2 uFogRange;
 uniform float uDetailNoiseStrength;
+uniform float uMapLayerMode;
 uniform vec2 uHoveredCell;
 uniform float uHasHoveredCell;
 uniform float uBrushRadius;
@@ -147,21 +149,26 @@ void main() {
 
   vec3 sunDir = normalize(uSunDirection);
   vec3 viewDir = normalize(cameraPosition - vWorldPos);
-  float ndotl = max(dot(litNormal, sunDir), 0.0);
-  float hemiFactor = clamp(litNormal.y * 0.5 + 0.5, 0.0, 1.0);
-
-  vec3 groundAmb = mix(uGroundColor, vec3(0.68, 0.76, 0.86), snowMask * 0.72);
-  vec3 ambient = mix(groundAmb, uSkyColor, hemiFactor) * (0.58 + 0.14 * snowMask);
-  vec3 diffuse = uSunColor * ndotl * 0.92;
-
-  // Wet-soil specular glint + subtle crisp snow sheen
-  vec3 halfVec = normalize(sunDir + viewDir);
-  float specPow = mix(14.0, 48.0, moisture);
-  float wetSpec = pow(max(dot(litNormal, halfVec), 0.0), specPow) * smoothstep(0.45, 1.0, moisture) * 0.24 * (1.0 - snowMask);
-  float snowSpec = pow(max(dot(litNormal, halfVec), 0.0), 32.0) * snowMask * 0.14;
-
-  vec3 color = albedo * (ambient + diffuse) + uSunColor * (wetSpec + snowSpec);
-  color = applyWetFilmShading(color, litNormal, viewDir, sunDir, vWorldPos, vGridCoord, snowMask);
+  vec3 color;
+  if (uMapLayerMode > 0.5) {
+    // Neutral Swiss warm-paper hillshade (#efece6) for analytical Waterways map layer
+    float hillNdotL = max(dot(normal, sunDir), 0.0);
+    float shade = 0.76 + 0.26 * hillNdotL - slope * 0.14;
+    color = vec3(0.937, 0.925, 0.902) * clamp(shade, 0.62, 1.04);
+    color = applyWetFilmShading(color, normal, viewDir, sunDir, vWorldPos, vGridCoord, 0.0);
+  } else {
+    float ndotl = max(dot(litNormal, sunDir), 0.0);
+    float hemiFactor = clamp(litNormal.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 groundAmb = mix(uGroundColor, vec3(0.68, 0.76, 0.86), snowMask * 0.72);
+    vec3 ambient = mix(groundAmb, uSkyColor, hemiFactor) * (0.58 + 0.14 * snowMask);
+    vec3 diffuse = uSunColor * ndotl * 0.92;
+    vec3 halfVec = normalize(sunDir + viewDir);
+    float specPow = mix(14.0, 48.0, moisture);
+    float wetSpec = pow(max(dot(litNormal, halfVec), 0.0), specPow) * smoothstep(0.45, 1.0, moisture) * 0.24 * (1.0 - snowMask);
+    float snowSpec = pow(max(dot(litNormal, halfVec), 0.0), 32.0) * snowMask * 0.14;
+    color = albedo * (ambient + diffuse) + uSunColor * (wetSpec + snowSpec);
+    color = applyWetFilmShading(color, litNormal, viewDir, sunDir, vWorldPos, vGridCoord, snowMask);
+  }
 
   // Optional editor cell / brush radius preview highlight
   if (uHasHoveredCell > 0.5) {
@@ -201,6 +208,7 @@ export interface TerrainMaterialParams {
   readonly dx: number;
   readonly verticalExaggeration: number;
   readonly detailNoiseStrength: number;
+  readonly mapLayerMode?: MapLayerMode;
 }
 
 export function createTerrainShaderMaterial(params: TerrainMaterialParams): THREE.ShaderMaterial {
@@ -226,6 +234,7 @@ export function createTerrainShaderMaterial(params: TerrainMaterialParams): THRE
       uFogColor: { value: new THREE.Color(0xcfe0ee) },
       uFogRange: { value: new THREE.Vector2(maxSpan * 1.1, maxSpan * 3.8) },
       uDetailNoiseStrength: { value: params.detailNoiseStrength },
+      uMapLayerMode: { value: mapLayerModeToUniform(params.mapLayerMode ?? 'realistic') },
       uHoveredCell: { value: new THREE.Vector2(-1, -1) },
       uHasHoveredCell: { value: 0.0 },
       uBrushRadius: { value: 0.5 },

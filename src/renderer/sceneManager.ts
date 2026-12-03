@@ -3,6 +3,7 @@ import { CameraRig } from './cameraRig';
 import { FlowFieldTextures } from './flowFieldTextures';
 import { GeologyCurtain } from './geologyCurtain';
 import { InstancedLayers } from './instancedLayers';
+import { type MapLayerMode } from './mapLayers';
 import { PrecipitationLayer } from './precipitationLayer';
 import {
   getQualityPreset, type QualityPresetConfig, type QualityPresetId,
@@ -46,6 +47,7 @@ export class SceneManager implements RendererBridge {
   private readonly autoStartLoop: boolean;
 
   private quality: QualityPresetConfig;
+  private mapLayerMode: MapLayerMode = 'realistic';
   private renderer: THREE.WebGLRenderer | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private heldFrame: RenderFrameTransfer | null = null;
@@ -184,6 +186,12 @@ export class SceneManager implements RendererBridge {
   setPrimaryOrbitEnabled(enabled: boolean): void { this.cameraRig.setPrimaryOrbitEnabled(enabled); }
   setOnUserCameraMove(cb: (() => void) | null): void { this.cameraRig.setOnUserCameraMove(cb); }
   setSimulationRunning(running: boolean): void { this.precipitationLayer.setSimulationRunning(running); }
+  getMapLayerMode(): MapLayerMode { return this.mapLayerMode; }
+  setMapLayerMode(mode: MapLayerMode): void {
+    this.mapLayerMode = mode;
+    this.terrainMesh.setMapLayerMode(mode);
+    this.waterSurface.setMapLayerMode(mode);
+  }
   getCurtainExaggeration(): number { return this.geologyCurtain.getCurtainExaggeration(); }
   setCurtainExaggeration(factor: number): void { this.geologyCurtain.setCurtainExaggeration(factor); }
   focusTerrain(): void {

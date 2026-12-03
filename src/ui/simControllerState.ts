@@ -8,6 +8,7 @@ import { type LocalizedText, type ScenarioFileV1 } from '../io/scenarioTypes';
 import { type PresetId } from '../presets/presetRegistry';
 import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
+import { type MapLayerMode } from '../renderer/mapLayers';
 import { type QualityPresetId, type RendererBridge } from '../renderer/rendererContracts';
 import { type DamageBaselineRecord, type V2TelemetrySnapshot } from '../worker/protocol';
 import {
@@ -107,6 +108,7 @@ export interface SimUiState {
   readonly achievedSpeedMultiplier: number | null;
   readonly season: Season;
   readonly quality: QualityPresetId;
+  readonly mapLayer: MapLayerMode;
   readonly curtainExaggeration: number;
   readonly telemetry: TelemetrySnapshot | null;
   readonly v2: V2TelemetrySnapshot | null;
@@ -146,6 +148,7 @@ export interface SceneControllerTarget extends RendererBridge {
   setPrimaryOrbitEnabled?(enabled: boolean): void;
   setOnUserCameraMove?(cb: (() => void) | null): void;
   setSimulationRunning?(running: boolean): void;
+  setMapLayerMode?(mode: MapLayerMode): void;
   getCurtainExaggeration?(): number;
   setCurtainExaggeration?(factor: number): void;
 }
@@ -156,7 +159,7 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
   return {
     activeScenario: null, activePresetId: null, loading: false, running: false,
     speedMultiplier: DEFAULT_UI_SPEED_MULTIPLIER, achievedSpeedMultiplier: null,
-    season: 'summer', quality: initialQuality, curtainExaggeration: DEFAULT_CURTAIN_EXAGGERATION,
+    season: 'summer', quality: initialQuality, mapLayer: 'realistic', curtainExaggeration: DEFAULT_CURTAIN_EXAGGERATION,
     telemetry: null, v2: null, baselineDamageEur: null, baselineRecord: null,
     roiReturnPeriodMode: 100, budgetCapEur: null, snowInitMm: 0, gaugePeaks: {},
     hydrograph: createHydrographBuffer(), terrainRevision: 0, frameCount: 0, hoveredCell: null,

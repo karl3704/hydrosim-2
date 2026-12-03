@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { mapLayerModeToUniform, type MapLayerMode } from '../mapLayers';
+import { type QualityPresetId } from '../rendererContracts';
 import { WATER_ALPHA_FEATHER_M, WATER_BARRIER_STEP_M, WATER_DRY_THRESHOLD_M } from '../waterMath';
+import { buildWaterDetailChunk, WATER_SUBSTRATE_AND_LAYERS_GLSL } from './waterDetailChunk.glsl';
 
 export {
   computeBeerLambertColor,
@@ -116,20 +119,29 @@ void main() {
 }
 `;
 
-export const WATER_FRAGMENT_SHADER = /* glsl */ `
+/** Builds the quality-tiered GLSL ES 3.0 water fragment shader (0 hash21 calls on all tiers). */
+export function buildWaterFragmentShader(quality: QualityPresetId = 'balanced'): string {
+  const detailChunk = buildWaterDetailChunk(quality);
+  return /* glsl */ `
 precision highp float;
 
 uniform sampler2D uElevationTex;
 uniform sampler2D uFlowTex;
 uniform sampler2D uChannelMaskTex;
 uniform sampler2D uBarrierMaskTex;
+uniform sampler2D uNoiseTex;
+uniform sampler2D uSedimentPaletteTex;
+uniform sampler2D uTopSoilTex;
+uniform sampler2D uLanduseTex;
 uniform vec2 uGridSize;
+uniform float uCellSize;
 uniform float uTime;
 uniform float uDryThreshold;
 uniform float uFeatherDepth;
 uniform float uBarrierStepM;
 uniform float uReflectionsEnabled;
 uniform float uDetailStrength;
+uniform float uMapLayerMode;
 uniform vec3 uSunDirection;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
@@ -147,32 +159,8 @@ in float vSpeed;
 in float vEdge;
 out vec4 fragColor;
 
-float hash21(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-
-float valueNoise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float flowNoise(vec2 xz, vec2 vel, float t) {
-  float p0 = fract(t * 0.35);
-  float p1 = fract(t * 0.35 + 0.5);
-  float blend = abs(2.0 * p0 - 1.0);
-  vec2 uv0 = xz - vel * (p0 * 1.6);
-  vec2 uv1 = xz - vel * (p1 * 1.6);
-  float n0 = valueNoise(uv0) * 0.65 + valueNoise(uv0 * 2.17 + vec2(7.3, 11.1)) * 0.35;
-  float n1 = valueNoise(uv1) * 0.65 + valueNoise(uv1 * 2.17 + vec2(7.3, 11.1)) * 0.35;
-  return mix(n0, n1, blend);
-}
+${detailChunk}
+${WATER_SUBSTRATE_AND_LAYERS_GLSL}
 
 float checkBarrierFace(ivec2 cA, ivec2 cB, int bitFlag, float fracPos, out bool clip) {
   clip = false;
@@ -219,14 +207,17 @@ void main() {
   if (barrierClip) discard;
 
   float channelMask = clamp(texture(uChannelMaskTex, vUv).r, 0.0, 1.0);
-  vec2 advVel = vVelocity * min(1.0, 6.0 / max(vSpeed, 1e-4));
-  vec2 baseCoord = vWorldPos.xz * 0.42;
-  float nC = flowNoise(baseCoord, advVel, uTime);
-  float nX = flowNoise(baseCoord + vec2(0.18, 0.0), advVel, uTime);
-  float nZ = flowNoise(baseCoord + vec2(0.0, 0.18), advVel, uTime);
-  float waveAmp = uDetailStrength * (0.045 + 0.085 * clamp(vSpeed, 0.0, 2.0)) * smoothstep(0.002, 0.08, vDepth);
-  vec3 n = normalize(vNormal + vec3((nC - nX) * waveAmp * 4.0, 0.0, (nC - nZ) * waveAmp * 4.0));
+  WaterDetailSample detail = sampleWaterDetail(vWorldPos.xz, vVelocity, vSpeed, vDepth, uTime);
 
+  if (uMapLayerMode > 0.5) {
+    vec4 wCol = shadeWaterwaysLayer(vWorldPos, vDepth, vSpeed, channelMask, detail.streak, detail.edgeJitter);
+    if (wCol.a <= 0.008) discard;
+    float fogW = smoothstep(uFogRange.x, uFogRange.y, length(cameraPosition - vWorldPos));
+    fragColor = vec4(mix(wCol.rgb, uFogColor, fogW * 0.45), wCol.a);
+    return;
+  }
+
+  vec3 n = normalize(vNormal + vec3(detail.normalOffset.x, 0.0, detail.normalOffset.y));
   vec3 trans = exp(-vec3(1.15, 0.42, 0.24) * vDepth);
   vec3 deepCol = mix(vec3(0.09, 0.25, 0.35), vec3(0.04, 0.19, 0.38), channelMask);
   vec3 shalCol = mix(vec3(0.23, 0.56, 0.60), vec3(0.16, 0.50, 0.66), channelMask);
@@ -234,14 +225,20 @@ void main() {
   float bankRim = smoothstep(0.16, 0.48, channelMask) * (1.0 - smoothstep(0.52, 0.84, channelMask));
   cleanCol = mix(cleanCol, vec3(0.10, 0.34, 0.48), bankRim * 0.28);
 
-  float turbidity = clamp(vSpeed / 3.0, 0.0, 1.0) * smoothstep(0.03, 0.40, vDepth);
-  vec3 bodyCol = mix(cleanCol, vec3(0.33, 0.28, 0.19), turbidity * 0.65);
+  vec4 subTurb = sampleUpstreamSubstrateTurbidity(vUv, vVelocity, vSpeed, vDepth);
+  float turbidity = subTurb.a;
+  vec3 bodyCol = mix(cleanCol, subTurb.rgb, turbidity * 0.78);
+  bodyCol = mix(bodyCol, bodyCol * 1.18 + vec3(0.06, 0.09, 0.11), detail.streak * 0.42);
 
-  float fastFoam = smoothstep(0.45, 2.6, vSpeed);
-  float frontFoam = clamp(vEdge, 0.0, 1.0) * smoothstep(0.05, 0.25, vSpeed) * 0.58;
-  float barrierFoam = barrierStep * 0.72;
-  float foamPat = smoothstep(0.32, 0.76, flowNoise(vWorldPos.xz * 0.85, advVel * 1.15, uTime));
-  float foam = clamp((fastFoam * 0.85 + frontFoam) * (0.45 + 0.55 * foamPat) + barrierFoam * (0.65 + 0.35 * foamPat), 0.0, 0.92);
+  float superCrit = smoothstep(1.0, 1.85, detail.froude) * smoothstep(0.015, 0.08, vDepth) * smoothstep(0.45, 1.1, vSpeed);
+  float rapidFoam = smoothstep(1.25, 2.8, vSpeed) * smoothstep(0.02, 0.10, vDepth) * 0.55;
+  float frontFoam = clamp(vEdge, 0.0, 1.0) * smoothstep(0.05, 0.25, vSpeed) * 0.62;
+  float barrierFoam = barrierStep * 0.78;
+  float foam = clamp(
+    (max(superCrit * 0.78, rapidFoam) + frontFoam) * (0.28 + 0.72 * detail.foamMask) +
+    barrierFoam * (0.52 + 0.48 * detail.foamMask),
+    0.0, 0.92
+  );
 
   vec3 sunDir = normalize(uSunDirection);
   vec3 viewDir = normalize(cameraPosition - vWorldPos);
@@ -250,24 +247,21 @@ void main() {
   vec3 diffuse = uSunColor * ndotl * 0.82;
   vec3 litBody = bodyCol * (ambient + diffuse);
 
-  float fresnel = (0.02 + 0.98 * pow(1.0 - clamp(dot(n, viewDir), 0.0, 1.0), 5.0)) * uReflectionsEnabled;
-  vec3 reflDir = reflect(-viewDir, n);
-  vec3 skyRefl = mix(uFogColor, uSkyColor * 1.12, clamp(reflDir.y * 1.4, 0.0, 1.0));
-  vec3 halfVec = normalize(sunDir + viewDir);
-  float spec = pow(max(dot(n, halfVec), 0.0), mix(96.0, 210.0, uReflectionsEnabled)) * mix(0.32, 0.85, uReflectionsEnabled);
+  vec3 color = applyWaterSurfaceReflections(litBody, n, viewDir, sunDir);
+  color = mix(color, vec3(0.95, 0.97, 0.99) * (ambient + diffuse * 0.9 + 0.16), foam);
 
-  vec3 color = mix(litBody, skyRefl, fresnel * 0.72) + uSunColor * spec;
-  color = mix(color, vec3(0.94, 0.97, 0.99) * (ambient + diffuse * 0.9 + 0.16), foam);
-
-  float edgeNoise = (valueNoise(vWorldPos.xz * 0.9) - 0.5) * min(vDepth * 0.30, 0.0025);
+  float edgeNoise = detail.edgeJitter * min(vDepth * 0.30, 0.0025);
   float feather = smoothstep(uDryThreshold, uFeatherDepth, vDepth + edgeNoise);
   float baseMinAlpha = mix(0.34, 0.48, channelMask);
-  float alpha = clamp(mix(baseMinAlpha, 0.95, 1.0 - exp(-3.4 * vDepth)) * feather + (turbidity * 0.12 + foam * 0.38) * feather, 0.0, 0.97);
+  float alpha = clamp(mix(baseMinAlpha, 0.95, 1.0 - exp(-3.4 * vDepth)) * feather + (turbidity * 0.14 + foam * 0.38) * feather, 0.0, 0.97);
   if (alpha <= 0.008) discard;
   float fog = smoothstep(uFogRange.x, uFogRange.y, length(cameraPosition - vWorldPos));
   fragColor = vec4(mix(color, uFogColor, fog * 0.85), alpha);
 }
 `;
+}
+
+export const WATER_FRAGMENT_SHADER = buildWaterFragmentShader('balanced');
 
 export interface WaterMaterialParams {
   readonly elevationTex: THREE.DataTexture;
@@ -276,12 +270,18 @@ export interface WaterMaterialParams {
   readonly depthMip2Tex: THREE.DataTexture;
   readonly channelMaskTex: THREE.DataTexture;
   readonly barrierMaskTex: THREE.DataTexture;
+  readonly noiseTex: THREE.DataTexture;
+  readonly sedimentPaletteTex: THREE.DataTexture;
+  readonly topSoilTex: THREE.DataTexture;
+  readonly landuseTex: THREE.DataTexture;
   readonly nx: number;
   readonly ny: number;
   readonly dx: number;
   readonly verticalExaggeration: number;
+  readonly qualityPreset: QualityPresetId;
   readonly reflectionsEnabled: boolean;
   readonly detailStrength: number;
+  readonly mapLayerMode?: MapLayerMode;
   readonly lodLevel?: number;
 }
 
@@ -290,7 +290,7 @@ export function createWaterShaderMaterial(params: WaterMaterialParams): THREE.Sh
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: WATER_VERTEX_SHADER,
-    fragmentShader: WATER_FRAGMENT_SHADER,
+    fragmentShader: buildWaterFragmentShader(params.qualityPreset),
     transparent: true, depthWrite: false, depthTest: true,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     uniforms: {
@@ -300,6 +300,10 @@ export function createWaterShaderMaterial(params: WaterMaterialParams): THREE.Sh
       uDepthMip2Tex: { value: params.depthMip2Tex },
       uChannelMaskTex: { value: params.channelMaskTex },
       uBarrierMaskTex: { value: params.barrierMaskTex },
+      uNoiseTex: { value: params.noiseTex },
+      uSedimentPaletteTex: { value: params.sedimentPaletteTex },
+      uTopSoilTex: { value: params.topSoilTex },
+      uLanduseTex: { value: params.landuseTex },
       uGridSize: { value: new THREE.Vector2(params.nx, params.ny) },
       uCellSize: { value: params.dx },
       uVerticalExaggeration: { value: params.verticalExaggeration },
@@ -310,6 +314,7 @@ export function createWaterShaderMaterial(params: WaterMaterialParams): THREE.Sh
       uTime: { value: 0 },
       uReflectionsEnabled: { value: params.reflectionsEnabled ? 1.0 : 0.0 },
       uDetailStrength: { value: params.detailStrength },
+      uMapLayerMode: { value: mapLayerModeToUniform(params.mapLayerMode ?? 'realistic') },
       uSunDirection: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() },
       uSunColor: { value: new THREE.Color(0xfff6e5) },
       uSkyColor: { value: new THREE.Color(0xaecae6) },

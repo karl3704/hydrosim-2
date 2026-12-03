@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FlowFieldTextures } from './flowFieldTextures';
+import { type MapLayerMode } from './mapLayers';
 import { type QualityPresetConfig, type RenderFrameTransfer } from './rendererContracts';
 import { createTerrainShaderMaterial } from './shaders/terrainShader.glsl';
 import {
@@ -8,7 +9,7 @@ import {
 } from './terrainChunks';
 import {
   applyTerrainAnimTimeUniform, applyTerrainHoverUniforms, applyTerrainLightingUniforms,
-  applyTerrainQualityUniforms, makeTerrainDataTex, type TerrainLightingConfig,
+  applyTerrainMapLayerUniform, applyTerrainQualityUniforms, makeTerrainDataTex, type TerrainLightingConfig,
 } from './terrainMaterialBindings';
 import {
   bakeTerrainBaseColorRgba, clamp01, createTerrainGridMetrics, type TerrainGridMetrics,
@@ -59,6 +60,7 @@ export class TerrainMesh {
   private material: THREE.ShaderMaterial | null = null;
   private chunks: TerrainChunkNode[] = [];
   private detailNoiseStrength = 0.8;
+  private mapLayerMode: MapLayerMode = 'realistic';
   private lastLighting: TerrainLightingConfig | null = null;
 
   constructor(sharedFlowField?: FlowFieldTextures) {
@@ -135,6 +137,11 @@ export class TerrainMesh {
   }
 
   setAnimTime(animTimeSec: number): void { applyTerrainAnimTimeUniform(this.material, animTimeSec); }
+  getMapLayerMode(): MapLayerMode { return this.mapLayerMode; }
+  setMapLayerMode(mode: MapLayerMode): void {
+    this.mapLayerMode = mode;
+    applyTerrainMapLayerUniform(this.material, mode);
+  }
 
   setQualityPreset(quality: QualityPresetConfig): void {
     this.detailNoiseStrength = quality.detailNoiseStrength;
@@ -182,6 +189,7 @@ export class TerrainMesh {
       flowTex: this.flowField.getFlowTex()!,
       nx, ny, dx, verticalExaggeration: this.metrics.verticalExaggeration,
       detailNoiseStrength: this.detailNoiseStrength,
+      mapLayerMode: this.mapLayerMode,
     });
     if (this.lastLighting) applyTerrainLightingUniforms(this.material, this.lastLighting);
 

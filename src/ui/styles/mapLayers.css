@@ -1,0 +1,118 @@
+/* ── Bottom-Right Map Layer Switcher & Context-Sensitive Legend ─────────── */
+.hs-map-dock {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: min(420px, 100%);
+}
+
+.hs-layer-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+}
+
+.hs-layer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: calc(var(--hs-radius) - 2px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hs-ink-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.hs-layer-btn:hover {
+  color: var(--hs-ink);
+  background: var(--hs-surface-subtle);
+}
+
+.hs-layer-btn:focus-visible {
+  outline: 2px solid var(--hs-accent);
+  outline-offset: 1px;
+}
+
+.hs-layer-btn.is-active {
+  background: var(--hs-accent-soft);
+  border-color: var(--hs-accent-border);
+  color: var(--hs-accent-strong);
+  font-weight: 600;
+}
+
+.hs-layer-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 3px;
+  border: 1px solid var(--hs-border-strong);
+  background: var(--hs-surface-raised);
+  color: var(--hs-ink-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.hs-layer-btn.is-active .hs-layer-key {
+  border-color: var(--hs-accent-border);
+  color: var(--hs-accent-strong);
+}
+
+.hs-legend-note {
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--hs-ink-muted);
+}
+
+.hs-legend-note-card {
+  padding: 4px 9px;
+}
+
+/* Colorblind-safe Waterways swatches with pattern encoding (streaks, dots, solid, outline) */
+.hs-waterways-swatch {
+  width: 18px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.hs-swatch-slope-runoff {
+  background-image: repeating-linear-gradient(
+    -25deg,
+    rgba(255, 255, 255, 0.58) 0 1.5px,
+    transparent 1.5px 4.5px
+  );
+}
+
+.hs-swatch-ponded-rain {
+  background-image: radial-gradient(
+    circle at 3px 3px,
+    rgba(18, 48, 86, 0.55) 1.2px,
+    transparent 1.4px
+  );
+  background-size: 6px 5px;
+}
+
+.hs-swatch-overbank {
+  background-image: none;
+}
+
+.hs-swatch-river-channel {
+  box-shadow: inset 0 0 0 1.5px #0b2447;
+  background-image: linear-gradient(
+    90deg,
+    transparent 20%,
+    rgba(165, 208, 245, 0.5) 50%,
+    transparent 80%
+  );
+}

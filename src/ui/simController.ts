@@ -12,6 +12,7 @@ import { DEFAULT_PRESET_ID, createPresetScenario, type PresetId } from '../prese
 import { type PresetGridOverride } from '../presets/proceduralHelpers';
 import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
 import { type BarrierVisualKind } from '../renderer/instancedPlacement';
+import { type MapLayerMode } from '../renderer/mapLayers';
 import { type QualityPresetId } from '../renderer/rendererContracts';
 import { type EditorBrushCommand, type V2TelemetrySnapshot, type WorkerEvent } from '../worker/protocol';
 import { type SimWorkerClient } from '../worker/workerClient';
@@ -200,6 +201,11 @@ export class SimController {
     if (this.state.activeScenario) this.worker.setSeason(season);
   }
   setQuality(quality: QualityPresetId): void { if (!this.disposed) { this.renderer.setQualityPreset(quality); this.updateState({ quality }); } }
+  setMapLayer(mode: MapLayerMode): void {
+    if (this.disposed || mode === this.state.mapLayer) return;
+    this.renderer.setMapLayerMode?.(mode);
+    this.updateState({ mapLayer: mode });
+  }
   setEditorTool(tool: EditorToolId): void { if (!this.disposed) this.editorCoordinator.setTool(tool); }
   updateEditorConfig(patch: Partial<EditorBrushConfig>): void { if (!this.disposed) this.editorCoordinator.updateConfig(patch); }
   setEditorSoilLayer(idx: number, patch: Partial<SoilLayerTemplate>): void { if (!this.disposed) this.editorCoordinator.setSoilLayer(idx, patch); }

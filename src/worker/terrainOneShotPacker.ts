@@ -1,0 +1,63 @@
+import { type SimStateArena } from '../core/state/arena';
+import { packEdgeLayerDepths } from './edgeCurtainPacker';
+import { type RenderFrameTransfer } from './protocolFrame';
+
+/** One-shot terrain/soil buffers packed ONLY when terrainRevision increments. */
+export interface TerrainOneShotBuffers {
+  readonly elevation: Float32Array;
+  readonly landuse: Uint8Array;
+  readonly topSoilMaterial: Uint8Array;
+  readonly edgeLayerDepthM: Float32Array;
+}
+
+/** Packs one-shot elevation, landuse, topsoil material ID, and edge stratigraphy depths. */
+export function packTerrainOneShotBuffers(
+  arena: SimStateArena,
+  edgeCols: number,
+  edgeRows: number,
+): TerrainOneShotBuffers {
+  const edgeLayerDepthM = new Float32Array(edgeCols * edgeRows);
+  packEdgeLayerDepths(arena, edgeLayerDepthM);
+  return {
+    elevation: new Float32Array(arena.z),
+    landuse: new Uint8Array(arena.landuseId),
+    topSoilMaterial: new Uint8Array(arena.layerMatId.subarray(0, arena.cellCount)),
+    edgeLayerDepthM,
+  };
+}
+
+/** Appends any present one-shot terrain ArrayBuffers to a Worker -> Main Thread transfer list. */
+export function appendOneShotTransferables(
+  frame: RenderFrameTransfer,
+  target: ArrayBuffer[],
+): ArrayBuffer[] {
+  const pushUnique = (buf: ArrayBuffer | undefined): void => {
+    if (buf && !target.includes(buf)) target.push(buf);
+  };
+  pushUnique(frame.elevation?.buffer as ArrayBuffer | undefined);
+  pushUnique(frame.landuse?.buffer as ArrayBuffer | undefined);
+  pushUnique(frame.topSoilMaterial?.buffer as ArrayBuffer | undefined);
+  pushUnique(frame.edgeLayerDepthM?.buffer as ArrayBuffer | undefined);
+  return target;
+}
+
+/** Strips optional one-shot terrain/stratigraphy fields before returning a reusable slot to the Worker. */
+export function stripOneShotTerrainBuffers(frame: RenderFrameTransfer): RenderFrameTransfer {
+  return {
+    loadEpoch: frame.loadEpoch,
+    simTimeSec: frame.simTimeSec,
+    terrainRevision: frame.terrainRevision,
+    nx: frame.nx,
+    ny: frame.ny,
+    dx: frame.dx,
+    edgeCurtainCols: frame.edgeCurtainCols,
+    edgeCurtainRows: frame.edgeCurtainRows,
+    waterDepth: frame.waterDepth,
+    velX: frame.velX,
+    velY: frame.velY,
+    surfaceMoisture: frame.surfaceMoisture,
+    snowSwe: frame.snowSwe,
+    hasSnow: frame.hasSnow,
+    edgeCurtainRgba: frame.edgeCurtainRgba,
+  };
+}

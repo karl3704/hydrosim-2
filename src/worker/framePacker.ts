@@ -5,9 +5,19 @@ import {
   packEdgeCurtainRgba,
   packEdgeLayerDepths,
 } from './edgeCurtainPacker';
-import { type RenderFrameTransfer } from './protocol';
+import { type RenderFrameTransfer } from './protocolFrame';
+import {
+  appendOneShotTransferables,
+  packTerrainOneShotBuffers,
+  stripOneShotTerrainBuffers,
+} from './terrainOneShotPacker';
 
-export { getEdgeCurtainDimensions, packEdgeCurtainRgba, packEdgeLayerDepths };
+export {
+  getEdgeCurtainDimensions,
+  packEdgeCurtainRgba,
+  packEdgeLayerDepths,
+  stripOneShotTerrainBuffers,
+};
 
 export const DOUBLE_BUFFER_SLOTS = 2 as const;
 
@@ -202,19 +212,7 @@ export function packRenderFrame(
 
   packEdgeCurtainRgba(arena, edgeCurtainRgba);
   const { cols, rows } = getEdgeCurtainDimensions(arena.config);
-
-  let oneShot:
-    | { elevation: Float32Array; landuse: Uint8Array; edgeLayerDepthM: Float32Array }
-    | undefined;
-  if (options.includeTerrain) {
-    const edgeLayerDepthM = new Float32Array(cols * rows);
-    packEdgeLayerDepths(arena, edgeLayerDepthM);
-    oneShot = {
-      elevation: new Float32Array(arena.z),
-      landuse: new Uint8Array(arena.landuseId),
-      edgeLayerDepthM,
-    };
-  }
+  const oneShot = options.includeTerrain ? packTerrainOneShotBuffers(arena, cols, rows) : undefined;
 
   return {
     loadEpoch: options.loadEpoch ?? 0, simTimeSec: options.simTimeSec, terrainRevision: options.terrainRevision,
@@ -241,20 +239,5 @@ export function collectReusableTransferables(frame: RenderFrameTransfer): ArrayB
 
 /** Collects all unique ArrayBuffers to transfer from Worker -> Main Thread. */
 export function collectFrameTransferables(frame: RenderFrameTransfer): ArrayBuffer[] {
-  const list = collectReusableTransferables(frame);
-  if (frame.elevation && !list.includes(frame.elevation.buffer as ArrayBuffer)) list.push(frame.elevation.buffer as ArrayBuffer);
-  if (frame.landuse && !list.includes(frame.landuse.buffer as ArrayBuffer)) list.push(frame.landuse.buffer as ArrayBuffer);
-  if (frame.edgeLayerDepthM && !list.includes(frame.edgeLayerDepthM.buffer as ArrayBuffer)) list.push(frame.edgeLayerDepthM.buffer as ArrayBuffer);
-  return list;
-}
-
-/** Strips optional one-shot terrain/stratigraphy fields before returning a reusable slot to the Worker. */
-export function stripOneShotTerrainBuffers(frame: RenderFrameTransfer): RenderFrameTransfer {
-  return {
-    loadEpoch: frame.loadEpoch, simTimeSec: frame.simTimeSec, terrainRevision: frame.terrainRevision,
-    nx: frame.nx, ny: frame.ny, dx: frame.dx,
-    edgeCurtainCols: frame.edgeCurtainCols, edgeCurtainRows: frame.edgeCurtainRows,
-    waterDepth: frame.waterDepth, velX: frame.velX, velY: frame.velY,
-    surfaceMoisture: frame.surfaceMoisture, snowSwe: frame.snowSwe, hasSnow: frame.hasSnow, edgeCurtainRgba: frame.edgeCurtainRgba,
-  };
+  return appendOneShotTransferables(frame, collectReusableTransferables(frame));
 }

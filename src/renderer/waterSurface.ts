@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FlowFieldTextures } from './flowFieldTextures';
+import { mapLayerModeToUniform, type MapLayerMode } from './mapLayers';
 import {
   getQualityPreset,
   type QualityPresetConfig,
@@ -41,8 +42,9 @@ interface WaterChunkNode {
 
 /**
  * Watertight chunked 3D water surface layer registered as a RendererLayerPlugin on SceneManager:
- * - Consumes shared FlowFieldTextures (elevation, RGBA32F flow, LOD max-mips, channel & barrier masks)
- * - Beer-Lambert river/overflow optics, front-only & barrier-toe foam, quality-gated Fresnel reflections
+ * - Consumes shared FlowFieldTextures (elevation, RGBA32F flow, LOD max-mips, channel/barrier masks,
+ *   tileable 128² RG8 noise, 16x1 substrate turbidity palette, one-shot topSoil & landuse)
+ * - Quality-tiered #define GLSL shaders, anisotropic flow streaks, substrate turbidity & Waterways layer
  */
 export class WaterSurface implements RendererLayerPlugin {
   readonly id = WATER_SURFACE_PLUGIN_ID;
@@ -53,6 +55,7 @@ export class WaterSurface implements RendererLayerPlugin {
 
   private metrics: TerrainGridMetrics | null = null;
   private quality: QualityPresetConfig = getQualityPreset('pi5');
+  private mapLayerMode: MapLayerMode = 'realistic';
   private lastLighting: TerrainLightingConfig | null = null;
   private boundDepthHeadroomM = 0;
 
@@ -72,6 +75,7 @@ export class WaterSurface implements RendererLayerPlugin {
   getMetrics(): TerrainGridMetrics | null { return this.metrics; }
   getMaterial(): THREE.ShaderMaterial | null { return this.lodMaterials ? this.lodMaterials[0] : null; }
   getAnimTimeSec(): number { return this.animTimeSec; }
+  getMapLayerMode(): MapLayerMode { return this.mapLayerMode; }
   setVisible(visible: boolean): void { this.group.visible = visible; }
 
   getStats(): WaterSurfaceStats {
@@ -112,9 +116,21 @@ export class WaterSurface implements RendererLayerPlugin {
     }
   }
 
-  setQualityPreset(preset: QualityPresetConfig): void {
-    this.quality = preset;
+  setMapLayerMode(mode: MapLayerMode): void {
+    this.mapLayerMode = mode;
     if (!this.lodMaterials) return;
+    const uVal = mapLayerModeToUniform(mode);
+    for (const mat of this.lodMaterials) mat.uniforms.uMapLayerMode!.value = uVal;
+  }
+
+  setQualityPreset(preset: QualityPresetConfig): void {
+    const tierChanged = this.quality.id !== preset.id;
+    this.quality = preset;
+    if (!this.lodMaterials || !this.metrics) return;
+    if (tierChanged) {
+      this.rebuildLodMaterials();
+      return;
+    }
     for (const mat of this.lodMaterials) {
       mat.uniforms.uReflectionsEnabled!.value = preset.waterReflections ? 1.0 : 0.0;
       mat.uniforms.uDetailStrength!.value = preset.detailNoiseStrength;
@@ -166,12 +182,8 @@ export class WaterSurface implements RendererLayerPlugin {
     for (const mat of this.lodMaterials) mat.uniforms.uTime!.value = this.animTimeSec;
   }
 
-  private rebuildGrid(nx: number, ny: number, dx: number): void {
-    this.disposeGpuResources();
-    this.metrics = createTerrainGridMetrics(nx, ny, dx, 1.0);
-    this.boundDepthHeadroomM = 0.5;
-    this.lastSimTimeSec = null;
-
+  private createTierMaterials(): [THREE.ShaderMaterial, THREE.ShaderMaterial, THREE.ShaderMaterial] {
+    const m = this.metrics!;
     const baseParams = {
       elevationTex: this.flowField.getElevationTex()!,
       flowTex: this.flowField.getFlowTex()!,
@@ -179,16 +191,40 @@ export class WaterSurface implements RendererLayerPlugin {
       depthMip2Tex: this.flowField.getDepthMip2Tex()!,
       channelMaskTex: this.flowField.getChannelMaskTex()!,
       barrierMaskTex: this.flowField.getBarrierMaskTex()!,
-      nx, ny, dx,
-      verticalExaggeration: this.metrics.verticalExaggeration,
+      noiseTex: this.flowField.getNoiseTex(),
+      sedimentPaletteTex: this.flowField.getSedimentPaletteTex(),
+      topSoilTex: this.flowField.getTopSoilTex()!,
+      landuseTex: this.flowField.getLanduseTex()!,
+      nx: m.nx, ny: m.ny, dx: m.dx,
+      verticalExaggeration: m.verticalExaggeration,
+      qualityPreset: this.quality.id,
       reflectionsEnabled: this.quality.waterReflections,
       detailStrength: this.quality.detailNoiseStrength,
+      mapLayerMode: this.mapLayerMode,
     };
-    this.lodMaterials = [
+    return [
       createWaterShaderMaterial({ ...baseParams, lodLevel: 0 }),
       createWaterShaderMaterial({ ...baseParams, lodLevel: 1 }),
       createWaterShaderMaterial({ ...baseParams, lodLevel: 2 }),
     ];
+  }
+
+  private rebuildLodMaterials(): void {
+    const prev = this.lodMaterials;
+    this.lodMaterials = this.createTierMaterials();
+    if (this.lastLighting) this.setLighting(this.lastLighting);
+    this.syncTimeUniform();
+    for (const chunk of this.chunks) chunk.mesh.material = this.lodMaterials[chunk.currentLod];
+    if (prev) for (const mat of prev) mat.dispose();
+  }
+
+  private rebuildGrid(nx: number, ny: number, dx: number): void {
+    this.disposeGpuResources();
+    this.metrics = createTerrainGridMetrics(nx, ny, dx, 1.0);
+    this.boundDepthHeadroomM = 0.5;
+    this.lastSimTimeSec = null;
+
+    this.lodMaterials = this.createTierMaterials();
     if (this.lastLighting) this.setLighting(this.lastLighting);
 
     const partitions = computeChunkPartitions(this.metrics, DEFAULT_CHUNK_CELLS);

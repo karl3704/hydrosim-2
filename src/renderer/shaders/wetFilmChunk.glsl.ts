@@ -63,6 +63,21 @@ vec3 applyWetFilmShading(
 ) {
   vec4 flow = sampleTerrainFlow(gridCoord);
   float h = max(0.0, flow.r);
+  if (uMapLayerMode > 0.5) {
+    float filmW = computeWetFilmStrength(h);
+    if (filmW <= 0.001) return litColor;
+    float speedW = flow.a;
+    float streakW = 0.0;
+    if (speedW > 0.015) {
+      vec2 dirW = flow.gb / max(speedW, 1e-4);
+      vec2 perpW = vec2(-dirW.y, dirW.x);
+      float wv = sin(dot(worldPos.xz, perpW) * 3.4) * 0.5 + 0.5;
+      float dr = sin(dot(worldPos.xz, dirW) * 1.2 - uTime * (1.8 + min(speedW, 2.0) * 1.6)) * 0.5 + 0.5;
+      streakW = wv * dr * smoothstep(0.015, 0.25, speedW);
+    }
+    vec3 slopeCol = mix(vec3(0.455, 0.663, 0.867), vec3(0.84, 0.93, 0.99), streakW * 0.45);
+    return mix(litColor, slopeCol, clamp(filmW * 0.78, 0.0, 0.72));
+  }
   float film = computeWetFilmStrength(h) * (1.0 - snowMask * 0.85);
   if (film <= 0.001) return litColor;
 

@@ -81,6 +81,7 @@ export interface RenderFrameTransfer {
   readonly snowRefElevationM?: number;
   readonly elevation?: Float32Array;
   readonly landuse?: Uint8Array;
+  readonly topSoilMaterial?: Uint8Array;
   readonly edgeLayerDepthM?: Float32Array;
 }
 

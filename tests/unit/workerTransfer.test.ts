@@ -37,15 +37,13 @@ function createTransferHarness(): {
       const delivered = structuredClone(event, { transfer });
       // Verify every transferred ArrayBuffer is detached on the Worker sender side
       if (event.type === 'FRAME') {
-        expect(event.frame.waterDepth.buffer.byteLength).toBe(0);
-        expect(event.frame.velX.buffer.byteLength).toBe(0);
-        expect(event.frame.velY.buffer.byteLength).toBe(0);
-        expect(event.frame.surfaceMoisture.buffer.byteLength).toBe(0);
-        expect(event.frame.snowSwe.buffer.byteLength).toBe(0);
-        expect(event.frame.edgeCurtainRgba.buffer.byteLength).toBe(0);
-        if (event.frame.elevation) expect(event.frame.elevation.buffer.byteLength).toBe(0);
-        if (event.frame.landuse) expect(event.frame.landuse.buffer.byteLength).toBe(0);
-        if (event.frame.edgeLayerDepthM) expect(event.frame.edgeLayerDepthM.buffer.byteLength).toBe(0);
+        const f = event.frame;
+        for (const buf of [f.waterDepth, f.velX, f.velY, f.surfaceMoisture, f.snowSwe, f.edgeCurtainRgba]) {
+          expect(buf.buffer.byteLength).toBe(0);
+        }
+        for (const opt of [f.elevation, f.landuse, f.topSoilMaterial, f.edgeLayerDepthM]) {
+          if (opt) expect(opt.buffer.byteLength).toBe(0);
+        }
       }
       events.push(delivered);
       const msgEv = { data: delivered } as MessageEvent<WorkerEvent>;
@@ -90,6 +88,8 @@ describe('FrameBufferPool & framePacker', () => {
     expect(frame.snowSwe[1]).toBe(0);
     expect(frame.elevation?.length).toBe(256);
     expect(frame.landuse?.length).toBe(256);
+    expect(frame.topSoilMaterial?.length).toBe(256);
+    expect(frame.topSoilMaterial?.[0]).toBe(arena.layerMatId[0]);
 
     const dims = getEdgeCurtainDimensions(config);
     expect(frame.edgeCurtainCols).toBe(dims.cols);
@@ -100,7 +100,7 @@ describe('FrameBufferPool & framePacker', () => {
     expect(frame.edgeCurtainRgba[7]!).toBeLessThan(255);
 
     const xfer = collectFrameTransferables(frame);
-    expect(xfer.length).toBe(9); // 6 reusable + elevation + landuse + edgeLayerDepthM
+    expect(xfer.length).toBe(10); // 6 reusable + elevation + landuse + topSoilMaterial + edgeLayerDepthM
     expect(frame.edgeLayerDepthM?.length).toBe(dims.cols * 6);
   });
 
@@ -153,14 +153,16 @@ describe('Zero-Copy Transferable Ping-Pong Worker Cycle', () => {
     expect(frame0.terrainRevision).toBe(1);
     expect(frame0.elevation?.length).toBe(32 * 32);
     expect(frame0.landuse?.length).toBe(32 * 32);
+    expect(frame0.topSoilMaterial?.length).toBe(32 * 32);
     expect(runtime.getPoolStats()).toMatchObject({ availableCount: 1, inFlightCount: 1, totalAcquired: 1, totalReleased: 0 });
 
-    // 2. Step while frame0 is still on Main Thread -> uses 2nd ping-pong slot, omits elevation/landuse
+    // 2. Step while frame0 is still on Main Thread -> uses 2nd ping-pong slot, omits elevation/landuse/topSoilMaterial
     client.stepOnce(1.0);
     expect(receivedFrames.length).toBe(2);
     const frame1 = receivedFrames[1]!;
     expect(frame1.elevation).toBeUndefined();
     expect(frame1.landuse).toBeUndefined();
+    expect(frame1.topSoilMaterial).toBeUndefined();
     expect(frame1.simTimeSec).toBeGreaterThan(0);
     expect(runtime.getPoolStats()).toMatchObject({ availableCount: 0, inFlightCount: 2, totalAcquired: 2, totalReleased: 0 });
 
@@ -172,12 +174,9 @@ describe('Zero-Copy Transferable Ping-Pong Worker Cycle', () => {
 
     // 4. Main Thread returns frame0 -> Main Thread's ArrayBuffers MUST detach, Worker regains slot!
     client.returnFrameBuffer(frame0);
-    expect(frame0.waterDepth.buffer.byteLength).toBe(0);
-    expect(frame0.velX.buffer.byteLength).toBe(0);
-    expect(frame0.velY.buffer.byteLength).toBe(0);
-    expect(frame0.surfaceMoisture.buffer.byteLength).toBe(0);
-    expect(frame0.snowSwe.buffer.byteLength).toBe(0);
-    expect(frame0.edgeCurtainRgba.buffer.byteLength).toBe(0);
+    for (const buf of [frame0.waterDepth, frame0.velX, frame0.velY, frame0.surfaceMoisture, frame0.snowSwe, frame0.edgeCurtainRgba]) {
+      expect(buf.buffer.byteLength).toBe(0);
+    }
     expect(runtime.getPoolStats()).toMatchObject({ availableCount: 1, inFlightCount: 1, totalAcquired: 2, totalReleased: 1 });
 
     // 5. Return frame1 as well, then execute 8 sustained ping-pong step-and-return cycles
@@ -231,15 +230,17 @@ describe('Zero-Copy Transferable Ping-Pong Worker Cycle', () => {
     });
     const soilFrame = receivedFrames[receivedFrames.length - 1]!;
     expect(soilFrame.terrainRevision).toBe(4);
+    expect(soilFrame.topSoilMaterial?.[0]).toBe(DEFAULT_SOIL_PROFILES.clayHillslope!.layers[0]!.materialId);
     expect(soilFrame.edgeLayerDepthM?.length).toBe(2 * (32 + 32) * 6);
     client.returnFrameBuffer(soilFrame);
 
-    // Steady-state step after brush omits elevation/landuse/edgeLayerDepthM again
+    // Steady-state step after brush omits elevation/landuse/topSoilMaterial/edgeLayerDepthM again
     client.stepOnce(1.0);
     const steadyFrame = receivedFrames[receivedFrames.length - 1]!;
     expect(steadyFrame.terrainRevision).toBe(4);
     expect(steadyFrame.elevation).toBeUndefined();
     expect(steadyFrame.landuse).toBeUndefined();
+    expect(steadyFrame.topSoilMaterial).toBeUndefined();
     expect(steadyFrame.edgeLayerDepthM).toBeUndefined();
     client.returnFrameBuffer(steadyFrame);
 

@@ -11,7 +11,6 @@ import { createSimWorkerClient } from '../worker/workerClient';
 import { pointerEventToNdc, triggerJsonDownload } from './domHelpers';
 import { detectInitialQualityPreset } from './formatters';
 import { ControlSidebar, type SidebarTabId } from './panels/ControlSidebar';
-import { TelemetryHud } from './panels/TelemetryHud';
 import { TopBar } from './panels/TopBar';
 import { buildScenarioFilename } from './scenarioOverlay';
 import { SimController, type SimUiState } from './simController';
@@ -19,6 +18,7 @@ import { createInitialUiState } from './simControllerState';
 import { TutorialMenu } from './tutorial/TutorialMenu';
 import { TutorialOverlay } from './tutorial/TutorialOverlay';
 import { useTutorialController } from './tutorial/useTutorialController';
+import { ViewportOverlays } from './ViewportOverlays';
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => loadInitialLocale());
@@ -173,6 +173,9 @@ export function App() {
   }, []);
 
   const dismissStartHint = useCallback(() => setShowStartHint(false), []);
+  const handleChangeMapLayer = useCallback((mode: SimUiState['mapLayer']) => {
+    controllerRef.current?.setMapLayer(mode);
+  }, []);
 
   const tutorial = useTutorialController({
     controllerRef,
@@ -189,7 +192,6 @@ export function App() {
   const scenarioTitle = simState.activeScenario ? simState.activeScenario.name[locale] : null;
   const isEditing = simState.editor.activeTool !== 'navigate';
   const pendingPresetName = pendingPresetId ? (getPresetMeta(pendingPresetId)?.name[locale] ?? pendingPresetId) : null;
-  const hasDefencesOnMap = (simState.v2?.defences.length ?? 0) > 0 || simState.barrierCount > 0;
 
   return (
     <div className="hs-shell">
@@ -283,26 +285,11 @@ export function App() {
             onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp} onPointerLeave={handlePointerLeave}
           />
 
-          {simState.webglError ? (
-            <div className="hs-webgl-fallback" role="alert">
-              <p>{t('error.webglUnavailable', { reason: simState.webglError })}</p>
-            </div>
-          ) : null}
-
-          <TelemetryHud
-            locale={locale} t={t} loading={simState.loading} running={simState.running}
-            telemetry={simState.telemetry} v2={simState.v2}
-            gaugeSpecs={simState.activeScenario?.gauges ?? []} gaugePeaks={simState.gaugePeaks}
-            hydrograph={simState.hydrograph} hoveredCell={simState.hoveredCell}
-            curtainExaggeration={simState.curtainExaggeration}
-            activeEditorTool={simState.editor.activeTool}
-            gaugePendingStart={simState.editor.gaugePendingStart}
-            defencePendingStart={simState.editor.defencePendingStart}
-            defenceKind={simState.editor.defenceKind} barrierErase={simState.editor.barrierErase}
-            notice={simState.notice}
+          <ViewportOverlays
+            locale={locale} t={t} simState={simState}
             showStartHint={showStartHint && tutorial.tutorialState.activeModule === null}
-            hasDefencesOnMap={hasDefencesOnMap}
             forceExpandHydrograph={forceExpandHydrograph}
+            onChangeMapLayer={handleChangeMapLayer}
             onExitEditorTool={() => controllerRef.current?.setEditorTool('navigate')}
             onDismissNotice={() => controllerRef.current?.clearNotice()}
             onDismissStartHint={dismissStartHint}

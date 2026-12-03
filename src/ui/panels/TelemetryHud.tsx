@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { type TelemetrySnapshot } from '../../core/engine/multiRateScheduler';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
 import { type DefenceKind } from '../../core/v2/defences';
@@ -31,8 +31,8 @@ export interface TelemetryHudProps {
   readonly barrierErase: boolean;
   readonly notice: ControllerNotice | null;
   readonly showStartHint: boolean;
-  readonly hasDefencesOnMap: boolean;
   readonly forceExpandHydrograph?: boolean;
+  readonly bottomRightSlot?: ReactNode;
   readonly onExitEditorTool: () => void;
   readonly onDismissNotice: () => void;
   readonly onDismissStartHint: () => void;
@@ -116,17 +116,13 @@ export function TelemetryHud(props: TelemetryHudProps) {
   const {
     locale, t, loading, running, telemetry, v2, gaugeSpecs, gaugePeaks, hydrograph,
     hoveredCell, curtainExaggeration, activeEditorTool, gaugePendingStart, defencePendingStart,
-    defenceKind, barrierErase, notice, showStartHint, hasDefencesOnMap, forceExpandHydrograph,
+    defenceKind, barrierErase, notice, showStartHint, forceExpandHydrograph, bottomRightSlot,
     onExitEditorTool, onDismissNotice, onDismissStartHint, onQuickStart,
   } = props;
 
   const [detailsOpen, setDetailsOpen] = useState(false);
 
-  const statusText = loading
-    ? t('sim.status.loading')
-    : running
-      ? t('sim.status.running')
-      : t('sim.status.idle');
+  const statusText = loading ? t('sim.status.loading') : running ? t('sim.status.running') : t('sim.status.idle');
 
   const dotClass = loading ? 'is-loading' : running ? 'is-running' : '';
 
@@ -243,31 +239,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
           locale={locale} t={t} buffer={hydrograph} gaugeSpecs={gaugeSpecs}
           forceExpanded={forceExpandHydrograph}
         />
-        {hasDefencesOnMap ? (
-          <div className="hs-float-card hs-map-legend" aria-label={t('legend.title')}>
-            <span className="hs-legend-title">
-              {t('legend.title')}
-            </span>
-            <div className="hs-legend-items">
-              <span className="hs-legend-item">
-                <span className="hs-legend-swatch hs-swatch-levee" />
-                {t('legend.levee')}
-              </span>
-              <span className="hs-legend-item">
-                <span className="hs-legend-swatch hs-swatch-wall" />
-                {t('legend.floodwall')}
-              </span>
-              <span className="hs-legend-item">
-                <span className="hs-legend-swatch hs-swatch-mobile" />
-                {t('legend.mobile')}
-              </span>
-              <span className="hs-legend-item">
-                <span className="hs-legend-swatch hs-swatch-sill" />
-                {t('legend.spillwaySill')}
-              </span>
-            </div>
-          </div>
-        ) : null}
+        {bottomRightSlot ?? null}
       </div>
     </div>
   );
