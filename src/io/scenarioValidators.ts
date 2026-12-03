@@ -24,6 +24,11 @@ const VALID_DEFENCE_KINDS = new Set<string>([
 ]);
 const VALID_BUILDING_OCCUPANCIES = new Set<string>(['residential', 'commercial', 'industrial', 'infrastructure']);
 const VALID_PROVENANCE_SOURCES = new Set<string>(['procedural', 'open-data', 'local-lidar']);
+const VALID_LAYER_SOURCES = new Set<string>([
+  'terrarium', 'copernicus-glo30', 'local-lidar', 'osm', 'slope-default',
+  'soilgrids', 'regional', 'manual', 'open-meteo', 'default-storm',
+]);
+const LAYER_SOURCE_KEYS = new Set<string>(['elevation', 'landuse', 'soil', 'rainfall']);
 
 export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -250,4 +255,11 @@ export function validateProvenance(raw: unknown): void {
   }
   if (raw.crs !== undefined) assertBoundedString(raw.crs, 'provenance.crs');
   if (typeof raw.manualEditsApplied !== 'boolean') throw new TypeError('provenance.manualEditsApplied must be boolean.');
+  if (raw.layerSources === undefined) return;
+  if (!isRecord(raw.layerSources)) throw new TypeError('provenance.layerSources must be an object.');
+  for (const [key, val] of Object.entries(raw.layerSources)) {
+    if (!LAYER_SOURCE_KEYS.has(key) || typeof val !== 'string' || !VALID_LAYER_SOURCES.has(val)) {
+      throw new RangeError(`Invalid provenance.layerSources.${key} "${String(val)}".`);
+    }
+  }
 }

@@ -148,6 +148,7 @@ export function materializeScenarioFromBuffer(
       source: baseScenario.provenance?.source ?? 'procedural',
       ...(baseScenario.provenance?.crs ? { crs: baseScenario.provenance.crs } : {}),
       manualEditsApplied: buf.manualEditsApplied,
+      ...(baseScenario.provenance?.layerSources ? { layerSources: { ...baseScenario.provenance.layerSources } } : {}),
     },
   };
 }

@@ -8,6 +8,8 @@ import {
 } from '../../io/openData/demFetcher';
 import { LidarPreviewCanvas } from './LidarPreviewCanvas';
 import { OpenDataEnrichmentPanel } from './OpenDataEnrichmentPanel';
+import { OpenDataSoilPanel } from './OpenDataSoilPanel';
+import { type OpenDataSoilState } from './useOpenDataSoil';
 
 export interface OpenDataStagedPreviewProps {
   readonly locale: Locale;
@@ -28,6 +30,7 @@ export interface OpenDataStagedPreviewProps {
   readonly meteoInclude: boolean;
   readonly meteoLoading: boolean;
   readonly meteoError: string | null;
+  readonly soil: OpenDataSoilState;
   readonly onChangeName: (name: string) => void;
   readonly onChangeGridSize: (size: number) => void;
   readonly onFetchOsm: () => void;
@@ -45,12 +48,12 @@ function fmtNum(val: number, digits: number, locale: Locale): string {
   return locale === 'de' ? s.replace('.', ',') : s;
 }
 
-/** Stage-2 relief preview, optional OSM/Open-Meteo layers, and final grid/name confirmation. */
+/** Stage-2 relief preview, optional OSM/Open-Meteo/soil layers (with manual soil overrides), and final confirmation. */
 export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
   const {
     locale, t, fetched, stagedPlan, scenarioName, targetSize, gridSizes,
     osm, osmInclude, osmLoading, osmError,
-    meteoMode, meteoStartDate, meteoEndDate, meteo, meteoInclude, meteoLoading, meteoError,
+    meteoMode, meteoStartDate, meteoEndDate, meteo, meteoInclude, meteoLoading, meteoError, soil,
     onChangeName, onChangeGridSize, onFetchOsm, onToggleOsmInclude,
     onChangeMeteoMode, onChangeMeteoDates, onFetchMeteo, onToggleMeteoInclude,
     onBack, onConfirm,
@@ -124,7 +127,9 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
         onFetchOsm={onFetchOsm} onToggleOsmInclude={onToggleOsmInclude}
         onChangeMeteoMode={onChangeMeteoMode} onChangeMeteoDates={onChangeMeteoDates}
         onFetchMeteo={onFetchMeteo} onToggleMeteoInclude={onToggleMeteoInclude}
-      />
+      >
+        <OpenDataSoilPanel locale={locale} t={t} soil={soil} />
+      </OpenDataEnrichmentPanel>
       {!stagedPlan ? (
         <div className="hs-banner hs-banner-err" role="alert">
           <span>{t('error.lidarGridTooCoarse')}</span>
@@ -139,7 +144,7 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
           <button
             type="button"
             className="hs-btn hs-btn-compact hs-btn-primary"
-            disabled={!stagedPlan || osmLoading || meteoLoading}
+            disabled={!stagedPlan || osmLoading || meteoLoading || soil.loading}
             onClick={onConfirm}
           >
             {t('panel.openData.loadBtn')}

@@ -23,6 +23,7 @@ import {
 import { type BboxMapMode } from './BboxMapCanvas';
 import { OpenDataMapStage, type OpenDataErrorKey } from './OpenDataMapStage';
 import { OpenDataStagedPreview } from './OpenDataStagedPreview';
+import { useOpenDataSoil } from './useOpenDataSoil';
 
 export interface OpenDataBboxDialogProps {
   readonly open: boolean;
@@ -89,12 +90,15 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   const [meteoInclude, setMeteoInclude] = useState<boolean>(true);
   const [meteoLoading, setMeteoLoading] = useState<boolean>(false);
   const [meteoError, setMeteoError] = useState<string | null>(null);
+  const soilCenter = useMemo(() => (fetched ? { lat: fetched.metrics.centerLat, lon: fetched.metrics.centerLon } : null), [fetched]);
+  const soil = useOpenDataSoil(soilCenter);
 
   const resetEnrichment = (): void => {
     osmAbortRef.current?.abort();
     meteoAbortRef.current?.abort();
     setOsm(null); setOsmInclude(true); setOsmLoading(false); setOsmError(null);
     setMeteo(null); setMeteoInclude(true); setMeteoLoading(false); setMeteoError(null);
+    soil.reset(null);
   };
 
   useEffect(() => {
@@ -141,7 +145,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
     const ac = new AbortController(); abortRef.current = ac;
     setFetching(true); setFetchError(null); setProgress({ completed: 0, total: 1 });
     void fetchOnlineDem({ source, bbox, label: scenarioName.trim() || undefined, signal: ac.signal, onProgress: setProgress })
-      .then((res) => { if (!ac.signal.aborted) { setFetched(res); if (!scenarioName.trim()) setScenarioName(res.label); } })
+      .then((res) => { if (!ac.signal.aborted) { setFetched(res); soil.reset(res.summary); if (!scenarioName.trim()) setScenarioName(res.label); } })
       .catch((err: unknown) => { if (!ac.signal.aborted) setFetchError(t(errorKeyForOpenData(err))); })
       .finally(() => { if (abortRef.current === ac) abortRef.current = null; setFetching(false); });
   };
@@ -181,6 +185,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
     const postProcessScenario = createOpenDataPostProcessor(fetched.dem, fetched.bbox, {
       osm: osmInclude ? osm : null,
       meteo: meteoInclude ? meteo : null,
+      soil: soil.enrichment, soilManuallyEdited: soil.manuallyEdited, demSource: fetched.source,
     });
     onConfirmImport(fetched.dem, {
       name: scenarioName.trim() || fetched.label, targetSize, resampleMode: 'bilinear',
@@ -208,7 +213,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
             scenarioName={scenarioName} targetSize={targetSize} gridSizes={GRID_SIZES}
             osm={osm} osmInclude={osmInclude} osmLoading={osmLoading} osmError={osmError}
             meteoMode={meteoMode} meteoStartDate={meteoStartDate} meteoEndDate={meteoEndDate}
-            meteo={meteo} meteoInclude={meteoInclude} meteoLoading={meteoLoading} meteoError={meteoError}
+            meteo={meteo} meteoInclude={meteoInclude} meteoLoading={meteoLoading} meteoError={meteoError} soil={soil.state}
             onChangeName={setScenarioName} onChangeGridSize={setTargetSize}
             onFetchOsm={handleFetchOsm} onToggleOsmInclude={setOsmInclude}
             onChangeMeteoMode={(m) => { setMeteoMode(m); setMeteoError(null); }}

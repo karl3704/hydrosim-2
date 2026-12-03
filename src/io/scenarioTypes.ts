@@ -100,10 +100,26 @@ export interface ScenarioV2Data {
   readonly snowRefElevationM?: number;
 }
 
+/** Where an imported layer came from (v3 Open-Data honesty; brushes may later override any layer). */
+export type ImportedLayerSource =
+  | 'terrarium' | 'copernicus-glo30' | 'local-lidar'
+  | 'osm' | 'slope-default'
+  | 'soilgrids' | 'regional' | 'manual'
+  | 'open-meteo' | 'default-storm';
+
+export interface ScenarioLayerSourcesV1 {
+  readonly elevation?: ImportedLayerSource;
+  readonly landuse?: ImportedLayerSource;
+  readonly soil?: ImportedLayerSource;
+  readonly rainfall?: ImportedLayerSource;
+}
+
 export interface ScenarioProvenance {
   readonly source: 'procedural' | 'open-data' | 'local-lidar';
   readonly crs?: string;
   readonly manualEditsApplied: boolean;
+  /** Optional per-layer import sources (set by the v3 Open-Data import). */
+  readonly layerSources?: ScenarioLayerSourcesV1;
 }
 
 /** Versioned ScenarioFileV1 used uniformly for presets, Save/Load JSON, and v3 Open-Data imports. */

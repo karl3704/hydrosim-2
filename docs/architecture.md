@@ -72,6 +72,6 @@ Assumes 6 default subsurface layers (and 10-layer max ceiling) storing `thicknes
 | **Local GeoTIFF / ESRI `.asc`** | 1 m LiDAR (DEFRA, DGM1, USGS) | **100% Offline** | Client-side drag-&-drop parser (`geotiff`) — solves both 30 m coarseness & UK DEFRA CORS gaps. |
 | **OSM Overpass API** | Rivers, buildings, landuse, levees | **Yes** *(rate-limited)* | Small-bbox queries (`≤ 4 km²`), mirror fallback + exponential backoff. |
 | **Open-Meteo API** | Historical/forecast rain & temp | **Yes (`*`)** | Direct JSON import into Storm Hyetograph & temperature profile. |
-| **ISRIC SoilGrids** | Soil texture (250 m) | **Unreliable / 503** | Optional best-effort enrichment only; graceful fallback to editable regional soil profiles. |
+| **ISRIC SoilGrids** | Soil texture (250 m) | **Unreliable / 503** (CORS worked live on 2026-12-03) | Optional single best-effort point query (no retry loop); typed fallback to 5 editable regional soil profiles; per-layer manual override in the staging dialog; source recorded in `provenance.layerSources.soil`. |
 
 Every imported layer (elevation, soil profile, roughness, buildings, rainfall) enters the standard editable `ScenarioFileV1` pipeline and can be manually overwritten via editor brushes.

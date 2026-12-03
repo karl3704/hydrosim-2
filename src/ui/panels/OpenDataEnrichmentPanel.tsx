@@ -1,3 +1,4 @@
+import { type ReactNode } from 'react';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import {
   MAX_OSM_BBOX_AREA_KM2,
@@ -27,6 +28,8 @@ export interface OpenDataEnrichmentPanelProps {
   readonly onChangeMeteoDates: (startDate: string, endDate: string) => void;
   readonly onFetchMeteo: () => void;
   readonly onToggleMeteoInclude: (include: boolean) => void;
+  /** Extra enrichment rows (e.g. the soil override row). */
+  readonly children?: ReactNode;
 }
 
 function fmtNum(val: number, digits: number, locale: Locale): string {
@@ -34,12 +37,12 @@ function fmtNum(val: number, digits: number, locale: Locale): string {
   return locale === 'de' ? s.replace('.', ',') : s;
 }
 
-/** Calm optional enrichment controls for OSM Overpass features & Open-Meteo rainfall/temperature. */
+/** Calm optional enrichment controls for OSM Overpass features, Open-Meteo rainfall/temperature (+ soil row via children). */
 export function OpenDataEnrichmentPanel(props: OpenDataEnrichmentPanelProps) {
   const {
     locale, t, areaKm2, osm, osmInclude, osmLoading, osmError,
     meteoMode, meteoStartDate, meteoEndDate, meteo, meteoInclude, meteoLoading, meteoError,
-    onFetchOsm, onToggleOsmInclude, onChangeMeteoMode, onChangeMeteoDates, onFetchMeteo, onToggleMeteoInclude,
+    onFetchOsm, onToggleOsmInclude, onChangeMeteoMode, onChangeMeteoDates, onFetchMeteo, onToggleMeteoInclude, children,
   } = props;
 
   const osmEligible = areaKm2 <= MAX_OSM_BBOX_AREA_KM2 + 1e-6;
@@ -173,6 +176,7 @@ export function OpenDataEnrichmentPanel(props: OpenDataEnrichmentPanelProps) {
         ) : null}
         {meteoError ? <div className="hs-banner hs-banner-err" role="alert"><span>{meteoError}</span></div> : null}
       </div>
+      {children}
     </section>
   );
 }

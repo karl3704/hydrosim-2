@@ -6,7 +6,8 @@ import {
   type ResampleGridPlan,
 } from '../lidarDem';
 import { buildScenarioFromDem, type LidarImportResult } from '../lidarScenario';
-import { type ScenarioFileV1 } from '../scenarioTypes';
+import { validateScenarioFileV1 } from '../scenarioCodec';
+import { type ScenarioFileV1, type ScenarioLayerSourcesV1 } from '../scenarioTypes';
 import { fetchCopernicusCogDem } from './copernicusCogFetcher';
 import {
   type BboxMetrics,
@@ -18,6 +19,7 @@ import { applyMeteoToScenario, type OpenMeteoResult } from './meteoFetcher';
 import { type OsmFeatureCollection } from './osmFetcher';
 import { applyOsmFeaturesToScenario, computeEffectiveBbox, type OsmApplyOptions } from './osmRasterizer';
 import { type PngDecoderFn } from './pngDecode';
+import { fitSoilColumnToLayers, type SoilEnrichment } from './soilGridsFetcher';
 import {
   fetchTerrariumDem,
   type FetchLike,
@@ -30,6 +32,7 @@ export * from './meteoFetcher';
 export * from './osmFetcher';
 export * from './osmRasterizer';
 export * from './pngDecode';
+export * from './soilGridsFetcher';
 export * from './terrariumFetcher';
 
 export interface OpenDataDemFetchOptions {
@@ -60,6 +63,28 @@ export interface OpenDataScenarioEnrichment {
   readonly osm?: OsmFeatureCollection | null;
   readonly osmOptions?: OsmApplyOptions;
   readonly meteo?: OpenMeteoResult | null;
+  /** SoilGrids or regional soil column (possibly manually overridden in the staging dialog). */
+  readonly soil?: SoilEnrichment | null;
+  /** True when the user changed any soil layer by hand before import. */
+  readonly soilManuallyEdited?: boolean;
+  /** DEM source recorded in `provenance.layerSources.elevation`. */
+  readonly demSource?: OpenDataDemSource;
+}
+
+/** Replaces the default soil column with the enrichment column, resized to `grid.nLayers`. */
+export function applySoilEnrichmentToScenario(scenario: ScenarioFileV1, soil: SoilEnrichment): ScenarioFileV1 {
+  const next: ScenarioFileV1 = { ...scenario, soilTemplates: fitSoilColumnToLayers(soil.column, scenario.grid.nLayers) };
+  validateScenarioFileV1(next);
+  return next;
+}
+
+function buildLayerSources(enrichment: OpenDataScenarioEnrichment): ScenarioLayerSourcesV1 {
+  return {
+    ...(enrichment.demSource ? { elevation: enrichment.demSource } : {}),
+    landuse: enrichment.osm ? 'osm' : 'slope-default',
+    soil: enrichment.soil ? (enrichment.soilManuallyEdited ? 'manual' : enrichment.soil.source) : 'regional',
+    rainfall: enrichment.meteo ? 'open-meteo' : 'default-storm',
+  };
 }
 
 function formatDefaultLabel(bbox: GeoBbox, source: OpenDataDemSource): string {
@@ -118,15 +143,16 @@ export function buildOpenDataScenarioFromDem(
   });
 }
 
-/** Builds a pure scenario post-processor that applies OSM & Open-Meteo layers aligned to the DEM crop. */
+/** Builds a pure scenario post-processor applying soil, OSM & Open-Meteo layers aligned to the DEM crop. */
 export function createOpenDataPostProcessor(
   dem: Pick<RawDemGrid, 'width' | 'height'>,
   bbox: GeoBbox,
   enrichment: OpenDataScenarioEnrichment,
 ): ((scenario: ScenarioFileV1, plan: ResampleGridPlan) => ScenarioFileV1) | undefined {
-  if (!enrichment.osm && !enrichment.meteo) return undefined;
+  if (!enrichment.osm && !enrichment.meteo && !enrichment.soil && !enrichment.demSource) return undefined;
   return (scenario: ScenarioFileV1, plan: ResampleGridPlan): ScenarioFileV1 => {
-    let next = scenario;
+    // Soil first: the OSM urban-sealing profile is derived from the (new) default soil column.
+    let next = enrichment.soil ? applySoilEnrichmentToScenario(scenario, enrichment.soil) : scenario;
     if (enrichment.osm) {
       const effBbox = computeEffectiveBbox(bbox, dem, plan.sourceCropPx);
       next = applyOsmFeaturesToScenario(next, effBbox, enrichment.osm, enrichment.osmOptions).scenario;
@@ -134,7 +160,8 @@ export function createOpenDataPostProcessor(
     if (enrichment.meteo) {
       next = applyMeteoToScenario(next, enrichment.meteo);
     }
-    return next;
+    const provenance = next.provenance ?? { source: 'open-data' as const, manualEditsApplied: false };
+    return { ...next, provenance: { ...provenance, layerSources: buildLayerSources(enrichment) } };
   };
 }
 
