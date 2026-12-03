@@ -139,6 +139,7 @@ export interface SceneControllerTarget extends RendererBridge {
   setHoveredCell?(cell: readonly [number, number] | null, brushRadiusCells?: number): void;
   setPrimaryOrbitEnabled?(enabled: boolean): void;
   setOnUserCameraMove?(cb: (() => void) | null): void;
+  setSimulationRunning?(running: boolean): void;
   getCurtainExaggeration?(): number;
   setCurtainExaggeration?(factor: number): void;
 }

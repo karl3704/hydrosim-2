@@ -1,6 +1,5 @@
 import { type BoundarySpec } from '../../core/engine/computeBackend';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
-import { createTriangularStorm } from '../../core/hydro/hyetograph';
 import { createGridConfig } from '../../core/state/arena';
 import { DEFAULT_SOIL_PROFILES } from '../../core/state/soilProfiles';
 import { VEG_TYPES } from '../../core/state/vegetationSpecs';
@@ -100,9 +99,15 @@ export function buildForestVsUrbanScenario(override: PresetGridOverride = {}): S
     },
   ];
 
-  const storm = createTriangularStorm(3600, 55, 0.35, 12, 19);
   const hyetograph = {
-    segments: [...storm.segments, { durationSec: 5400, intensityMmPerHr: 0, tempC: 20 }],
+    segments: [
+      { durationSec: 300, intensityMmPerHr: 26, tempC: 19 },
+      { durationSec: 300, intensityMmPerHr: 48, tempC: 18.5 },
+      { durationSec: 900, intensityMmPerHr: 75, tempC: 18 },
+      { durationSec: 900, intensityMmPerHr: 55, tempC: 18.5 },
+      { durationSec: 900, intensityMmPerHr: 28, tempC: 19 },
+      { durationSec: 5400, intensityMmPerHr: 0, tempC: 20 },
+    ],
   };
 
   return {
@@ -121,7 +126,8 @@ export function buildForestVsUrbanScenario(override: PresetGridOverride = {}): S
     boundaries,
     gauges,
     hyetograph,
-    waterTableInit: { enabled: true, depthBelowSurfaceM: 2.0, seedRiverDepthM: 0.15 },
+    // Start dry (seedRiverDepthM = 0) so twin rainfall-runoff hydrographs have zero fake drainage spike
+    waterTableInit: { enabled: true, depthBelowSurfaceM: 2.0, seedRiverDepthM: 0 },
     provenance: { source: 'procedural', manualEditsApplied: false },
   };
 }

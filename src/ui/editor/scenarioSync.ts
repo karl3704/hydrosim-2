@@ -2,8 +2,8 @@ import { type BoundarySpec } from '../../core/engine/computeBackend';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
 import { type StormHyetograph } from '../../core/hydro/hyetograph';
 import { NO_BARRIER, type GridConfig } from '../../core/state/arena';
-import { type SoilLayerTemplate } from '../../core/state/soilProfiles';
-import { type Season } from '../../core/state/vegetationSpecs';
+import { SOIL_MATERIAL_IDS, type SoilLayerTemplate } from '../../core/state/soilProfiles';
+import { VEG_TYPES, type Season } from '../../core/state/vegetationSpecs';
 import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from '../../io/rasterEncoding';
 import { type BuildingRecordV1, type DefenceRecordV1, type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { type InstancedOverlayConfig } from '../../renderer/instancedLayers';
@@ -135,6 +135,38 @@ function findOrRegisterSoilProfileIndex(buf: EditableScenarioBuffer, layers: rea
   return buf.soilProfiles.length;
 }
 
+function syncLanduseTopsoilProfile(
+  buf: EditableScenarioBuffer,
+  idx: number,
+  isUrban: boolean,
+  remapCache: Map<number, number>,
+): void {
+  const curIdx = buf.soilProfileIndex[idx] ?? 0;
+  let nextIdx = remapCache.get(curIdx);
+  if (nextIdx === undefined) {
+    const col = curIdx === 0 ? buf.soilTemplates : buf.soilProfiles[curIdx - 1];
+    if (!col || col.length === 0) {
+      remapCache.set(curIdx, curIdx);
+      return;
+    }
+    const topMat = col[0]!.materialId;
+    if (isUrban && topMat !== SOIL_MATERIAL_IDS.URBAN_SEALED) {
+      const sealedCol = col.map((l, i) => (i === 0 ? { materialId: SOIL_MATERIAL_IDS.URBAN_SEALED, thicknessM: l.thicknessM } : { ...l }));
+      nextIdx = findOrRegisterSoilProfileIndex(buf, sealedCol);
+    } else if (!isUrban && topMat === SOIL_MATERIAL_IDS.URBAN_SEALED) {
+      const loamCol = col.map((l, i) => (i === 0 ? { materialId: SOIL_MATERIAL_IDS.LOAM, thicknessM: l.thicknessM } : { ...l }));
+      nextIdx = findOrRegisterSoilProfileIndex(buf, loamCol);
+    } else {
+      nextIdx = curIdx;
+    }
+    remapCache.set(curIdx, nextIdx);
+  }
+  if (nextIdx !== curIdx) {
+    buf.soilProfileIndex[idx] = nextIdx;
+    buf.soilDirty = true;
+  }
+}
+
 /** Mirrors an EditorBrushCommand into the main-thread buffer for immediate 3D overlay sync & JSON export. */
 export function applyBrushToScenarioBuffer(
   buf: EditableScenarioBuffer, brush: EditorBrushCommand, barrierKind: BarrierVisualKind = 'floodwall',
@@ -154,8 +186,11 @@ export function applyBrushToScenarioBuffer(
     case 'paint_landuse': {
       const lu = brush.landuseId & 0xff;
       const age = Math.max(0, brush.vegAgeYears);
+      const isUrban = brush.vegType === VEG_TYPES.URBAN;
+      const soilRemap = new Map<number, number>();
       iterateBrushDiskCells(nx, ny, brush.centerX, brush.centerY, brush.radiusCells, (_x, _y, idx) => {
         buf.landuse[idx] = lu; buf.vegType[idx] = brush.vegType; buf.vegAge[idx] = age;
+        syncLanduseTopsoilProfile(buf, idx, isUrban, soilRemap);
         if (buf.preAfforestationVeg.has(idx)) buf.preAfforestationVeg.set(idx, { landuse: lu, vegType: brush.vegType, vegAge: age });
       });
       buf.landuseDirty = true;

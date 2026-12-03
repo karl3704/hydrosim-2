@@ -84,6 +84,13 @@ export class SimEngine {
 
   getSimTimeSec(): number { return this.simTimeSec; }
   getSeason(): Season { return this.season; }
+  getWeatherState(): { readonly rainMmPerHr: number; readonly airTempC: number; readonly snowRefElevationM: number } {
+    return {
+      rainMmPerHr: this.lastRainMmPerHr,
+      airTempC: sampleHyetograph(this.compiledHyetograph, this.simTimeSec).tempC,
+      snowRefElevationM: this.cfg.snowParams?.refElevationM ?? 0,
+    };
+  }
   getGaugeStats(): readonly GaugeHydrographStats[] { return this.gaugeStats; }
   getBuildings(): readonly BuildingState[] { return this.buildingSystem?.buildings ?? []; }
   getDepthCarry(): { readonly hCarry: Float32Array; readonly hPrev: Float32Array } {

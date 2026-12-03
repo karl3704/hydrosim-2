@@ -281,7 +281,7 @@ export class SimWorkerRuntime {
     const includeTerrain = this.terrainRevision !== this.lastSentTerrainRevision;
     const frame = packRenderFrame(this.engine.arena, slot, {
       loadEpoch: this.loadEpoch, simTimeSec: this.engine.getSimTimeSec(),
-      terrainRevision: this.terrainRevision, includeTerrain,
+      terrainRevision: this.terrainRevision, includeTerrain, ...this.engine.getWeatherState(),
     });
     if (includeTerrain) this.lastSentTerrainRevision = this.terrainRevision;
     const transfer = collectFrameTransferables(frame);

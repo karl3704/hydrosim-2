@@ -138,6 +138,7 @@ export class SimController {
   setRunning(running: boolean): void {
     if (!this.disposed && this.state.activeScenario) {
       resetAchievedSpeedTracker(this.speedTracker);
+      this.renderer.setSimulationRunning?.(running);
       this.updateState({ running, achievedSpeedMultiplier: null });
       this.tutorialEvents.emit({ type: 'run_state', running });
       this.worker.setRunState(running, this.state.speedMultiplier);
@@ -283,6 +284,7 @@ export class SimController {
       this.pendingLoadCount = Math.max(0, this.pendingLoadCount - 1);
       if (this.pendingLoadCount > 0 || event.loadEpoch < this.activeLoadEpoch) return;
       this.activeLoadEpoch = event.loadEpoch; this.editorCoordinator.clearPendingRollbacks(); this.syncV2Overlay(event.v2);
+      this.renderer.setSimulationRunning?.(false);
       this.updateState({ loading: false, running: false, terrainRevision: event.terrainRevision, ...buildTelemetryPatch(this.state, event.telemetry, true, event.v2) });
       this.tutorialEvents.emit({ type: 'preset_loaded', presetId: this.state.activePresetId });
       if (this.state.budgetCapEur !== null) this.worker.setBudgetCap(this.state.budgetCapEur);
@@ -322,6 +324,7 @@ export class SimController {
       this.tutorialEvents.emitFromTelemetry(this.state);
     } else if (event.type === 'RUN_STATE') {
       if (!event.running) resetAchievedSpeedTracker(this.speedTracker);
+      this.renderer.setSimulationRunning?.(event.running);
       this.updateState({
         running: event.running, speedMultiplier: clampUiSpeedMultiplier(event.speedMultiplier),
         ...(event.running ? {} : { achievedSpeedMultiplier: null }),

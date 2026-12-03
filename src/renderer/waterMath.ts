@@ -1,6 +1,6 @@
 /** Matches physics dry threshold h_eps = 1e-4 m (docs/physics.md section 2). */
 export const WATER_DRY_THRESHOLD_M = 1e-4;
-export const WATER_ALPHA_FEATHER_M = 0.03;
+export const WATER_ALPHA_FEATHER_M = 0.005;
 export const WATER_FOAM_SPEED_MIN = 0.45;
 export const WATER_FOAM_SPEED_MAX = 2.6;
 export const WATER_FRESNEL_F0 = 0.02;
@@ -63,9 +63,9 @@ export function computeBeerLambertColor(depthM: number, speedMs: number): WaterO
   const g = cleanG + (0.28 - cleanG) * tMix;
   const b = cleanB + (0.19 - cleanB) * tMix;
 
-  const beerAlpha = 1 - Math.exp(-2.35 * depthM);
+  const beerAlpha = 1 - Math.exp(-3.4 * depthM);
   const feather = smoothstep(WATER_DRY_THRESHOLD_M, WATER_ALPHA_FEATHER_M, depthM);
-  const alpha = clamp01((0.18 + (0.93 - 0.18) * beerAlpha) * feather + turbidity * 0.12 * feather);
+  const alpha = clamp01((0.32 + (0.94 - 0.32) * beerAlpha) * feather + turbidity * 0.12 * feather);
   return { r, g, b, alpha, transmittance: [tR, tG, tB], turbidity };
 }
 

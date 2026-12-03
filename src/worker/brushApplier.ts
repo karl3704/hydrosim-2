@@ -1,7 +1,8 @@
 import { type SimEngine } from '../core/engine/simEngine';
 import { barrierXIndex, barrierYIndex, cellIndex, type SimStateArena } from '../core/state/arena';
-import { applySoilProfileToCell } from '../core/state/soilProfiles';
+import { applySoilProfileToCell, SOIL_MATERIAL_IDS, SOIL_MATERIALS } from '../core/state/soilProfiles';
 import { markCellActive } from '../core/state/tileMask';
+import { VEG_TYPES } from '../core/state/vegetationSpecs';
 import { applyVegetationToCell } from '../core/vegetation/interception';
 import {
   applyDefence,
@@ -121,13 +122,32 @@ export function applyEditorBrush(
     }
     case 'paint_landuse': {
       const season = engine.getSeason();
+      const sealedMat = SOIL_MATERIALS[SOIL_MATERIAL_IDS.URBAN_SEALED]!;
+      const loamMat = SOIL_MATERIALS[SOIL_MATERIAL_IDS.LOAM]!;
+      const isUrban = brush.vegType === VEG_TYPES.URBAN;
+      let soilChanged = false;
       iterateBrushDisk(arena, brush.centerX, brush.centerY, brush.radiusCells, (x, y, idx) => {
         arena.landuseId[idx] = brush.landuseId & 0xff;
         applyVegetationToCell(arena, idx, brush.vegType, brush.vegAgeYears, season, true);
         updateDefenceBaseVegetationCell(arena, defenceSystem, idx);
+        if (isUrban && arena.layerMatId[idx] !== SOIL_MATERIAL_IDS.URBAN_SEALED) {
+          arena.layerMatId[idx] = sealedMat.id;
+          arena.layerPorosity[idx] = sealedMat.porosity;
+          arena.layerKs[idx] = sealedMat.ks;
+          arena.layerTheta[idx] = Math.min(arena.layerTheta[idx]!, sealedMat.fieldCapacity);
+          arena.cumInfil[idx] = 0;
+          soilChanged = true;
+        } else if (!isUrban && arena.layerMatId[idx] === SOIL_MATERIAL_IDS.URBAN_SEALED) {
+          arena.layerMatId[idx] = loamMat.id;
+          arena.layerPorosity[idx] = loamMat.porosity;
+          arena.layerKs[idx] = loamMat.ks;
+          arena.layerTheta[idx] = loamMat.fieldCapacity;
+          arena.cumInfil[idx] = 0;
+          soilChanged = true;
+        }
         markCellActive(arena, x, y, 'cardinal');
       });
-      return { terrainChanged: true, massResetNeeded: false };
+      return { terrainChanged: true, massResetNeeded: soilChanged };
     }
     case 'draw_barrier': {
       if (brush.axis === 'x') {

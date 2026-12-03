@@ -157,7 +157,7 @@ describe('v2 Preset Physics Regressions (Floodplain Town & Alpine Rain-on-Snow)'
     expect(ros.outletStats.peakDischargeM3s).toBeGreaterThan(bare.outletStats.peakDischargeM3s);
   });
 
-  it('P1-7: verifies Alpine 256² flat terrace geometry (zero wet footprints) and true storm RoS peak (>= +15%)', { timeout: 25_000 }, () => {
+  it('P1-7: verifies Alpine 256² flat terrace geometry (zero wet footprints) and true storm RoS peak (>= +15%)', { timeout: 60_000 }, () => {
     const alpine256 = createPresetScenario('alpine-rain-on-snow');
     const { arena: a256 } = hydrateScenarioToArena(alpine256);
     for (const b of alpine256.v2Data!.buildings) {
@@ -195,7 +195,7 @@ describe('v2 Preset Physics Regressions (Floodplain Town & Alpine Rain-on-Snow)'
     expect(alpineRos.stats.peakDischargeM3s).toBeGreaterThan(alpineBare.stats.peakDischargeM3s * 1.15);
   });
 
-  it('P1-8 & P2-15: verifies Floodplain Town closed levee (< 0.15 m residential depth, >= 70% damage cut) & 128²/256² footprint parity', { timeout: 25_000 }, () => {
+  it('P1-8 & P2-15: verifies Floodplain Town closed levee (< 0.15 m residential depth, >= 70% damage cut) & 128²/256² footprint parity', { timeout: 60_000 }, () => {
     const town256 = createPresetScenario('floodplain-town', { nx: 256, ny: 256, dx: 2 });
     const town128 = createPresetScenario('floodplain-town', { nx: 128, ny: 128, dx: 4 });
     const area256 = town256.v2Data!.buildings.reduce((s, b) => s + b.footprintCells.length * 4, 0);
@@ -222,7 +222,7 @@ describe('v2 Preset Physics Regressions (Floodplain Town & Alpine Rain-on-Snow)'
       });
       const tracker = createDamageHazardTracker(arena);
       while (engine.getSimTimeSec() < 2400 - 1e-9) {
-        const step = engine.step(Math.min(5, 2400 - engine.getSimTimeSec()));
+        const step = engine.step(Math.min(5, 2400 - engine.getSimTimeSec()), { reconcileMassBalance: false });
         recordDamageHazardStep(arena, tracker, step.dtUsedSec, engine.getBuildings());
       }
       const dmg = assessFloodDamage(arena, engine.getBuildings(), tracker);

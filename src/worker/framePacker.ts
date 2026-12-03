@@ -26,6 +26,9 @@ export interface PackRenderFrameOptions {
   readonly simTimeSec: number;
   readonly terrainRevision: number;
   readonly includeTerrain: boolean;
+  readonly rainMmPerHr?: number;
+  readonly airTempC?: number;
+  readonly snowRefElevationM?: number;
 }
 
 export interface FramePoolStats {
@@ -217,6 +220,9 @@ export function packRenderFrame(
     loadEpoch: options.loadEpoch ?? 0, simTimeSec: options.simTimeSec, terrainRevision: options.terrainRevision,
     nx, ny, dx, edgeCurtainCols: cols, edgeCurtainRows: rows,
     waterDepth, velX, velY, surfaceMoisture, snowSwe, hasSnow: arenaHasSnow, edgeCurtainRgba,
+    ...(options.rainMmPerHr !== undefined ? { rainMmPerHr: options.rainMmPerHr } : {}),
+    ...(options.airTempC !== undefined ? { airTempC: options.airTempC } : {}),
+    ...(options.snowRefElevationM !== undefined ? { snowRefElevationM: options.snowRefElevationM } : {}),
     ...(oneShot ?? {}),
   };
 }

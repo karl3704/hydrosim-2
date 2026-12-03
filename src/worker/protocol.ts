@@ -181,6 +181,9 @@ export interface RenderFrameTransfer {
   readonly snowSwe: Float32Array;
   readonly hasSnow?: boolean;
   readonly edgeCurtainRgba: Uint8Array;
+  readonly rainMmPerHr?: number;
+  readonly airTempC?: number;
+  readonly snowRefElevationM?: number;
   /** Included ONLY when terrainRevision increments (scenario load or editor edit). */
   readonly elevation?: Float32Array;
   /** Included ONLY when terrainRevision increments (scenario load or editor edit). */

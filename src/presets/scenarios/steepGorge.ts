@@ -15,6 +15,7 @@ import {
 import {
   clampCoord,
   deterministicRelief,
+  fillChannelStageDepth,
   gaussian,
   packScenarioRasters,
   type PresetGridOverride,
@@ -100,13 +101,18 @@ export function buildSteepGorgeScenario(override: PresetGridOverride = {}): Scen
     }
   }
 
+  // Equilibrium narrow mountain stream baseflow in thalweg (zero initial slump / shrinkage)
+  const initialDepth = fillChannelStageDepth(
+    z, nx, ny, (u) => 0.5 + 0.08 * Math.sin(u * Math.PI * 3.0), 0.09, 0.30,
+  );
+
   // Mid-gorge check-dam (sub-grid thin barrier along X-face) at x = 0.52 * nx
   const damFaceX = clampCoord(nx * 0.52, 4, nx - 4);
   const damCenterV = 0.5 + 0.08 * Math.sin(0.52 * Math.PI * 3.0);
   const damStartY = clampCoord((damCenterV - 0.11) * (ny - 1), 1, ny - 2);
   const damEndY = clampCoord((damCenterV + 0.11) * (ny - 1), 1, ny - 2);
   const centerCellZ = z[clampCoord(damCenterV * (ny - 1), 0, ny - 1) * nx + damFaceX]!;
-  const damCrestM = Math.fround(centerCellZ + 2.8);
+  const damCrestM = Math.fround(centerCellZ + 2.4);
   const barriersX: ScenarioBarrierEntry[] = [];
   for (let y = damStartY; y <= damEndY; y++) {
     barriersX.push({ x: damFaceX, y, crestM: damCrestM });
@@ -123,9 +129,10 @@ export function buildSteepGorgeScenario(override: PresetGridOverride = {}): Scen
       rangeEnd: clampCoord(headY + headHalf, 0, ny - 1),
       type: 'inflow',
       series: [
-        { tSec: 0, value: 2.0 },
-        { tSec: 900, value: 28.0 },
-        { tSec: 2100, value: 5.0 },
+        { tSec: 0, value: 4.5 },
+        { tSec: 450, value: 32.0 },
+        { tSec: 1050, value: 65.0 },
+        { tSec: 2100, value: 12.0 },
       ],
     },
     {
@@ -151,7 +158,7 @@ export function buildSteepGorgeScenario(override: PresetGridOverride = {}): Scen
     },
   ];
 
-  const cloudburst = createTriangularStorm(1800, 85, 0.33, 9, 20);
+  const cloudburst = createTriangularStorm(1800, 95, 0.35, 9, 20);
   const hyetograph = {
     segments: [...cloudburst.segments, { durationSec: 3600, intensityMmPerHr: 0, tempC: 18 }],
   };
@@ -168,11 +175,11 @@ export function buildSteepGorgeScenario(override: PresetGridOverride = {}): Scen
     season: 'summer',
     soilTemplates: ALPINE_BEDROCK_SLOPE,
     soilProfiles: [GORGE_GRAVEL_BED],
-    rasters: packScenarioRasters({ z, landuse, vegType, vegAge, soilProfileIdx, barriersX }),
+    rasters: packScenarioRasters({ z, initialDepth, landuse, vegType, vegAge, soilProfileIdx, barriersX }),
     boundaries,
     gauges,
     hyetograph,
-    waterTableInit: { enabled: true, depthBelowSurfaceM: 2.5, seedRiverDepthM: 0.25 },
+    waterTableInit: { enabled: true, depthBelowSurfaceM: 2.5, seedRiverDepthM: 0 },
     provenance: { source: 'procedural', manualEditsApplied: false },
   };
 }

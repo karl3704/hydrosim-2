@@ -16,6 +16,7 @@ import {
 import {
   clampCoord,
   deterministicRelief,
+  fillChannelStageDepth,
   gaussian,
   packScenarioRasters,
   type PresetGridOverride,
@@ -60,12 +61,12 @@ export function buildFloodplainLeveeScenario(override: PresetGridOverride = {}):
       const idx = y * nx + x;
       const distRiver = Math.abs(v - riverCenterV);
 
-      const gentleSlope = 11.0 - 3.6 * u;
+      const gentleSlope = 11.0 - 2.6 * u;
       const northBankRise = v < 0.16 ? 7.5 * Math.pow((0.16 - v) / 0.16, 1.5) : 0;
       const southTerrace = v > 0.78 ? 6.5 * Math.pow((v - 0.78) / 0.22, 1.4) : 0;
-      const riverBed = 2.6 * gaussian(distRiver, 0.065);
+      const riverBed = 1.65 * gaussian(distRiver, 0.058);
       const polderDip = v > 0.43 && v < 0.76 ? 1.15 * gaussian(v - 0.59, 0.13) : 0;
-      const micro = 0.2 * deterministicRelief(u, v, 5);
+      const micro = 0.16 * deterministicRelief(u, v, 5);
 
       z[idx] = Math.fround(gentleSlope + northBankRise + southTerrace - riverBed - polderDip + micro);
 
@@ -98,14 +99,17 @@ export function buildFloodplainLeveeScenario(override: PresetGridOverride = {}):
     }
   }
 
-  // Longitudinal thin levee along Y-face separating river from southern polder
+  // Equilibrium lowland river baseflow in thalweg (zero initial shrinkage)
+  const initialDepth = fillChannelStageDepth(z, nx, ny, () => riverCenterV, 0.09, 0.52);
+
+  // Longitudinal thin levee along Y-face separating river from southern polder (flush to west boundary)
   const spillStartX = clampCoord(nx * 0.42, 2, nx - 3);
   const spillEndX = clampCoord(nx * 0.54, 2, nx - 3);
   const barriersY: ScenarioBarrierEntry[] = [];
-  for (let x = 2; x < nx - 2; x++) {
+  for (let x = 0; x < nx - 2; x++) {
     const bankZ = Math.max(z[(leveeFaceY - 1) * nx + x]!, z[leveeFaceY * nx + x]!);
     const isSpillway = x >= spillStartX && x <= spillEndX;
-    const freeboard = isSpillway ? 0.85 : 2.4;
+    const freeboard = isSpillway ? 0.06 : 2.3;
     barriersY.push({ x, y: leveeFaceY, crestM: Math.fround(bankZ + freeboard) });
   }
 
@@ -118,9 +122,10 @@ export function buildFloodplainLeveeScenario(override: PresetGridOverride = {}):
       rangeEnd: clampCoord(riverY + riverHalf, 0, ny - 1),
       type: 'inflow',
       series: [
-        { tSec: 0, value: 12.0 },
-        { tSec: 1800, value: 52.0 },
-        { tSec: 4200, value: 16.0 },
+        { tSec: 0, value: 16.0 },
+        { tSec: 600, value: 85.0 },
+        { tSec: 1500, value: 145.0 },
+        { tSec: 3600, value: 32.0 },
       ],
     },
     {
@@ -147,12 +152,13 @@ export function buildFloodplainLeveeScenario(override: PresetGridOverride = {}):
     {
       id: 'gauge_polder_spill',
       labelKey: 'gauge.polderSpill',
-      cellsA: [spillStartX, Math.min(ny - 2, leveeFaceY + 2)],
-      cellsB: [spillEndX, Math.min(ny - 2, leveeFaceY + 2)],
+      // Oriented E -> W so southward (+y) spillway inflow into the polder reports positive +Q
+      cellsA: [spillEndX, Math.min(ny - 2, leveeFaceY + 2)],
+      cellsB: [spillStartX, Math.min(ny - 2, leveeFaceY + 2)],
     },
   ];
 
-  const storm = createTriangularStorm(2700, 28, 0.45, 9, 15);
+  const storm = createTriangularStorm(2700, 32, 0.42, 9, 15);
   const hyetograph = {
     segments: [...storm.segments, { durationSec: 3600, intensityMmPerHr: 0, tempC: 16 }],
   };
@@ -169,11 +175,11 @@ export function buildFloodplainLeveeScenario(override: PresetGridOverride = {}):
     season: 'autumn',
     soilTemplates: DEFAULT_SOIL_PROFILES.alluvialValley!.layers,
     soilProfiles: [POLDER_PEAT_CLAY, DEFAULT_SOIL_PROFILES.urbanCatchment!.layers],
-    rasters: packScenarioRasters({ z, landuse, vegType, vegAge, soilProfileIdx, barriersY }),
+    rasters: packScenarioRasters({ z, initialDepth, landuse, vegType, vegAge, soilProfileIdx, barriersY }),
     boundaries,
     gauges,
     hyetograph,
-    waterTableInit: { enabled: true, depthBelowSurfaceM: 1.0, seedRiverDepthM: 0.6 },
+    waterTableInit: { enabled: true, depthBelowSurfaceM: 1.0, seedRiverDepthM: 0 },
     provenance: { source: 'procedural', manualEditsApplied: false },
   };
 }

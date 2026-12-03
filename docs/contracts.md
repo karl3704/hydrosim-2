@@ -150,6 +150,9 @@ export interface RenderFrameTransfer {
   readonly snowSwe: Float32Array;            // Transferred [cellCount] (copy skipped when snow-free)
   readonly hasSnow?: boolean;                // Tracks whether snowSwe contains non-zero values
   readonly edgeCurtainRgba: Uint8Array;      // 4-border geology & saturation texture [cols * rows * 4]
+  readonly rainMmPerHr?: number;             // Active rainfall rate [mm/h] driving 3D precipitation streaks
+  readonly airTempC?: number;                // Reference air temperature [°C] for rain/snow transition
+  readonly snowRefElevationM?: number;       // Reference elevation [m] for 0.0065 °C/m lapse snowline
   readonly elevation?: Float32Array;         // One-shot: included ONLY when terrainRevision changed
   readonly landuse?: Uint8Array;             // One-shot: included ONLY when terrainRevision changed
   readonly edgeLayerDepthM?: Float32Array;   // One-shot: cumulative layer bottom depths [m] [cols * rows]

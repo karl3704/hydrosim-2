@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CameraRig } from './cameraRig';
 import { GeologyCurtain } from './geologyCurtain';
 import { InstancedLayers } from './instancedLayers';
+import { PrecipitationLayer } from './precipitationLayer';
 import {
   getQualityPreset, type QualityPresetConfig, type QualityPresetId,
   type RendererBridge, type RendererLayerPlugin, type RenderFrameTransfer,
@@ -33,6 +34,7 @@ export class SceneManager implements RendererBridge {
   readonly geologyCurtain = new GeologyCurtain();
   readonly waterSurface = new WaterSurface();
   readonly instancedLayers = new InstancedLayers();
+  readonly precipitationLayer = new PrecipitationLayer();
 
   private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
@@ -49,6 +51,7 @@ export class SceneManager implements RendererBridge {
   private lastGridKey = '';
   private lastBoundsMidZ = 0;
   private lastBoundsReliefZ = 0;
+  private lastWeatherOvercast = -1;
   private rafId: number | null = null;
   private contextLost = false;
   private disposed = false;
@@ -73,12 +76,14 @@ export class SceneManager implements RendererBridge {
     this.sunLight.position.copy(SCENE_SUN_DIR).multiplyScalar(600);
     this.scene.add(
       this.hemiLight, this.sunLight, this.terrainMesh.group,
-      this.geologyCurtain.group, this.waterSurface.group, this.instancedLayers.group,
+      this.geologyCurtain.group, this.waterSurface.group,
+      this.instancedLayers.group, this.precipitationLayer.group,
     );
     this.terrainMesh.setQualityPreset(this.quality);
     this.registerPlugin(this.geologyCurtain);
     this.registerPlugin(this.waterSurface);
     this.registerPlugin(this.instancedLayers);
+    this.registerPlugin(this.precipitationLayer);
   }
 
   mount(canvas: HTMLCanvasElement): void {
@@ -127,16 +132,22 @@ export class SceneManager implements RendererBridge {
       this.hasFramedGrid &&
       Math.abs(midZ - this.lastBoundsMidZ) > Math.max(30, this.lastBoundsReliefZ * 0.6);
 
+    const overcast = this.precipitationLayer.getVisualIntensity();
     if (isNewGrid || !this.hasFramedGrid || elevationShifted) {
       this.lastGridKey = gridKey;
       this.hasFramedGrid = true;
       this.lastBoundsMidZ = midZ;
       this.lastBoundsReliefZ = reliefZ;
-      this.syncLightingAndFog();
+      this.syncLightingAndFog(overcast);
       this.focusTerrain();
-    } else if (frame.elevation !== undefined) {
-      this.lastBoundsMidZ = midZ;
-      this.lastBoundsReliefZ = reliefZ;
+    } else {
+      if (frame.elevation !== undefined) {
+        this.lastBoundsMidZ = midZ;
+        this.lastBoundsReliefZ = reliefZ;
+      }
+      if (Math.abs(overcast - this.lastWeatherOvercast) > 0.04) {
+        this.syncLightingAndFog(overcast);
+      }
     }
 
     const previous = this.heldFrame;
@@ -168,6 +179,7 @@ export class SceneManager implements RendererBridge {
   setHoveredCell(cell: readonly [number, number] | null, brushRadiusCells = 0.5): void { this.terrainMesh.setHoveredCell(cell, brushRadiusCells); }
   setPrimaryOrbitEnabled(enabled: boolean): void { this.cameraRig.setPrimaryOrbitEnabled(enabled); }
   setOnUserCameraMove(cb: (() => void) | null): void { this.cameraRig.setOnUserCameraMove(cb); }
+  setSimulationRunning(running: boolean): void { this.precipitationLayer.setSimulationRunning(running); }
   getCurtainExaggeration(): number { return this.geologyCurtain.getCurtainExaggeration(); }
   setCurtainExaggeration(factor: number): void { this.geologyCurtain.setCurtainExaggeration(factor); }
   focusTerrain(): void {
@@ -215,17 +227,24 @@ export class SceneManager implements RendererBridge {
     this.renderer?.render(this.scene, this.cameraRig.camera);
   }
 
-  private syncLightingAndFog(): void {
+  private syncLightingAndFog(overcast = 0): void {
     const metrics = this.terrainMesh.getMetrics();
     if (!metrics) return;
+    const t = Math.max(0, Math.min(1, overcast));
+    this.lastWeatherOvercast = t;
     const maxSpan = Math.max(metrics.widthM, metrics.depthM);
     const fogNear = maxSpan * 1.15;
     const fogFar = maxSpan * 4.0;
-    this.scene.fog = new THREE.Fog(SCENE_SKY_HEX, fogNear, fogFar);
+    const skyCol = new THREE.Color(SCENE_SKY_HEX).lerp(new THREE.Color(0x98aec2), t * 0.48);
+    const skyAmb = new THREE.Color(SCENE_SKY_AMBIENT_HEX).lerp(new THREE.Color(0x8ea2b5), t * 0.42);
+    const sunCol = new THREE.Color(SCENE_SUN_HEX).lerp(new THREE.Color(0xdbe4ed), t * 0.36);
+    this.scene.background = skyCol.clone();
+    this.scene.fog = new THREE.Fog(skyCol.getHex(), fogNear, fogFar);
+    this.sunLight.intensity = 1.35 - 0.34 * t;
     const lighting = {
-      sunDirection: SCENE_SUN_DIR, sunColor: new THREE.Color(SCENE_SUN_HEX),
-      skyColor: new THREE.Color(SCENE_SKY_AMBIENT_HEX), groundColor: new THREE.Color(SCENE_GROUND_HEX),
-      fogColor: new THREE.Color(SCENE_SKY_HEX), fogNear, fogFar,
+      sunDirection: SCENE_SUN_DIR, sunColor: sunCol,
+      skyColor: skyAmb, groundColor: new THREE.Color(SCENE_GROUND_HEX),
+      fogColor: skyCol, fogNear, fogFar,
     };
     this.terrainMesh.setLighting(lighting);
     this.geologyCurtain.setLighting(lighting);
