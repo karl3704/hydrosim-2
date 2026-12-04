@@ -1,0 +1,104 @@
+/* ── "New map" wizard (Session 24.3) — reuses the calm Open-Data dialog shell ── */
+.hs-newmap-dialog {
+  width: min(560px, calc(100vw - 24px));
+}
+
+.hs-newmap-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hs-newmap-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hs-ink);
+}
+
+.hs-newmap-size {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 8px;
+}
+
+.hs-newmap-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--hs-ink-secondary);
+}
+
+.hs-newmap-sub .hs-text-input {
+  height: 31px;
+  font-size: 12.5px;
+}
+
+.hs-newmap-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hs-newmap-tier {
+  padding-left: 7px;
+  border-left: 2px solid var(--hs-border-strong);
+}
+.hs-newmap-tier.is-comfortable { border-left-color: var(--hs-ok, #4f7a4a); }
+.hs-newmap-tier.is-moderate,
+.hs-newmap-unsaved { border-left: 2px solid var(--hs-warn, #b7791f); padding-left: 7px; }
+.hs-newmap-tier.is-heavy { border-left-color: var(--hs-danger, #a8412f); color: var(--hs-ink); }
+
+.hs-newmap-cards {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.hs-newmap-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px 7px;
+  border: 1px solid var(--hs-border);
+  border-radius: var(--hs-radius);
+  background: var(--hs-surface-raised);
+  color: var(--hs-ink-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.hs-newmap-card:hover { border-color: var(--hs-border-strong); color: var(--hs-ink); }
+.hs-newmap-card:focus-visible { outline: 2px solid var(--hs-accent); outline-offset: 2px; }
+.hs-newmap-card.is-selected {
+  background: var(--hs-accent-soft);
+  border-color: var(--hs-accent-border);
+  color: var(--hs-accent-strong);
+}
+
+.hs-newmap-card-label {
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+}
+.hs-newmap-card.is-selected .hs-newmap-card-label { font-weight: 600; }
+
+.hs-newmap-glyph { width: 100%; height: 28px; }
+.hs-newmap-glyph-ground { fill: currentColor; opacity: 0.14; }
+.hs-newmap-glyph-line { stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+
+.hs-newmap-terrain { display: flex; flex-direction: column; gap: 7px; }
+.hs-newmap-terrain-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .hs-newmap-size { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hs-newmap-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hs-newmap-pair { grid-template-columns: 1fr; }
+}

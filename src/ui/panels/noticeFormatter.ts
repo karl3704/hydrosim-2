@@ -25,6 +25,8 @@ export function formatNoticeMessage(notice: ControllerNotice, locale: Locale, t:
         grid: notice.gridLabel ?? '',
         dx: localizedDxM,
       });
+    case 'new_map_created':
+      return t('panel.newMap.created', { name: localizedName, grid: notice.gridLabel ?? '', dx: localizedDxM });
     case 'exported':
       return t('panel.io.exported', { name: localizedName, sizeKb: localizedSizeKb });
     case 'import_not_json':

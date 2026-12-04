@@ -80,6 +80,7 @@ export interface ControllerNotice {
     | 'imported'
     | 'lidar_imported'
     | 'open_data_imported'
+    | 'new_map_created'
     | 'exported'
     | 'import_error'
     | 'import_not_json'

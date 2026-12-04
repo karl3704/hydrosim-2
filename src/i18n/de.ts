@@ -2,6 +2,7 @@ import { deCore } from './deCore';
 import { deEditor } from './deEditor';
 import { deInspector } from './deInspector';
 import { deMap } from './deMap';
+import { deNewMap } from './deNewMap';
 import { deOpenData } from './deOpenData';
 import { deTutorial } from './deTutorial';
 import { deV2 } from './deV2';
@@ -12,6 +13,7 @@ export const de: TranslationMap = {
   ...deEditor,
   ...deInspector,
   ...deMap,
+  ...deNewMap,
   ...deOpenData,
   ...deV2,
   ...deTutorial,

@@ -278,6 +278,7 @@ export function App() {
           onExportJson={handleExportJson} onImportJsonFile={handleImportJsonFile}
           onImportLidarDem={(dem, opts) => controllerRef.current?.loadLidarDem(dem, opts)}
           onLidarImportError={(err) => controllerRef.current?.reportLidarImportError(err)}
+          onCreateNewMap={(spec) => controllerRef.current?.createNewMap(spec)}
           onSelectEditorTool={(tool) => controllerRef.current?.setEditorTool(tool)}
           onUpdateEditorConfig={(patch) => controllerRef.current?.updateEditorConfig(patch)}
           onChangeSoilLayer={(idx, patch) => controllerRef.current?.setEditorSoilLayer(idx, patch)}

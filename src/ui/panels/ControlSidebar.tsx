@@ -6,6 +6,7 @@ import { type RoiReturnPeriodMode } from '../../core/v2/damage';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { type LidarImportOptions, type RawDemGrid } from '../../io/lidarImport';
 import { type ScenarioFileV1 } from '../../io/scenarioTypes';
+import { type BlankMapSpec } from '../../presets/blankScenario';
 import { type PresetId, type PresetMeta } from '../../presets/presetRegistry';
 import { getQualityPreset, type QualityPresetId } from '../../renderer/rendererContracts';
 import { type DamageBaselineRecord, type V2TelemetrySnapshot } from '../../worker/protocol';
@@ -51,6 +52,7 @@ export interface ControlSidebarProps {
   readonly onImportJsonFile: (file: File) => void;
   readonly onImportLidarDem: (dem: RawDemGrid, options: LidarImportOptions) => void;
   readonly onLidarImportError: (err: unknown) => void;
+  readonly onCreateNewMap: (spec: BlankMapSpec) => void;
   readonly onSelectEditorTool: (tool: EditorToolId) => void;
   readonly onUpdateEditorConfig: (patch: Partial<EditorBrushConfig>) => void;
   readonly onChangeSoilLayer: (layerIdx: number, patch: Partial<SoilLayerTemplate>) => void;
@@ -75,7 +77,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
     v2, baselineRecord, roiReturnPeriodMode, budgetCapEur, snowInitMm,
     activeTab: controlledTab, roiDetailsOpen, onChangeTab, onToggleRoiDetails,
     onSelectPreset, onSelectQuality, onSelectSeason, onExportJson, onImportJsonFile,
-    onImportLidarDem, onLidarImportError,
+    onImportLidarDem, onLidarImportError, onCreateNewMap,
     onSelectEditorTool, onUpdateEditorConfig, onChangeSoilLayer, onApplySoilPreset, onChangeHyetograph,
     onChangeBudgetCap, onChangeSnowInitMm, onToggleMobileBarrier, onRemoveDefence,
     onRemoveBuilding, onHoverDefence, onFocusBuilding, onCaptureBaseline, onClearBaseline, onChangeRoiReturnPeriod,
@@ -180,6 +182,8 @@ export function ControlSidebar(props: ControlSidebarProps) {
             onImportJsonFile={onImportJsonFile}
             onImportLidarDem={onImportLidarDem}
             onLidarImportError={onLidarImportError}
+            onCreateNewMap={onCreateNewMap}
+            hasUnsavedEdits={hasManualEdits}
           />
 
           <details className="hs-details">

@@ -9,6 +9,7 @@ import {
 } from '../io/lidarImport';
 import { deserializeScenario, serializeScenario } from '../io/scenarioCodec';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
+import { buildBlankScenario, type BlankMapSpec } from '../presets/blankScenario';
 import { DEFAULT_PRESET_ID, createPresetScenario, type PresetId } from '../presets/presetRegistry';
 import { type PresetGridOverride } from '../presets/proceduralHelpers';
 import { DEFAULT_CURTAIN_EXAGGERATION } from '../renderer/geologyCurtainGeometry';
@@ -131,6 +132,22 @@ export class SimController {
       this.loadScenarioInternal(result.scenario, null, buildLidarImportedNotice(result));
       return result;
     } catch (err) { this.updateState({ notice: classifyLidarImportError(err) }); return null; }
+  }
+
+  /** "New map" wizard: builds a validated blank scenario and loads it like any other scenario. */
+  createNewMap(spec: BlankMapSpec): ScenarioFileV1 | null {
+    if (this.disposed) return null;
+    try {
+      const scenario = buildBlankScenario(spec);
+      this.loadScenarioInternal(scenario, null, {
+        kind: 'info', code: 'new_map_created', detail: scenario.name.en, localizedName: scenario.name,
+        gridLabel: `${scenario.grid.nx}×${scenario.grid.ny}`, dxM: scenario.grid.dx.toFixed(1),
+      });
+      return scenario;
+    } catch (err) {
+      this.updateState({ notice: { kind: 'error', code: 'editor_error', detail: err instanceof Error ? err.message : String(err) } });
+      return null;
+    }
   }
 
   loadOpenDataDem(dem: RawDemGrid, options?: Omit<LidarImportOptions, 'provenanceSource' | 'idPrefix'>): LidarImportResult | null {

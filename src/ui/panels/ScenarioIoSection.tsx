@@ -10,6 +10,8 @@ import {
 } from '../../io/lidarImport';
 import { type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { LidarImportCard, type StagedLidarDem } from './LidarImportCard';
+import { type BlankMapSpec } from '../../presets/blankScenario';
+import { NewMapDialog } from './NewMapDialog';
 import { OpenDataBboxDialog } from './OpenDataBboxDialog';
 
 export interface ScenarioIoSectionProps {
@@ -21,12 +23,14 @@ export interface ScenarioIoSectionProps {
   readonly onImportJsonFile: (file: File) => void;
   readonly onImportLidarDem: (dem: RawDemGrid, options: LidarImportOptions) => void;
   readonly onLidarImportError: (err: unknown) => void;
+  readonly onCreateNewMap: (spec: BlankMapSpec) => void;
+  readonly hasUnsavedEdits: boolean;
 }
 
 export function ScenarioIoSection(props: ScenarioIoSectionProps) {
   const {
     locale, t, activeScenario, ramWarning,
-    onExportJson, onImportJsonFile, onImportLidarDem, onLidarImportError,
+    onExportJson, onImportJsonFile, onImportLidarDem, onLidarImportError, onCreateNewMap, hasUnsavedEdits,
   } = props;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -35,6 +39,7 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
   const [parsingLidar, setParsingLidar] = useState(false);
   const [stagedLidar, setStagedLidar] = useState<StagedLidarDem | null>(null);
   const [openDataOpen, setOpenDataOpen] = useState(false);
+  const [newMapOpen, setNewMapOpen] = useState(false);
 
   const handleSelectedFile = (file: File): void => {
     const kind = detectImportFileKind(file.name);
@@ -123,6 +128,18 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
       <button
         type="button"
         className="hs-btn hs-btn-compact hs-opendata-trigger"
+        onClick={() => setNewMapOpen(true)}
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+          <path d="M2.5 12.5 6 7l3 3.2 2-2.7 2.5 5Z" />
+          <path d="M8 1.8v3.4M6.3 3.5h3.4" />
+        </svg>
+        <span>{t('panel.newMap.openBtn')}</span>
+      </button>
+
+      <button
+        type="button"
+        className="hs-btn hs-btn-compact hs-opendata-trigger"
         onClick={() => setOpenDataOpen(true)}
       >
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
@@ -180,6 +197,15 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
           onCancel={() => setStagedLidar(null)}
         />
       ) : null}
+
+      <NewMapDialog
+        open={newMapOpen}
+        locale={locale}
+        t={t}
+        hasUnsavedEdits={hasUnsavedEdits}
+        onClose={() => setNewMapOpen(false)}
+        onCreate={onCreateNewMap}
+      />
 
       <OpenDataBboxDialog
         open={openDataOpen}

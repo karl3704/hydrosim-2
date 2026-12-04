@@ -7,6 +7,7 @@ import './ui/styles/mapLayers.css';
 import './ui/styles/inspector.css';
 import './ui/styles/soilColumn.css';
 import './ui/styles/openData.css';
+import './ui/styles/newMap.css';
 
 const rootElement = document.getElementById('root');
 if (rootElement) {
