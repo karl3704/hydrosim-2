@@ -116,6 +116,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
             <button
               type="button"
               className={`hs-btn hs-btn-compact ${detailsOpen ? 'hs-btn-active' : 'hs-btn-ghost'}`}
+              data-find="details"
               aria-expanded={detailsOpen}
               aria-controls="hs-diagnostics-drawer"
               onClick={() => setDetailsOpen((open) => !open)}

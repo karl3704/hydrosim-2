@@ -65,7 +65,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
 
   return (
     <div className="hs-editor-panel">
-      <section className="hs-section">
+      <section className="hs-section" data-find="tools">
         <h2 className="hs-section-title">{t('editor.tools.title')}</h2>
 
         <button

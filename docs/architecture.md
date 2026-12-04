@@ -31,6 +31,7 @@ Dependencies are strictly acyclic (`ui → worker/renderer/io/i18n`, `worker →
 | **`src/presets/`** | `presetRegistry.ts`, `scenarios/*.ts` | Built-in 1-click A-Level & university presets (including lightweight `256²` Pi-5 benchmark valley). |
 | **`src/i18n/`** | `i18n.ts`, `en.ts`, `de.ts` | Strict key-checked EN/DE UI localization (parity verified in unit tests). |
 | **`src/ui/`** | `App.tsx`, `panels/*`, `editor/*`, `charts/Hydrograph.tsx` | Toolbar, terrain/river/soil/landuse brush controls, Hyetograph editor, live Storm Hydrograph & Mass Balance HUD. |
+| | `panels/MapTab.tsx`, `panels/MapActionRow.tsx`, `help/{HelpSheet,helpEntries,useHelpNavigation}`, `useSimShell.ts`, `useCanvasPointer.ts`, `usePresetSwitch.ts` | **Navigation IA (Session 25.1b):** four always-visible tabs *Map · Edit · Weather · Results*; the Map tab is the single home for new / real place / open / save + example landscapes; the Help sheet (`?`) is the only *Where do I find …?* + shortcut overview; every findable control carries a `data-find` (or `data-tutorial-id`) anchor listed in `HELP_ENTRIES`. `App.tsx` only wires hooks. |
 
 ---
 

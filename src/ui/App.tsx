@@ -1,24 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createTranslator,
   loadInitialLocale,
   persistLocale,
   type Locale,
 } from '../i18n/i18n';
-import { DEFAULT_PRESET_ID, getPresetMeta, listPresets, type PresetId } from '../presets/presetRegistry';
-import { SceneManager } from '../renderer/sceneManager';
-import { createSimWorkerClient } from '../worker/workerClient';
-import { pointerEventToNdc, triggerJsonDownload } from './domHelpers';
+import { getPresetMeta, listPresets } from '../presets/presetRegistry';
+import { triggerJsonDownload } from './domHelpers';
 import { detectInitialQualityPreset } from './formatters';
+import { HelpSheet } from './help/HelpSheet';
+import { useHelpNavigation } from './help/useHelpNavigation';
+import { useCanvasPointer } from './useCanvasPointer';
 import { useColumnSelection } from './inspector/useColumnSelection';
 import { ControlSidebar, type SidebarTabId } from './panels/ControlSidebar';
+import { PresetConfirmBar } from './PresetConfirmBar';
 import { TopBar } from './panels/TopBar';
 import { buildScenarioFilename } from './scenarioOverlay';
-import { SimController, type SimUiState } from './simController';
-import { createInitialUiState } from './simControllerState';
+import { type SimUiState } from './simController';
 import { TutorialMenu } from './tutorial/TutorialMenu';
 import { TutorialOverlay } from './tutorial/TutorialOverlay';
 import { useTutorialController } from './tutorial/useTutorialController';
+import { usePresetSwitch } from './usePresetSwitch';
+import { useSimShell } from './useSimShell';
 import { ViewportOverlays } from './ViewportOverlays';
 
 export function App() {
@@ -27,16 +30,11 @@ export function App() {
     typeof window === 'undefined' ? false : window.innerWidth >= 1280,
   );
   const [initialQuality] = useState(() => detectInitialQualityPreset());
-  const [simState, setSimState] = useState<SimUiState>(() => createInitialUiState(initialQuality));
+  const { simState, canvasRef, viewportRef, controllerRef } = useSimShell(initialQuality);
   const [showStartHint, setShowStartHint] = useState<boolean>(true);
-  const [pendingPresetId, setPendingPresetId] = useState<PresetId | null>(null);
   const [activeTab, setActiveTab] = useState<SidebarTabId>('scenarios');
   const [roiDetailsOpen, setRoiDetailsOpen] = useState<boolean>(false);
   const [forceExpandHydrograph, setForceExpandHydrograph] = useState<boolean>(false);
-
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  const controllerRef = useRef<SimController | null>(null);
 
   const presets = useMemo(() => listPresets(), []);
   const t = useMemo(() => createTranslator(locale), [locale]);
@@ -46,47 +44,6 @@ export function App() {
     persistLocale(locale);
   }, [locale]);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const viewport = viewportRef.current;
-    if (!canvas || !viewport) return;
-
-    const workerClient = createSimWorkerClient();
-    const sceneManager = new SceneManager({ initialQuality, autoStartLoop: true });
-    const controller = new SimController({
-      workerClient,
-      renderer: sceneManager,
-      initialQuality,
-    });
-    controllerRef.current = controller;
-
-    const unsubscribe = controller.subscribe((next) => setSimState(next));
-    controller.mountCanvas(canvas);
-    controller.resizeViewport(viewport.clientWidth || 800, viewport.clientHeight || 600);
-    controller.loadPreset(DEFAULT_PRESET_ID);
-    setSimState(controller.getState());
-
-    const syncResize = (): void => {
-      const rect = viewport.getBoundingClientRect();
-      controller.resizeViewport(Math.floor(rect.width), Math.floor(rect.height));
-    };
-
-    let resizeObserver: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => syncResize());
-      resizeObserver.observe(viewport);
-    }
-    window.addEventListener('resize', syncResize);
-
-    return () => {
-      window.removeEventListener('resize', syncResize);
-      resizeObserver?.disconnect();
-      unsubscribe();
-      controller.dispose();
-      controllerRef.current = null;
-    };
-  }, [initialQuality]);
-
   const isEditing = simState.editor.activeTool !== 'navigate';
   const columnSelection = useColumnSelection({
     controllerRef,
@@ -95,40 +52,7 @@ export function App() {
     hasSelection: simState.inspectionRect !== null,
   });
 
-  const handlePointerDown = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
-    if (columnSelection.onCanvasPointerDown(event)) return;
-    const controller = controllerRef.current;
-    const canvas = canvasRef.current;
-    if (!controller || !canvas || event.button !== 0) return;
-    if (controller.getState().editor.activeTool === 'navigate') return;
-    const ndc = pointerEventToNdc(event, canvas);
-    if (!ndc) return;
-    controller.beginCanvasStroke(ndc[0], ndc[1], event.altKey);
-  }, [columnSelection]);
-
-  const handlePointerMove = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
-    if (columnSelection.onCanvasPointerMove(event)) return;
-    const controller = controllerRef.current;
-    const canvas = canvasRef.current;
-    if (!controller || !canvas) return;
-    const ndc = pointerEventToNdc(event, canvas);
-    if (!ndc) return;
-    if ((event.buttons & 1) !== 0 && controller.getState().editor.activeTool !== 'navigate') {
-      controller.continueCanvasStroke(ndc[0], ndc[1], event.altKey);
-    } else {
-      controller.handlePointerHover(ndc[0], ndc[1]);
-    }
-  }, [columnSelection]);
-
-  const handlePointerUp = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
-    columnSelection.onCanvasPointerUp(event);
-    controllerRef.current?.endCanvasStroke();
-  }, [columnSelection]);
-
-  const handlePointerLeave = useCallback(() => {
-    columnSelection.onCanvasPointerLeave();
-    controllerRef.current?.clearPointerHover();
-  }, [columnSelection]);
+  const pointer = useCanvasPointer(controllerRef, canvasRef, columnSelection);
 
   const sampleSurface = useCallback(
     (x: number, y: number) => controllerRef.current?.sampleSurfaceAtCell(x, y) ?? null,
@@ -148,32 +72,8 @@ export function App() {
     );
   }, []);
 
-  const handleSelectPreset = useCallback((id: PresetId) => {
-    const ctrl = controllerRef.current;
-    if (!ctrl) return;
-    const st = ctrl.getState();
-    if (st.hasManualEdits && id !== st.activePresetId) {
-      setPendingPresetId(id);
-      return;
-    }
-    setPendingPresetId(null);
-    ctrl.loadPreset(id);
-  }, []);
-
-  const handleConfirmDiscardPreset = useCallback(() => {
-    if (!pendingPresetId) return;
-    const target = pendingPresetId;
-    setPendingPresetId(null);
-    controllerRef.current?.loadPreset(target);
-  }, [pendingPresetId]);
-
-  const handleSaveAndSwitchPreset = useCallback(() => {
-    if (!pendingPresetId) return;
-    handleExportJson();
-    const target = pendingPresetId;
-    setPendingPresetId(null);
-    controllerRef.current?.loadPreset(target);
-  }, [pendingPresetId, handleExportJson]);
+  const presetSwitch = usePresetSwitch(controllerRef, handleExportJson);
+  const { pendingPresetId } = presetSwitch;
 
   const handleTogglePlayPause = useCallback(() => {
     setShowStartHint(false);
@@ -185,10 +85,7 @@ export function App() {
     controllerRef.current?.notifySidebarTab(tab);
   }, []);
 
-  const loadPresetDirect = useCallback((id: PresetId) => {
-    setPendingPresetId(null);
-    controllerRef.current?.loadPreset(id);
-  }, []);
+  const help = useHelpNavigation({ setSidebarOpen, changeTab: handleChangeTab });
 
   const dismissStartHint = useCallback(() => setShowStartHint(false), []);
   const handleChangeMapLayer = useCallback((mode: SimUiState['mapLayer']) => {
@@ -204,7 +101,7 @@ export function App() {
     setRoiDetailsOpen,
     setForceExpandHydrograph,
     dismissStartHint,
-    loadPresetDirect,
+    loadPresetDirect: presetSwitch.loadDirect,
   });
 
   const scenarioTitle = simState.activeScenario ? simState.activeScenario.name[locale] : null;
@@ -213,12 +110,13 @@ export function App() {
   return (
     <div className="hs-shell">
       <TopBar
-        locale={locale} t={t} presets={presets} activePresetId={simState.activePresetId}
+        locale={locale} t={t}
         scenarioTitle={scenarioTitle} running={simState.running} loading={simState.loading}
         speedMultiplier={simState.speedMultiplier}
         sidebarOpen={sidebarOpen} hasScenario={simState.activeScenario !== null}
         tutorialActive={tutorial.tutorialState.activeModule !== null || tutorial.menuOpen}
-        onToggleSidebar={() => setSidebarOpen((open) => !open)} onSelectPreset={handleSelectPreset}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        onOpenMapTab={help.openMapTab} onOpenHelp={help.openHelp}
         onTogglePlayPause={handleTogglePlayPause}
         onStepOnce={() => { setShowStartHint(false); controllerRef.current?.stepOnce(); }}
         onReset={() => controllerRef.current?.resetScenario()}
@@ -229,20 +127,10 @@ export function App() {
       />
 
       {pendingPresetName ? (
-        <div className="hs-confirm-bar" role="alertdialog" aria-label={t('panel.confirmSwitch.title', { name: pendingPresetName })}>
-          <span>{t('panel.confirmSwitch.title', { name: pendingPresetName })}</span>
-          <div className="hs-confirm-actions">
-            <button type="button" className="hs-btn hs-btn-compact hs-btn-primary" onClick={handleSaveAndSwitchPreset}>
-              {t('panel.confirmSwitch.save')}
-            </button>
-            <button type="button" className="hs-btn hs-btn-compact" onClick={handleConfirmDiscardPreset}>
-              {t('panel.confirmSwitch.discard')}
-            </button>
-            <button type="button" className="hs-btn hs-btn-compact hs-btn-ghost" onClick={() => setPendingPresetId(null)}>
-              {t('action.cancel')}
-            </button>
-          </div>
-        </div>
+        <PresetConfirmBar
+          t={t} presetName={pendingPresetName} onSaveAndSwitch={presetSwitch.saveAndSwitch}
+          onDiscard={presetSwitch.discardAndSwitch} onCancel={presetSwitch.cancel}
+        />
       ) : null}
 
       <div
@@ -272,7 +160,7 @@ export function App() {
           budgetCapEur={simState.budgetCapEur}
           snowInitMm={simState.snowInitMm} activeTab={activeTab} roiDetailsOpen={roiDetailsOpen}
           onChangeTab={handleChangeTab} onToggleRoiDetails={setRoiDetailsOpen}
-          onSelectPreset={handleSelectPreset}
+          onSelectPreset={presetSwitch.select}
           onSelectQuality={(q) => controllerRef.current?.setQuality(q)}
           onSelectSeason={(s) => controllerRef.current?.setSeason(s)}
           onExportJson={handleExportJson} onImportJsonFile={handleImportJsonFile}
@@ -300,8 +188,8 @@ export function App() {
           <canvas
             ref={canvasRef} data-tutorial-id="camera"
             className={`hs-canvas ${isEditing ? 'hs-canvas-edit' : columnSelection.areaSelectMode ? 'hs-canvas-select-area' : ''}`}
-            onPointerDown={handlePointerDown} onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp} onPointerLeave={handlePointerLeave}
+            onPointerDown={pointer.onPointerDown} onPointerMove={pointer.onPointerMove}
+            onPointerUp={pointer.onPointerUp} onPointerCancel={pointer.onPointerUp} onPointerLeave={pointer.onPointerLeave}
           />
 
           <ViewportOverlays
@@ -326,6 +214,11 @@ export function App() {
         t={t} state={tutorial.tutorialState} onNext={tutorial.nextStep} onSkip={tutorial.skipStep}
         onEndModule={tutorial.endModule} onStartModule={tutorial.startModule}
         onOpenMenu={tutorial.openMenu} onDismissComplete={tutorial.dismissComplete}
+      />
+
+      <HelpSheet
+        open={help.helpOpen} t={t} onClose={help.closeHelp} onLocate={help.locate}
+        onStartTour={() => { help.closeHelp(); tutorial.openMenu(); }}
       />
 
       <TutorialMenu

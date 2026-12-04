@@ -51,7 +51,7 @@ export const enTutorial = {
   'tutorial.step.basics.6': 'Want events to unfold faster or slower? Adjust the simulation speed here at any time.',
   'tutorial.step.basics.7': 'Press Reset to rewind the valley back to the start. Nice work!',
 
-  'tutorial.step.landscape.1': 'Open the Edit Terrain tab to modify the landscape directly in 3D.',
+  'tutorial.step.landscape.1': 'Open the Edit tab to modify the landscape directly in 3D.',
   'tutorial.step.landscape.2': 'Choose Land Cover and paint forest onto the open fields in the valley.',
   'tutorial.step.landscape.3': 'Now set Surface & Vegetation to “Urban / Sealed” and paint a patch right next to it.',
   'tutorial.step.landscape.4': 'Press Play and watch where surface water runs off faster as the storm hits.',

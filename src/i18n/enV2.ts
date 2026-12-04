@@ -1,5 +1,5 @@
 export const enV2 = {
-  'panel.tab.impact': 'Impact',
+  'panel.tab.impact': 'Results',
 
   'editor.group.v2': 'Town & Protection',
   'editor.tool.place_building': 'Building',
@@ -49,7 +49,7 @@ export const enV2 = {
 
   'v2.buildings.title': 'Buildings',
   'v2.buildings.tally': '{intact} intact · {damaged} damaged · {collapsed} collapsed',
-  'v2.buildings.empty': 'Place buildings in Edit Terrain to model water blockage, cellars, and collapse.',
+  'v2.buildings.empty': 'Place buildings in the Edit tab to model water blockage, cellars, and collapse.',
   'v2.buildings.itemLabel': '#{id} · {occupancy} ({stories} fl.)',
   'v2.buildings.focusAria': 'Zoom camera to building #{id}',
   'v2.buildings.remove': 'Remove',
@@ -64,7 +64,7 @@ export const enV2 = {
   'v2.budget.opex': 'Annual Upkeep',
   'v2.budget.npv': '30-Yr Total (NPV)',
   'v2.budget.activeTitle': 'Active Measures',
-  'v2.budget.empty': 'No budgeted flood defences placed yet. Add them in Edit Terrain.',
+  'v2.budget.empty': 'No budgeted flood defences placed yet. Add them in the Edit tab.',
   'v2.budget.deploy': 'Deploy',
   'v2.budget.retract': 'Retract',
   'v2.budget.remove': 'Remove',

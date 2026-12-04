@@ -1,0 +1,137 @@
+/* Calm navigation pass (Session 25.1b): tab intros, Map home, top-bar map name, help sheet, "show me" pulse. */
+
+.hs-tab { white-space: nowrap; }
+.hs-tab-intro {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--hs-ink-secondary);
+}
+.hs-subtitle {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--hs-ink-secondary);
+}
+
+/* ---- Map home: one calm menu of "your map" actions ---- */
+.hs-map-actions { display: flex; flex-direction: column; gap: 6px; }
+.hs-map-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--hs-border);
+  border-radius: var(--hs-radius);
+  background: var(--hs-surface-raised);
+  color: var(--hs-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hs-map-action:hover:not(:disabled) { border-color: var(--hs-accent-border); background: var(--hs-accent-soft); }
+.hs-map-action:focus-visible { outline: 2px solid var(--hs-accent); outline-offset: 1px; }
+.hs-map-action:disabled { opacity: 0.5; cursor: default; }
+.hs-map-action-icon { display: inline-flex; flex-shrink: 0; color: var(--hs-accent); }
+.hs-map-action-text { display: flex; flex-direction: column; min-width: 0; }
+.hs-map-action-label { font-size: 12.5px; font-weight: 650; }
+.hs-map-action-hint { font-size: 11px; line-height: 1.35; color: var(--hs-ink-muted); }
+
+/* Example cards: two-line descriptions, full text in the tooltip */
+.hs-preset-card .hs-preset-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---- Top bar: current map name opens the Map tab (replaces the duplicate picker) ---- */
+.hs-map-name { max-width: 230px; min-width: 110px; flex: 0 1 220px; justify-content: flex-start; gap: 6px; }
+.hs-map-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+
+/* ---- Look-underground doorway (top-right of the viewport) ---- */
+.hs-underground-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 8;
+  background: var(--hs-surface-float);
+  box-shadow: var(--hs-shadow-float);
+}
+
+/* ---- Help sheet ---- */
+.hs-help-backdrop { align-items: flex-start; justify-content: center; }
+.hs-help-sheet {
+  width: min(820px, calc(100vw - 28px));
+  max-height: calc(100dvh - var(--hs-topbar-h) - 24px);
+  overflow-y: auto;
+  padding: 14px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--hs-surface-raised);
+}
+.hs-help-tour { align-self: flex-start; }
+.hs-help-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 26px; }
+.hs-help-group-title {
+  margin: 0 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--hs-ink-muted);
+}
+.hs-help-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.hs-help-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: var(--hs-radius-sm);
+  background: transparent;
+  color: var(--hs-ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.hs-help-row:hover, .hs-help-row:focus-visible { background: var(--hs-accent-soft); }
+.hs-help-go { flex-shrink: 0; font-size: 11px; color: var(--hs-accent); opacity: 0.45; }
+.hs-help-row:hover .hs-help-go, .hs-help-row:focus-visible .hs-help-go { opacity: 1; }
+.hs-help-keys li { display: flex; gap: 10px; align-items: baseline; padding: 4px 6px; font-size: 12px; color: var(--hs-ink-secondary); }
+.hs-help-mouse { color: var(--hs-ink-muted); }
+.hs-kbd {
+  flex-shrink: 0;
+  min-width: 34px;
+  padding: 1px 6px;
+  border: 1px solid var(--hs-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--hs-surface);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  text-align: center;
+  color: var(--hs-ink);
+}
+
+/* ---- "Show me": brief highlight of the located control ---- */
+@keyframes hs-find-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(22, 96, 136, 0); }
+  25%, 75% { box-shadow: 0 0 0 4px rgba(22, 96, 136, 0.45); }
+}
+.hs-find-pulse { animation: hs-find-pulse 1.2s ease-in-out 2; border-radius: var(--hs-radius); }
+@media (prefers-reduced-motion: reduce) {
+  .hs-find-pulse { animation: none; outline: 3px solid var(--hs-accent); outline-offset: 2px; }
+}
+
+@media (max-width: 900px) {
+  .hs-map-name { max-width: 150px; min-width: 90px; }
+  .hs-help-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1180px) {
+  .hs-map-name { max-width: 185px; min-width: 100px; }
+}

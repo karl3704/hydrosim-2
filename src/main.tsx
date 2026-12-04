@@ -8,6 +8,7 @@ import './ui/styles/inspector.css';
 import './ui/styles/soilColumn.css';
 import './ui/styles/openData.css';
 import './ui/styles/newMap.css';
+import './ui/styles/navigation.css';
 
 const rootElement = document.getElementById('root');
 if (rootElement) {

@@ -11,6 +11,7 @@ import {
 import { type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { LidarImportCard, type StagedLidarDem } from './LidarImportCard';
 import { type BlankMapSpec } from '../../presets/blankScenario';
+import { MapActionIcons, MapActionRow } from './MapActionRow';
 import { NewMapDialog } from './NewMapDialog';
 import { OpenDataBboxDialog } from './OpenDataBboxDialog';
 
@@ -105,49 +106,18 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
   };
 
   return (
-    <section className="hs-section">
-      <h2 className="hs-section-title">{t('panel.io.title')}</h2>
-      <div className="hs-grid-2">
-        <button
-          type="button"
-          className="hs-btn hs-btn-compact"
-          disabled={!activeScenario}
-          onClick={onExportJson}
-        >
-          {t('panel.io.export')}
-        </button>
-        <button
-          type="button"
-          className="hs-btn hs-btn-compact"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          {t('panel.io.import')}
-        </button>
+    <section className="hs-section" data-find="mapHome">
+      <h2 className="hs-section-title">{t('nav.map.title')}</h2>
+      <div className="hs-map-actions">
+        <MapActionRow findId="newMap" icon={MapActionIcons.newMap} label={t('nav.map.new')}
+          hint={t('nav.map.newHint')} onClick={() => setNewMapOpen(true)} />
+        <MapActionRow findId="onlineMap" icon={MapActionIcons.online} label={t('nav.map.online')}
+          hint={t('nav.map.onlineHint')} onClick={() => setOpenDataOpen(true)} />
+        <MapActionRow findId="openFile" icon={MapActionIcons.open} label={t('nav.map.open')}
+          hint={t('nav.map.openHint')} onClick={() => fileInputRef.current?.click()} />
+        <MapActionRow findId="saveFile" icon={MapActionIcons.save} label={t('nav.map.save')}
+          hint={t('nav.map.saveHint')} disabled={!activeScenario} onClick={onExportJson} />
       </div>
-
-      <button
-        type="button"
-        className="hs-btn hs-btn-compact hs-opendata-trigger"
-        onClick={() => setNewMapOpen(true)}
-      >
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-          <path d="M2.5 12.5 6 7l3 3.2 2-2.7 2.5 5Z" />
-          <path d="M8 1.8v3.4M6.3 3.5h3.4" />
-        </svg>
-        <span>{t('panel.newMap.openBtn')}</span>
-      </button>
-
-      <button
-        type="button"
-        className="hs-btn hs-btn-compact hs-opendata-trigger"
-        onClick={() => setOpenDataOpen(true)}
-      >
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-          <circle cx="8" cy="8" r="6.2" />
-          <path d="M1.8 8h12.4M8 1.8c1.9 1.7 2.8 3.8 2.8 6.2S9.9 12.5 8 14.2C6.1 12.5 5.2 10.4 5.2 8S6.1 3.5 8 1.8Z" />
-        </svg>
-        <span>{t('panel.openData.openBtn')}</span>
-      </button>
 
       <input
         ref={fileInputRef}

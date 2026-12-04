@@ -1,7 +1,7 @@
 import { type enV2 } from './enV2';
 
 export const deV2: Record<keyof typeof enV2, string> = {
-  'panel.tab.impact': 'Schutz',
+  'panel.tab.impact': 'Ergebnis',
 
   'editor.group.v2': 'Stadt & Schutz',
   'editor.tool.place_building': 'Gebäude',
@@ -51,7 +51,7 @@ export const deV2: Record<keyof typeof enV2, string> = {
 
   'v2.buildings.title': 'Gebäude',
   'v2.buildings.tally': '{intact} intakt · {damaged} beschädigt · {collapsed} eingestürzt',
-  'v2.buildings.empty': 'Gebäude unter „Gelände“ setzen, um Wasserumlenkung, Keller und Einsturz zu simulieren.',
+  'v2.buildings.empty': 'Gebäude im Tab „Editor“ setzen, um Wasserumlenkung, Keller und Einsturz zu simulieren.',
   'v2.buildings.itemLabel': '#{id} · {occupancy} ({stories} Gesch.)',
   'v2.buildings.focusAria': 'Kamera auf Gebäude #{id} zentrieren',
   'v2.buildings.remove': 'Entfernen',
@@ -66,7 +66,7 @@ export const deV2: Record<keyof typeof enV2, string> = {
   'v2.budget.opex': 'Unterhalt / Jahr',
   'v2.budget.npv': '30-J.-Gesamt (NPV)',
   'v2.budget.activeTitle': 'Aktive Maßnahmen',
-  'v2.budget.empty': 'Noch keine budgetierten Schutzmaßnahmen aktiv. Unter „Gelände“ hinzufügen.',
+  'v2.budget.empty': 'Noch keine budgetierten Schutzmaßnahmen aktiv. Im Tab „Editor“ hinzufügen.',
   'v2.budget.deploy': 'Aufbauen',
   'v2.budget.retract': 'Abbauen',
   'v2.budget.remove': 'Entfernen',

@@ -214,3 +214,20 @@ export function ToolIcon({ tool, size = 14 }: { readonly tool: EditorToolId; rea
       );
   }
 }
+
+export function HelpIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M6.2 6.3a1.9 1.9 0 0 1 3.6.7c0 1.2-1.8 1.4-1.8 2.5M8 11.4v.1" />
+    </SvgIcon>
+  );
+}
+
+export function MapPinIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2.5 4.2 6 2.8l4 1.4 3.5-1.4v9l-3.5 1.4-4-1.4-3.5 1.4zM6 2.8v9M10 4.2v9" />
+    </SvgIcon>
+  );
+}

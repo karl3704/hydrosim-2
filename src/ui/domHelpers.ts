@@ -22,3 +22,10 @@ export function pointerEventToNdc(
   const ndcY = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
   return [ndcX, ndcY];
 }
+
+/** True when keyboard shortcuts must not fire because the user is typing in a field. */
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}

@@ -3,6 +3,7 @@ import { enEditor } from './enEditor';
 import { enInspector } from './enInspector';
 import { enMap } from './enMap';
 import { enMapShape } from './enMapShape';
+import { enNav } from './enNav';
 import { enNewMap } from './enNewMap';
 import { enOpenData } from './enOpenData';
 import { enTutorial } from './enTutorial';
@@ -14,6 +15,7 @@ export const en = {
   ...enInspector,
   ...enMap,
   ...enMapShape,
+  ...enNav,
   ...enNewMap,
   ...enOpenData,
   ...enV2,

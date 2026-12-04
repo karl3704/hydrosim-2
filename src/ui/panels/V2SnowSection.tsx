@@ -23,7 +23,7 @@ export function V2SnowSection(props: V2SnowSectionProps) {
   }, [snowInitMm]);
 
   return (
-    <section className="hs-section" aria-label={t('v2.snow.title')}>
+    <section className="hs-section" data-find="snow" aria-label={t('v2.snow.title')}>
       <h2 className="hs-section-title">{t('v2.snow.title')}</h2>
       <p className="hs-helper-text">{t('v2.snow.hint')}</p>
       <label className="hs-slider-field">

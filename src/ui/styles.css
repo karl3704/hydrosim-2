@@ -120,12 +120,6 @@ html, body, #root {
   flex-shrink: 0;
 }
 
-.hs-scenario-select {
-  max-width: 230px;
-  min-width: 110px;
-  flex: 0 1 220px;
-  font-weight: 500;
-}
 .hs-speed-select { max-width: 168px; min-width: 84px; }
 [data-tutorial-id="play"] { min-width: 78px; }
 .hs-btn-wrap {
@@ -965,7 +959,6 @@ html, body, #root {
   .hs-topbar { padding: 0 8px; gap: 6px; }
   .hs-topbar-label { display: none; }
   .hs-btn { padding: 0 8px; }
-  .hs-scenario-select { max-width: 185px; min-width: 100px; }
   .hs-speed-select { max-width: 126px; }
 }
 
@@ -987,7 +980,6 @@ html, body, #root {
     z-index: 30;
     box-shadow: 4px 0 24px rgba(28, 37, 44, 0.16);
   }
-  .hs-scenario-select { max-width: 150px; min-width: 90px; }
   .hs-speed-select { max-width: 108px; }
   .hs-speed-actual-slot:has(.is-hidden) { display: none; }
   .hs-readout-bar { flex-wrap: wrap; gap: 10px; }

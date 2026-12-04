@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { type ColumnRect } from '../../core/inspect/columnTypes';
-import { pointerEventToNdc } from '../domHelpers';
+import { isEditableTarget, pointerEventToNdc } from '../domHelpers';
 import { type SimController } from '../simController';
 
 const CLICK_DRAG_THRESHOLD_PX = 4;
@@ -31,12 +31,6 @@ export interface UseColumnSelectionResult {
   readonly onCanvasPointerMove: (ev: PointerEvent<HTMLCanvasElement>) => boolean;
   readonly onCanvasPointerUp: (ev: PointerEvent<HTMLCanvasElement>) => void;
   readonly onCanvasPointerLeave: () => void;
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!target || typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
 /**

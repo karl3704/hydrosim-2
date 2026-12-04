@@ -2,12 +2,14 @@ import { useEffect, useMemo } from 'react';
 import { type Locale, type Translator } from '../i18n/i18n';
 import { MAP_LAYER_MODES, type MapLayerMode } from '../renderer/mapLayers';
 import { type SurfaceProbeSample } from '../renderer/rendererContracts';
+import { isEditableTarget } from './domHelpers';
 import { ColumnInspector } from './inspector/ColumnInspector';
 import { type HoverProbeTarget } from './inspector/useColumnSelection';
 import { TelemetryHud } from './panels/TelemetryHud';
 import { extractInstancedOverlayFromScenario } from './scenarioOverlay';
 import { type SimUiState } from './simControllerState';
 import { HoverProbe } from './viewport/HoverProbe';
+import { UndergroundButton } from './viewport/UndergroundButton';
 import { MapLayerSwitcher } from './viewport/MapLayerSwitcher';
 import { MapLegend, normalizeLegendDefenceKinds } from './viewport/MapLegend';
 
@@ -29,12 +31,6 @@ export interface ViewportOverlaysProps {
   readonly onQuickStart: () => void;
 }
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!target || typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
-
 /**
  * Viewport-anchored overlays extracted from App.tsx:
  * - WebGL2 unavailability fallback, Live TelemetryHud & collapsible Hydrograph
@@ -53,7 +49,7 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
     if (typeof window === 'undefined') return;
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
-      if (isEditableElement(ev.target)) return;
+      if (isEditableTarget(ev.target)) return;
       const digit = Number(ev.key);
       if (ev.key.length === 1 && digit >= 1 && digit <= MAP_LAYER_MODES.length) {
         onChangeMapLayer(MAP_LAYER_MODES[digit - 1]!);
@@ -140,6 +136,10 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
         onToggleAreaSelect={onToggleAreaSelect}
         onClose={onCloseInspector}
       />
+
+      {simState.editor.activeTool === 'navigate' && simState.inspectionRect === null && !areaSelectMode ? (
+        <UndergroundButton t={t} onClick={onToggleAreaSelect} />
+      ) : null}
 
       <HoverProbe
         locale={locale}

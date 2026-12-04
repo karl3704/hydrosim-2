@@ -8,13 +8,12 @@ import { type LidarImportOptions, type RawDemGrid } from '../../io/lidarImport';
 import { type ScenarioFileV1 } from '../../io/scenarioTypes';
 import { type BlankMapSpec } from '../../presets/blankScenario';
 import { type PresetId, type PresetMeta } from '../../presets/presetRegistry';
-import { getQualityPreset, type QualityPresetId } from '../../renderer/rendererContracts';
+import { type QualityPresetId } from '../../renderer/rendererContracts';
 import { type DamageBaselineRecord, type V2TelemetrySnapshot } from '../../worker/protocol';
 import { EditorToolbar } from '../editor/EditorToolbar';
 import { HyetographDesigner } from '../editor/HyetographDesigner';
 import { type EditorBrushConfig, type EditorToolId, type SoilPresetId } from '../editor/editorTypes';
-import { QUALITY_PRESET_IDS, SEASON_IDS } from '../formatters';
-import { ScenarioIoSection } from './ScenarioIoSection';
+import { MapTab } from './MapTab';
 import { V2ImpactPanel } from './V2ImpactPanel';
 
 export type SidebarTabId = 'scenarios' | 'editor' | 'storm' | 'impact';
@@ -89,7 +88,6 @@ export function ControlSidebar(props: ControlSidebarProps) {
     setUncontrolledTab(tab);
     onChangeTab?.(tab);
   };
-  const qualityConfig = getQualityPreset(quality);
 
   return (
     <aside
@@ -105,6 +103,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
             role="tab"
             data-tutorial-id={tab === 'editor' ? 'tab-editor' : undefined}
             aria-selected={activeTab === tab}
+            title={t(`nav.intro.${tab}`)}
             className={`hs-tab ${activeTab === tab ? 'is-active' : ''}`}
             onClick={() => selectTab(tab)}
           >
@@ -116,97 +115,18 @@ export function ControlSidebar(props: ControlSidebarProps) {
         ))}
       </div>
 
+      {activeTab !== 'scenarios' ? <p className="hs-tab-intro">{t(`nav.intro.${activeTab}`)}</p> : null}
+
       {activeTab === 'scenarios' ? (
-        <>
-          <section className="hs-section">
-            <h2 className="hs-section-title">{t('panel.presets.title')}</h2>
-            {activePresetId === null && activeScenario ? (
-              <div className="hs-banner hs-banner-info">
-                <span><strong>{t('panel.presets.customLoaded')}:</strong> {activeScenario.name[locale]}</span>
-              </div>
-            ) : null}
-            {hasManualEdits ? (
-              <div className="hs-banner hs-banner-info"><span>{t('editor.modifiedBadge')}</span></div>
-            ) : null}
-            <div className="hs-preset-list">
-              {presets.map((preset) => {
-                const isActive = activePresetId === preset.id;
-                const widthM = preset.defaultGrid.nx * preset.defaultGrid.dx;
-                const heightM = preset.defaultGrid.ny * preset.defaultGrid.dx;
-                return (
-                  <button
-                    key={preset.id} type="button"
-                    data-tutorial-id={
-                      preset.id === 'floodplain-town'
-                        ? 'preset-floodplain-town'
-                        : preset.id === 'alpine-rain-on-snow'
-                          ? 'preset-alpine'
-                          : undefined
-                    }
-                    className={`hs-preset-card ${isActive ? 'is-active' : ''}`}
-                    aria-pressed={isActive} onClick={() => onSelectPreset(preset.id)}
-                  >
-                    <div className="hs-preset-head"><span>{preset.name[locale]}</span></div>
-                    <span className="hs-preset-desc">{preset.description[locale]}</span>
-                    <span className="hs-preset-meta">
-                      {t('panel.presets.mapMeta', { widthM, heightM, layers: preset.defaultGrid.nLayers })}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="hs-section">
-            <h2 className="hs-section-title">{t('panel.season.title')}</h2>
-            <p className="hs-helper-text">{t('panel.season.hint')}</p>
-            <div className="hs-grid-2" role="group" aria-label={t('panel.season.title')}>
-              {SEASON_IDS.map((s) => (
-                <button
-                  key={s} type="button"
-                  className={`hs-btn hs-btn-compact ${season === s ? 'hs-btn-active' : ''}`}
-                  aria-pressed={season === s} onClick={() => onSelectSeason(s)}
-                >
-                  {t(`panel.season.${s}`)}
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <ScenarioIoSection
-            locale={locale}
-            t={t}
-            activeScenario={activeScenario}
-            ramWarning={ramWarning}
-            onExportJson={onExportJson}
-            onImportJsonFile={onImportJsonFile}
-            onImportLidarDem={onImportLidarDem}
-            onLidarImportError={onLidarImportError}
-            onCreateNewMap={onCreateNewMap}
-            hasUnsavedEdits={hasManualEdits}
-          />
-
-          <details className="hs-details">
-            <summary className="hs-details-summary">
-              <span>{t('panel.quality.title')}</span>
-              <span className="hs-preset-meta">{t(`panel.quality.${quality}`)}</span>
-            </summary>
-            <div className="hs-details-body">
-              <div className="hs-grid-3" role="group" aria-label={t('panel.quality.title')}>
-                {QUALITY_PRESET_IDS.map((tier) => (
-                  <button
-                    key={tier} type="button"
-                    className={`hs-btn hs-btn-compact ${quality === tier ? 'hs-btn-active' : ''}`}
-                    aria-pressed={quality === tier} onClick={() => onSelectQuality(tier)}
-                  >
-                    {t(`panel.quality.${tier}`)}
-                  </button>
-                ))}
-              </div>
-              <p className="hs-helper-text">{t('panel.quality.treeBudget', { count: qualityConfig.maxInstancedTrees })}</p>
-            </div>
-          </details>
-        </>
+        <MapTab
+          locale={locale} t={t} presets={presets} activePresetId={activePresetId}
+          activeScenario={activeScenario} quality={quality} season={season} ramWarning={ramWarning}
+          hasManualEdits={hasManualEdits} onSelectPreset={onSelectPreset}
+          onSelectQuality={onSelectQuality} onSelectSeason={onSelectSeason}
+          onExportJson={onExportJson} onImportJsonFile={onImportJsonFile}
+          onImportLidarDem={onImportLidarDem} onLidarImportError={onLidarImportError}
+          onCreateNewMap={onCreateNewMap}
+        />
       ) : null}
 
       {activeTab === 'editor' ? (

@@ -1,10 +1,12 @@
 import { type TranslationKey } from '../../i18n/en';
 import { SUPPORTED_LOCALES, type Locale, type Translator } from '../../i18n/i18n';
-import { type PresetId, type PresetMeta } from '../../presets/presetRegistry';
 import { SPEED_PRESETS } from '../formatters';
 import {
   BrandWaveIcon,
   CenterViewIcon,
+  ChevronIcon,
+  HelpIcon,
+  MapPinIcon,
   PauseIcon,
   PlayIcon,
   ResetIcon,
@@ -16,8 +18,6 @@ import {
 export interface TopBarProps {
   readonly locale: Locale;
   readonly t: Translator;
-  readonly presets: readonly PresetMeta[];
-  readonly activePresetId: PresetId | null;
   readonly scenarioTitle: string | null;
   readonly running: boolean;
   readonly loading: boolean;
@@ -26,7 +26,8 @@ export interface TopBarProps {
   readonly hasScenario: boolean;
   readonly tutorialActive?: boolean;
   readonly onToggleSidebar: () => void;
-  readonly onSelectPreset: (id: PresetId) => void;
+  readonly onOpenMapTab: () => void;
+  readonly onOpenHelp: () => void;
   readonly onTogglePlayPause: () => void;
   readonly onStepOnce: () => void;
   readonly onReset: () => void;
@@ -45,8 +46,6 @@ export function TopBar(props: TopBarProps) {
   const {
     locale,
     t,
-    presets,
-    activePresetId,
     scenarioTitle,
     running,
     loading,
@@ -55,7 +54,8 @@ export function TopBar(props: TopBarProps) {
     hasScenario,
     tutorialActive = false,
     onToggleSidebar,
-    onSelectPreset,
+    onOpenMapTab,
+    onOpenHelp,
     onTogglePlayPause,
     onStepOnce,
     onReset,
@@ -66,7 +66,7 @@ export function TopBar(props: TopBarProps) {
   } = props;
 
   const controlsDisabled = !hasScenario || loading;
-  const selectValue = activePresetId ?? '__custom__';
+  const mapName = scenarioTitle ?? '…';
 
   return (
     <header className="hs-topbar">
@@ -92,27 +92,19 @@ export function TopBar(props: TopBarProps) {
 
         <span className="hs-divider-v" aria-hidden="true" />
 
-        <select
-          className="hs-select hs-scenario-select"
-          aria-label={t('panel.scenarioSelectAria')}
-          value={selectValue}
+        <button
+          type="button"
+          data-find="mapName"
+          className="hs-btn hs-map-name"
           disabled={loading}
-          onChange={(ev) => {
-            const val = ev.target.value;
-            if (val !== '__custom__') onSelectPreset(val as PresetId);
-          }}
+          onClick={onOpenMapTab}
+          title={t('nav.topbar.changeMap')}
+          aria-label={t('nav.topbar.mapAria', { name: mapName })}
         >
-          {activePresetId === null && scenarioTitle ? (
-            <option value="__custom__">
-              {t('panel.customScenarioOption', { name: scenarioTitle })}
-            </option>
-          ) : null}
-          {presets.map((preset) => (
-            <option key={preset.id} value={preset.id}>
-              {preset.name[locale]}
-            </option>
-          ))}
-        </select>
+          <MapPinIcon />
+          <span className="hs-map-name-text">{mapName}</span>
+          <ChevronIcon size={12} open={false} />
+        </button>
       </div>
 
       <div className="hs-topbar-center" role="group" aria-label={t('sim.speed')}>
@@ -189,6 +181,18 @@ export function TopBar(props: TopBarProps) {
         <button
           type="button"
           className="hs-btn hs-btn-ghost"
+          onClick={onOpenHelp}
+          aria-label={t('help.aria')}
+          title={t('help.aria')}
+        >
+          <HelpIcon />
+          <span className="hs-topbar-label">{t('help.button')}</span>
+        </button>
+
+        <button
+          type="button"
+          className="hs-btn hs-btn-ghost"
+          data-find="camera"
           disabled={!hasScenario}
           onClick={onResetCamera}
           aria-label={t('sim.cameraReset')}
@@ -198,7 +202,7 @@ export function TopBar(props: TopBarProps) {
           <span className="hs-topbar-label">{t('sim.cameraReset')}</span>
         </button>
 
-        <div className="hs-segmented" role="group" aria-label={t('lang.label')}>
+        <div className="hs-segmented" role="group" data-find="language" aria-label={t('lang.label')}>
           {SUPPORTED_LOCALES.map((code) => (
             <button
               key={code}

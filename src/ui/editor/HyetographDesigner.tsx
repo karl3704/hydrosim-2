@@ -52,7 +52,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
 
   return (
     <div className="hs-editor-panel">
-      <section className="hs-section">
+      <section className="hs-section" data-find="rain">
         <h2 className="hs-section-title">{t('storm.presets.title')}</h2>
         <div className="hs-grid-2">
           {HYETOGRAPH_PRESET_IDS.map((presetId) => (

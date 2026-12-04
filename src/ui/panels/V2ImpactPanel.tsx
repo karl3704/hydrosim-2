@@ -68,7 +68,7 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
     <div className="hs-editor-panel">
       <V2DamageSection locale={locale} t={t} v2={v2} onRemoveBuilding={onRemoveBuilding} onFocusBuilding={onFocusBuilding} />
 
-      <section className="hs-section" aria-label={t('v2.budget.title')}>
+      <section className="hs-section" data-find="budget" aria-label={t('v2.budget.title')}>
         <div className="hs-panel-head">
           <h2 className="hs-section-title">{t('v2.budget.title')}</h2>
           {ledger && ledger.budgetCapEur !== null ? (
