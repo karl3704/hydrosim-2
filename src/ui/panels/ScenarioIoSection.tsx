@@ -40,6 +40,7 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
   const [parsingLidar, setParsingLidar] = useState(false);
   const [stagedLidar, setStagedLidar] = useState<StagedLidarDem | null>(null);
   const [openDataOpen, setOpenDataOpen] = useState(false);
+  const [openDataMode, setOpenDataMode] = useState<'shape' | 'catchment'>('shape');
   const [newMapOpen, setNewMapOpen] = useState(false);
 
   const handleSelectedFile = (file: File): void => {
@@ -112,7 +113,9 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
         <MapActionRow findId="newMap" icon={MapActionIcons.newMap} label={t('nav.map.new')}
           hint={t('nav.map.newHint')} onClick={() => setNewMapOpen(true)} />
         <MapActionRow findId="onlineMap" icon={MapActionIcons.online} label={t('nav.map.online')}
-          hint={t('nav.map.onlineHint')} onClick={() => setOpenDataOpen(true)} />
+          hint={t('nav.map.onlineHint')} onClick={() => { setOpenDataMode('shape'); setOpenDataOpen(true); }} />
+        <MapActionRow findId="catchment" icon={MapActionIcons.catchment} label={t('nav.map.catchment')}
+          hint={t('nav.map.catchmentHint')} onClick={() => { setOpenDataMode('catchment'); setOpenDataOpen(true); }} />
         <MapActionRow findId="openFile" icon={MapActionIcons.open} label={t('nav.map.open')}
           hint={t('nav.map.openHint')} onClick={() => fileInputRef.current?.click()} />
         <MapActionRow findId="saveFile" icon={MapActionIcons.save} label={t('nav.map.save')}
@@ -179,6 +182,7 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
 
       <OpenDataBboxDialog
         open={openDataOpen}
+        initialShapeMode={openDataMode}
         locale={locale}
         t={t}
         onClose={() => setOpenDataOpen(false)}

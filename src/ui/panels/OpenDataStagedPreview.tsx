@@ -11,10 +11,14 @@ import { type DomainEdgeMode } from '../../core/state/domainTypes';
 import { polygonArea, type PolygonPoint } from '../../io/polygonMask';
 import { estimateDeviceBudget, readDeviceProfile, type DeviceProfile } from '../../presets/deviceBudget';
 import { BudgetHints } from './BudgetHints';
+import { CatchmentPad } from './CatchmentPad';
 import { OutlinePad } from './OutlinePad';
 import { OpenDataEnrichmentPanel } from './OpenDataEnrichmentPanel';
 import { OpenDataSoilPanel } from './OpenDataSoilPanel';
+import { type OpenDataCatchmentState } from './useOpenDataCatchment';
 import { type OpenDataSoilState } from './useOpenDataSoil';
+
+export type OpenDataShapeMode = 'shape' | 'catchment';
 
 export interface OpenDataStagedPreviewProps {
   readonly locale: Locale;
@@ -51,6 +55,10 @@ export interface OpenDataStagedPreviewProps {
   readonly edge: DomainEdgeMode;
   readonly onChangeOutline: (outline: readonly PolygonPoint[] | null) => void;
   readonly onChangeEdge: (edge: DomainEdgeMode) => void;
+  /** Own shape vs. catchment of a stream (Session 25.2). */
+  readonly shapeMode: OpenDataShapeMode;
+  readonly onChangeShapeMode: (mode: OpenDataShapeMode) => void;
+  readonly catchment: OpenDataCatchmentState;
 }
 
 /** Finest grid size that stays under 60 % of the memory budget and still runs at ≥ 20× real time. */
@@ -79,11 +87,14 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
     meteoMode, meteoStartDate, meteoEndDate, meteo, meteoInclude, meteoLoading, meteoError, soil,
     onChangeName, onChangeGridSize, onFetchOsm, onToggleOsmInclude,
     onChangeMeteoMode, onChangeMeteoDates, onFetchMeteo, onToggleMeteoInclude,
-    onBack, onConfirm, outline, edge, onChangeOutline, onChangeEdge,
+    onBack, onConfirm, outline, edge, onChangeOutline, onChangeEdge, shapeMode, onChangeShapeMode, catchment,
   } = props;
   const device = useMemo(() => readDeviceProfile(typeof navigator !== 'undefined'
     ? navigator as unknown as { deviceMemory?: number; hardwareConcurrency?: number } : undefined), []);
-  const fraction = outline ? Math.min(1, Math.max(0.02, Math.abs(polygonArea(outline)))) : 1;
+  const catchmentFraction = catchment.outlet && catchment.mask ? catchment.outlet.insideCells / catchment.mask.length : 1;
+  const fraction = shapeMode === 'catchment' ? Math.max(0.02, catchmentFraction)
+    : outline ? Math.min(1, Math.max(0.02, Math.abs(polygonArea(outline)))) : 1;
+  const catchmentBlocked = shapeMode === 'catchment' && (!catchment.mask || catchment.problem !== null);
   const budget = stagedPlan ? estimateDeviceBudget(
     { nx: stagedPlan.nx, ny: stagedPlan.ny, dx: stagedPlan.dx, mapCells: Math.round(stagedPlan.nx * stagedPlan.ny * fraction) }, device) : null;
   const suggested = suggestGridSize(fetched.metrics.widthM, fetched.metrics.heightM, gridSizes, device, fraction);
@@ -97,9 +108,21 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
   return (
     <div className="hs-opendata-staged">
       <div data-tutorial-id="opendata-outline">
-        <span className="hs-group-label">{t('panel.outline.label')}</span>
-        <OutlinePad t={t} aspect={aspect} relief={relief} outline={outline} edge={edge}
-          onChange={onChangeOutline} onEdgeChange={onChangeEdge} />
+        <span className="hs-group-label">{t('panel.shape.modeLabel')}</span>
+        <div className="hs-outline-modes hs-shape-modes" role="radiogroup" aria-label={t('panel.shape.modeLabel')} data-find="catchmentMode">
+          {(['shape', 'catchment'] as const).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={shapeMode === m}
+              className={`hs-btn hs-btn-compact ${shapeMode === m ? 'hs-btn-active' : ''}`} onClick={() => onChangeShapeMode(m)}>
+              {t(`panel.shape.mode.${m}`)}
+            </button>
+          ))}
+        </div>
+        {shapeMode === 'catchment' ? (
+          <CatchmentPad t={t} locale={locale} aspect={aspect} relief={relief} state={catchment} />
+        ) : (
+          <OutlinePad t={t} aspect={aspect} relief={relief} outline={outline} edge={edge}
+            onChange={onChangeOutline} onEdgeChange={onChangeEdge} />
+        )}
       </div>
       <div className="hs-lidar-meta-row">
         <span>
@@ -182,7 +205,8 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
           <button
             type="button"
             className="hs-btn hs-btn-compact hs-btn-primary"
-            disabled={!stagedPlan || osmLoading || meteoLoading || soil.loading}
+            disabled={!stagedPlan || osmLoading || meteoLoading || soil.loading || catchmentBlocked}
+            title={catchmentBlocked && !catchment.mask ? t('panel.catchment.needOutlet') : undefined}
             onClick={onConfirm}
           >
             {t('panel.openData.loadBtn')}

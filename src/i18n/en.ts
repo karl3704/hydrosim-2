@@ -1,3 +1,4 @@
+import { enCatchment } from './enCatchment';
 import { enCore } from './enCore';
 import { enEditor } from './enEditor';
 import { enInspector } from './enInspector';
@@ -11,6 +12,7 @@ import { enV2 } from './enV2';
 
 export const en = {
   ...enCore,
+  ...enCatchment,
   ...enEditor,
   ...enInspector,
   ...enMap,

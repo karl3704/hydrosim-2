@@ -38,6 +38,12 @@ export const MapActionIcons = {
   open: (
     <svg {...ICON_PROPS}><path d="M2 4.5h4l1.3 1.5H14v6.5H2Z" /></svg>
   ),
+  catchment: (
+    <svg {...ICON_PROPS}>
+      <path d="M8 1.8 13.6 6.4 11.8 13 4.2 13 2.4 6.4Z" />
+      <path d="M8 13V9.2M8 9.2 5.4 6.2M8 9.2l2.9-2.6" />
+    </svg>
+  ),
   save: (
     <svg {...ICON_PROPS}><path d="M3 2.5h8l2 2v9H3Z" /><path d="M5.5 2.5v3.5h4V2.5M5.5 13.5V9.5h5v4" /></svg>
   ),

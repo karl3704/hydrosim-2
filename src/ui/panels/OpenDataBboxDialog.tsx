@@ -22,7 +22,8 @@ import {
 } from '../../io/openData/demFetcher';
 import { type BboxMapMode } from './BboxMapCanvas';
 import { OpenDataMapStage, type OpenDataErrorKey } from './OpenDataMapStage';
-import { OpenDataStagedPreview } from './OpenDataStagedPreview';
+import { OpenDataStagedPreview, type OpenDataShapeMode } from './OpenDataStagedPreview';
+import { useOpenDataCatchment } from './useOpenDataCatchment';
 import { useOpenDataShape } from './useOpenDataShape';
 import { useOpenDataSoil } from './useOpenDataSoil';
 
@@ -32,6 +33,8 @@ export interface OpenDataBboxDialogProps {
   readonly t: Translator;
   readonly onClose: () => void;
   readonly onConfirmImport: (dem: RawDemGrid, options: LidarImportOptions) => void;
+  /** Shape step to start in once the terrain is loaded (the Map tab's "Catchment of a stream" row opens 'catchment'). */
+  readonly initialShapeMode?: OpenDataShapeMode;
 }
 
 const GRID_SIZES = [128, 256, 512, 1024] as const;
@@ -58,7 +61,7 @@ function errorKeyForOpenData(err: unknown): OpenDataErrorKey {
 }
 
 export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
-  const { open, locale, t, onClose, onConfirmImport } = props;
+  const { open, locale, t, onClose, onConfirmImport, initialShapeMode = 'shape' } = props;
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const osmAbortRef = useRef<AbortController | null>(null);
@@ -94,6 +97,8 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   const soilCenter = useMemo(() => (fetched ? { lat: fetched.metrics.centerLat, lon: fetched.metrics.centerLon } : null), [fetched]);
   const soil = useOpenDataSoil(soilCenter);
   const shapeState = useOpenDataShape();
+  const [shapeMode, setShapeMode] = useState<OpenDataShapeMode>(initialShapeMode);
+  useEffect(() => { if (open) setShapeMode(initialShapeMode); }, [open, initialShapeMode]);
 
   const resetEnrichment = (): void => {
     osmAbortRef.current?.abort();
@@ -125,6 +130,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
     try { return planResampleGrid(fetched.dem, { targetSize, resampleMode: 'bilinear' }); }
     catch { return null; }
   }, [fetched, targetSize]);
+  const catchment = useOpenDataCatchment(fetched, stagedPlan, targetSize, shapeMode === 'catchment');
 
   const applyPreset = (preset: OpenDataRegionPreset): void => {
     const m = computeBboxMetrics(preset.bbox);
@@ -136,8 +142,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   };
 
   const updateCoord = (key: keyof GeoBbox, raw: string): void => {
-    const num = Number(raw);
-    if (!Number.isFinite(num)) return;
+    const num = Number(raw); if (!Number.isFinite(num)) return;
     setBbox((prev) => ({ ...prev, [key]: num })); setFetched(null); setFetchError(null); resetEnrichment(); shapeState.reset();
   };
 
@@ -155,8 +160,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   const handleFetchOsm = (): void => {
     if (!fetched || osmLoading) return;
     osmAbortRef.current?.abort();
-    const ac = new AbortController(); osmAbortRef.current = ac;
-    setOsmLoading(true); setOsmError(null);
+    const ac = new AbortController(); osmAbortRef.current = ac; setOsmLoading(true); setOsmError(null);
     void fetchOsmFeatures(fetched.bbox, { signal: ac.signal })
       .then((res) => { if (!ac.signal.aborted) { setOsm(res); setOsmInclude(true); } })
       .catch(() => { if (!ac.signal.aborted) setOsmError(t('error.openDataOsmFailed')); })
@@ -166,8 +170,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   const handleFetchMeteo = (): void => {
     if (!fetched || meteoLoading) return;
     meteoAbortRef.current?.abort();
-    const ac = new AbortController(); meteoAbortRef.current = ac;
-    setMeteoLoading(true); setMeteoError(null);
+    const ac = new AbortController(); meteoAbortRef.current = ac; setMeteoLoading(true); setMeteoError(null);
     void fetchOpenMeteoHyetograph({
       latitude: fetched.metrics.centerLat, longitude: fetched.metrics.centerLon, mode: meteoMode,
       forecastDays: 2, startDate: meteoStartDate, endDate: meteoEndDate, signal: ac.signal,
@@ -177,17 +180,16 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
       .finally(() => { if (meteoAbortRef.current === ac) meteoAbortRef.current = null; setMeteoLoading(false); });
   };
 
-  const handleClose = (): void => {
-    abortRef.current?.abort(); resetEnrichment();
-    setFetching(false); setFetched(null); setFetchError(null); onClose();
-  };
+  const handleClose = (): void => { abortRef.current?.abort(); resetEnrichment(); setFetching(false); setFetched(null); setFetchError(null); onClose(); };
 
   const handleConfirm = (): void => {
     if (!fetched || !stagedPlan) return;
-    const postProcessScenario = shapeState.wrap(createOpenDataPostProcessor(fetched.dem, fetched.bbox, {
+    const enrich = createOpenDataPostProcessor(fetched.dem, fetched.bbox, {
       osm: osmInclude ? osm : null, meteo: meteoInclude ? meteo : null,
       soil: soil.enrichment, soilManuallyEdited: soil.manuallyEdited, demSource: fetched.source,
-    }), fetched);
+    });
+    const postProcessScenario = shapeMode === 'catchment'
+      ? catchment.wrap((sc, plan) => (enrich ? enrich(sc, plan) : sc)) : shapeState.wrap(enrich, fetched);
     onConfirmImport(fetched.dem, {
       name: scenarioName.trim() || fetched.label, targetSize, resampleMode: 'bilinear',
       provenanceSource: 'open-data', idPrefix: 'opendata', postProcessScenario,
@@ -223,6 +225,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
             onBack={() => { resetEnrichment(); setFetched(null); }} onConfirm={handleConfirm}
             outline={shapeState.outlineFor(fetched, stagedPlan)} edge={shapeState.edge}
             onChangeOutline={shapeState.setOutline} onChangeEdge={shapeState.setEdge}
+            shapeMode={shapeMode} onChangeShapeMode={setShapeMode} catchment={catchment}
           />
         ) : open ? (
           // Mounted only while open: no OSM base-map tiles are requested for the hidden dialog.

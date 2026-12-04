@@ -24,6 +24,7 @@ export const HELP_ENTRIES: readonly HelpEntry[] = [
   { id: 'examples', group: 'map', tab: 'scenarios', selector: '[data-find="examples"]', labelKey: 'help.item.examples' },
   { id: 'newMap', group: 'map', tab: 'scenarios', selector: '[data-find="newMap"]', labelKey: 'help.item.newMap' },
   { id: 'onlineMap', group: 'map', tab: 'scenarios', selector: '[data-find="onlineMap"]', labelKey: 'help.item.onlineMap' },
+  { id: 'catchment', group: 'map', tab: 'scenarios', selector: '[data-find="catchment"]', labelKey: 'help.item.catchment' },
   { id: 'openFile', group: 'map', tab: 'scenarios', selector: '[data-find="openFile"]', labelKey: 'help.item.openFile' },
   { id: 'saveFile', group: 'map', tab: 'scenarios', selector: '[data-find="saveFile"]', labelKey: 'help.item.saveFile' },
   { id: 'season', group: 'map', tab: 'scenarios', selector: '[data-find="season"]', labelKey: 'help.item.season' },
