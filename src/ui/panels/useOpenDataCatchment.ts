@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { resampleAndCropDem, type ResampleGridPlan } from '../../io/lidarImport';
 import { type OpenDataDemFetchResult } from '../../io/openData/demFetcher';
-import { buildFlowGrid, snapToStream, upstreamMask, type FlowGrid } from '../../io/openData/catchmentDelineation';
+import { buildFlowGrid, snapToDrawnStream, upstreamMask, type FlowGrid } from '../../io/openData/catchmentDelineation';
+import { streamCellThreshold } from './catchmentPadDraw';
 import { applyCatchmentToScenario, computeCatchmentOutlet, type CatchmentOutlet } from '../../io/openData/catchmentOutlet';
 import { brushMask, partitionSubCatchments, resampleMask, type SubCatchmentPartition } from '../../io/openData/subCatchments';
 import { MIN_DOMAIN_CELLS } from '../../io/scenarioDomain';
@@ -25,6 +26,8 @@ export interface OpenDataCatchmentState {
   readonly partition: SubCatchmentPartition | null;
   /** 'too_small' = fewer than MIN_DOMAIN_CELLS cells; the import button stays disabled. */
   readonly problem: 'too_small' | null;
+  /** Set when a click tried to add a part that does not touch the area (it would become a closed island). */
+  readonly notTouching: boolean;
   setTool(tool: CatchmentTool): void;
   setSubOn(on: boolean): void;
   setThresholdKm2(km2: number): void;
@@ -48,6 +51,7 @@ export function useOpenDataCatchment(
   const [tool, setTool] = useState<CatchmentTool>('outlet');
   const [subOn, setSubOn] = useState(false);
   const [thresholdKm2, setThresholdKm2] = useState(0);
+  const [notTouching, setNotTouching] = useState(false);
 
   useEffect(() => {
     // Also needed outside catchment mode: rivers entering / leaving the rectangle (Session 25.3).
@@ -76,7 +80,7 @@ export function useOpenDataCatchment(
   const partition = useMemo(() => (flow && subOn && cellAreaKm2 > 0
     ? partitionSubCatchments(flow, effectiveThreshold / cellAreaKm2) : null), [flow, subOn, effectiveThreshold, cellAreaKm2]);
 
-  const store = (next: Uint8Array): void => { if (flow) setStored({ mask: next, nx: flow.nx, ny: flow.ny }); };
+  const store = (next: Uint8Array): void => { if (flow) { setStored({ mask: next, nx: flow.nx, ny: flow.ny }); setNotTouching(false); } };
 
   const pointAt = (gx: number, gy: number, dragging: boolean): void => {
     if (!flow) return;
@@ -85,7 +89,10 @@ export function useOpenDataCatchment(
     const cy = Math.min(ny - 1, Math.max(0, Math.floor(gy)));
     if (tool === 'outlet') {
       if (dragging) return;
-      store(upstreamMask(flow, snapToStream(flow, cx, cy, Math.max(3, Math.round(nx / 64)))));
+      // ~6 % of the preview side (≈ 16 px on the 250 px pad) finds the nearest blue line when the click misses it.
+      const streamCells = streamCellThreshold(nx, ny, partition !== null, effectiveThreshold, cellAreaKm2);
+      store(upstreamMask(flow, snapToDrawnStream(flow, cx, cy, streamCells, Math.max(4, Math.round(nx / 16)),
+        Math.max(3, Math.round(nx / 64)))));
     } else if (tool === 'pieces') {
       if (dragging || !partition) return;
       const label = partition.labels[cy * nx + cx]!;
@@ -94,6 +101,8 @@ export function useOpenDataCatchment(
       let inside = 0;
       for (let i = 0; i < base.length; i++) if (partition.labels[i] === label && base[i] === 1) inside++;
       const value = 2 * inside >= partition.sizes[label]! ? 0 : 1; // mostly inside → remove, else add
+      // Only neighbouring parts join: a far part would be a closed island without an outlet (Session 25.4).
+      if (value === 1 && mask && !partTouchesMask(partition.labels, label, mask, nx, ny)) { setNotTouching(true); return; }
       const next = Uint8Array.from(base);
       for (let i = 0; i < next.length; i++) if (partition.labels[i] === label) next[i] = value;
       store(next);
@@ -107,7 +116,7 @@ export function useOpenDataCatchment(
   const problem = mask && insideCount < MIN_DOMAIN_CELLS ? 'too_small' : null;
 
   return {
-    flow, computing, mask, outlet, cellAreaKm2, tool, subOn, thresholdKm2: effectiveThreshold, partition, problem,
+    flow, computing, mask, outlet, cellAreaKm2, tool, subOn, thresholdKm2: effectiveThreshold, partition, problem, notTouching,
     setTool, setThresholdKm2,
     setSubOn: (on) => { setSubOn(on); if (!on && tool === 'pieces') setTool('outlet'); if (on) setTool('pieces'); },
     pointAt,
@@ -120,4 +129,15 @@ export function useOpenDataCatchment(
       return processed; // grid mismatch cannot happen (same resample plan); never cut a wrong-sized mask
     },
   };
+}
+
+/** True when a cell of sub-catchment `label` shares an edge with a cell inside `mask`. */
+export function partTouchesMask(labels: Int32Array, label: number, mask: Uint8Array, nx: number, ny: number): boolean {
+  for (let i = 0; i < labels.length; i++) {
+    if (labels[i] !== label) continue;
+    const x = i % nx; const y = (i - x) / nx;
+    if ((x > 0 && mask[i - 1] === 1) || (x + 1 < nx && mask[i + 1] === 1)
+      || (y > 0 && mask[i - nx] === 1) || (y + 1 < ny && mask[i + nx] === 1)) return true;
+  }
+  return false;
 }

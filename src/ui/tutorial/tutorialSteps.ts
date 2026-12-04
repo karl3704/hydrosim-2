@@ -292,3 +292,19 @@ export function getNextTutorialModule(moduleId: TutorialModuleId): TutorialModul
   if (idx < 0 || idx + 1 >= TUTORIAL_MODULES.length) return null;
   return TUTORIAL_MODULES[idx + 1]!;
 }
+
+/**
+ * The next module (in menu order, wrapping around) the user has not finished yet;
+ * `null` only when every module is completed — so "all done" is never claimed early.
+ */
+export function getNextOpenTutorialModule(
+  moduleId: TutorialModuleId,
+  completed: readonly TutorialModuleId[],
+): TutorialModuleSpec | null {
+  const idx = TUTORIAL_MODULES.findIndex((m) => m.id === moduleId);
+  for (let k = 1; k < TUTORIAL_MODULES.length; k++) {
+    const candidate = TUTORIAL_MODULES[(idx + k) % TUTORIAL_MODULES.length]!;
+    if (!completed.includes(candidate.id)) return candidate;
+  }
+  return null;
+}

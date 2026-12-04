@@ -47,5 +47,9 @@ export const enRiver = {
   'panel.river.out.stageDepth': 'm above the river bed',
   'panel.river.out.rating': 'Water level from a discharge curve (rises with the expected flow)',
   'panel.river.out.inside': 'The outlet lies inside the downloaded area, so the water always flows out freely there.',
+  'gauge.riverInflow.N': 'River {n} coming in (north)',
+  'gauge.riverInflow.S': 'River {n} coming in (south)',
+  'gauge.riverInflow.W': 'River {n} coming in (west)',
+  'gauge.riverInflow.E': 'River {n} coming in (east)',
   'help.item.riverInflow': 'Rivers flowing in from outside, and the water level where they leave (real place → preview)',
 } as const;

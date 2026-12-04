@@ -19,6 +19,11 @@ function put(px: Uint8ClampedArray, i: number, c: readonly [number, number, numb
   const o = i * 4; px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = c[3];
 }
 
+/** Upstream cells from which a cell is drawn (and clicked) as a stream — shared by the pad and the outlet pick. */
+export function streamCellThreshold(nx: number, ny: number, partitionOn: boolean, thresholdKm2: number, cellAreaKm2: number): number {
+  return partitionOn ? Math.max(2, thresholdKm2 / Math.max(1e-12, cellAreaKm2)) : Math.max(30, Math.round((nx * ny) / 300));
+}
+
 /**
  * Paints the catchment overlay at grid resolution (one pixel per cell): dimmed land outside the catchment,
  * a faint blue tint inside, sub-catchment borders, the stream network, and the divide line on top.

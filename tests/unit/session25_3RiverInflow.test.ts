@@ -132,6 +132,8 @@ describe('Session 25.3 (c): boundary specs and the trust boundary', () => {
     expect(dropped).toBe(1); // the west edge lies outside the map part
     const back = deserializeScenario(serializeScenario(scenario));
     expect(back.boundaries.filter((b) => b.type === 'inflow').length).toBe(2);
+    // Session 25.4: one inflow gauge per kept river (geometric fallback without a flow grid), kept through save/load.
+    expect(back.gauges.filter((g) => g.id.startsWith('river-inflow-')).map((g) => g.labelKey)).toEqual(['gauge.riverInflow.W', 'gauge.riverInflow.E']);
   });
 
   it('rejects wall inflows that are not on the wall, have no map shape, or list too many cells', () => {

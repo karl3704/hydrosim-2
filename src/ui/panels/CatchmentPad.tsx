@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type PointerEvent } from 'react';
 import { type Locale, type Translator } from '../../i18n/i18n';
-import { paintCatchmentOverlay, paintOutletMarker } from './catchmentPadDraw';
+import { paintCatchmentOverlay, paintOutletMarker, streamCellThreshold } from './catchmentPadDraw';
 import { paintRelief, type ReliefSource } from './outlinePadDraw';
 import { CatchmentOptions, fmtKm2 } from './CatchmentOptions';
 import { type CatchmentTool, type OpenDataCatchmentState } from './useOpenDataCatchment';
@@ -43,8 +43,7 @@ export function CatchmentPad(props: CatchmentPadProps) {
     const ctx = off.getContext('2d');
     if (!ctx) return null;
     const img = ctx.createImageData(flow.nx, flow.ny);
-    const streamCells = partition ? Math.max(2, state.thresholdKm2 / Math.max(1e-12, state.cellAreaKm2))
-      : Math.max(30, Math.round((flow.nx * flow.ny) / 300));
+    const streamCells = streamCellThreshold(flow.nx, flow.ny, partition !== null, state.thresholdKm2, state.cellAreaKm2);
     paintCatchmentOverlay(img, { flow, mask, partition, streamCells });
     ctx.putImageData(img, 0, 0);
     return off;
@@ -90,7 +89,7 @@ export function CatchmentPad(props: CatchmentPadProps) {
   const tools: readonly CatchmentTool[] = state.subOn ? ['outlet', 'pieces', 'grow', 'shrink'] : ['outlet', 'grow', 'shrink'];
   const areaKm2 = outlet ? outlet.insideCells * state.cellAreaKm2 : 0;
   const hintKey = state.computing || !flow ? 'panel.catchment.computing'
-    : !mask ? 'panel.catchment.hint.start' : `panel.catchment.hint.${tool}` as const;
+    : !mask ? 'panel.catchment.hint.start' : state.notTouching ? 'panel.catchment.hint.notTouching' : `panel.catchment.hint.${tool}` as const;
 
   return (
     <div className="hs-outline hs-catchment">

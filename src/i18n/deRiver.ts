@@ -49,5 +49,9 @@ export const deRiver: Record<keyof typeof enRiver, string> = {
   'panel.river.out.stageDepth': 'm über der Flusssohle',
   'panel.river.out.rating': 'Wasserstand aus einer Abflusskurve (steigt mit dem erwarteten Abfluss)',
   'panel.river.out.inside': 'Der Auslass liegt innerhalb des geladenen Bereichs, dort fließt das Wasser immer frei ab.',
+  'gauge.riverInflow.N': 'Fluss {n}, Zufluss (Norden)',
+  'gauge.riverInflow.S': 'Fluss {n}, Zufluss (Süden)',
+  'gauge.riverInflow.W': 'Fluss {n}, Zufluss (Westen)',
+  'gauge.riverInflow.E': 'Fluss {n}, Zufluss (Osten)',
   'help.item.riverInflow': 'Flüsse, die von außen hereinfließen, und der Wasserstand, wo sie die Karte verlassen (realer Ort → Vorschau)',
 };

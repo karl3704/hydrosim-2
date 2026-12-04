@@ -132,7 +132,7 @@ export function useRiverInflow(input: RiverInflowInput): RiverInflowState {
         return series ? [{ plan: r.plan, series, manualPeakM3s: r.manual }] : [];
       });
       const ds = riverPlan.downstream ? { ...riverPlan.downstream, mode: downstreamMode, stageDepthM } : null;
-      return applyRiverBoundaries(processed, buildRiverBoundarySpecs(inflows, ds, cn, final)).scenario;
+      return applyRiverBoundaries(processed, buildRiverBoundarySpecs(inflows, ds, cn, final), flow).scenario;
     },
   };
 }

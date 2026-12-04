@@ -194,8 +194,8 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
       <div className="hs-opendata-sheet">
         <header className="hs-opendata-head">
           <div>
-            <h2 id="hs-opendata-title" className="hs-opendata-title">{t('panel.openData.dialogTitle')}</h2>
-            <p className="hs-helper-text">{t('panel.openData.dialogSubtitle')}</p>
+            <h2 id="hs-opendata-title" className="hs-opendata-title">{t(shapeMode === 'catchment' ? 'panel.catchment.dialogTitle' : 'panel.openData.dialogTitle')}</h2>
+            <p className="hs-helper-text">{t(shapeMode !== 'catchment' ? 'panel.openData.dialogSubtitle' : fetched ? 'panel.catchment.dialogStep2' : 'panel.catchment.dialogStep1')}</p>
           </div>
           <button type="button" className="hs-btn hs-btn-icon hs-btn-ghost" aria-label={t('action.dismiss')} onClick={handleClose}>×</button>
         </header>

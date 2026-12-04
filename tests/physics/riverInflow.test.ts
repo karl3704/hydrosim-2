@@ -99,7 +99,7 @@ describe('Session 25.3 — inflow for cut rivers (physics)', () => {
         plan: { id: 'w', target: { kind: 'wall', side: e.side, cells: e.cells }, areaKm2: e.areaKm2, reliefM: e.reliefM, reachesEdge: false },
         series: [{ tSec: 0, value: q }],
       }], null, 75, NO_RAIN);
-      const applied = applyRiverBoundaries(s, specs);
+      const applied = applyRiverBoundaries(s, specs, grid);
       expect(applied.dropped).toBe(0);
       const scenario = deserializeScenario(serializeScenario(applied.scenario));
       expect(scenario.boundaries.at(-1)?.wallCells).toEqual(e.cells);
@@ -115,6 +115,13 @@ describe('Session 25.3 — inflow for cut rivers (physics)', () => {
       for (let i = 0; i < ta.cellCount; i++) if (ta.domain.state!.mask[i] === 0) expect(ta.h[i]).toBe(0);
       // The water really enters at the wall: the entry cells are wet.
       expect(e.cells.some((c) => ta.h[c]! > 0)).toBe(true);
+      // Session 25.4: the automatic inflow gauge just inside the wall shows the river in the hydrograph (+Q = coming in).
+      expect(scenario.gauges.map((g) => g.id)).toContain('river-inflow-1');
+      const g = cpu.getGaugeStats().find((st) => st.id === 'river-inflow-1')!;
+      const vIn = q * cpu.getSimTimeSec();
+      expect(g.cumVolumeM3).toBeGreaterThan(0.5 * vIn);
+      expect(g.cumVolumeM3).toBeLessThan(1.02 * vIn);
+      expect(g.lastDischargeM3s).toBeGreaterThan(0.5 * q);
     }, 90_000);
 
   it('a downstream rating stage (fixed_stage series) on the rectangle exit keeps mass < 1e-6', () => {

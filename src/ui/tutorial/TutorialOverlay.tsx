@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type Translator } from '../../i18n/i18n';
 import { getActiveTutorialStep } from './tutorialState';
-import { getNextTutorialModule, getStepsForModule, getTutorialModuleSpec } from './tutorialSteps';
+import { getNextOpenTutorialModule, getStepsForModule, getTutorialModuleSpec } from './tutorialSteps';
 import {
   TUTORIAL_ANCHOR_LOCATIONS,
   type TutorialModuleId,
@@ -82,7 +82,7 @@ export function TutorialOverlay(props: TutorialOverlayProps) {
 
   if (!step && state.lastCompletedModule) {
     const finished = getTutorialModuleSpec(state.lastCompletedModule);
-    const nextMod = getNextTutorialModule(state.lastCompletedModule);
+    const nextMod = getNextOpenTutorialModule(state.lastCompletedModule, state.completedModules);
     return (
       <div className="hs-tutorial-layer" aria-live="polite">
         <section

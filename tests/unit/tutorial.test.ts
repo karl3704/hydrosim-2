@@ -27,6 +27,7 @@ import {
 import {
   TUTORIAL_MODULES,
   TUTORIAL_STEPS,
+  getNextOpenTutorialModule,
   getNextTutorialModule,
   getStepsForModule,
 } from '../../src/ui/tutorial/tutorialSteps';
@@ -154,6 +155,11 @@ describe('Modular Interactive Tutorial — Anchors, i18n, Events & Persistence',
     expect(getStepsForModule('ownmap')).toHaveLength(8);
     expect(getNextTutorialModule('snow')?.id).toBe('ownmap');
     expect(getNextTutorialModule('ownmap')).toBeNull();
+    // The completion card suggests the next unfinished module and only says "all done" when true.
+    expect(getNextOpenTutorialModule('ownmap', ['ownmap'])?.id).toBe('basics');
+    expect(getNextOpenTutorialModule('basics', ['basics', 'landscape'])?.id).toBe('defences');
+    expect(getNextOpenTutorialModule('snow', ['basics', 'landscape', 'defences', 'snow'])?.id).toBe('ownmap');
+    expect(getNextOpenTutorialModule('ownmap', TUTORIAL_MODULES.map((m) => m.id))).toBeNull();
   });
 
   it('has strict EN/DE key parity and concise <= 2 sentence step copy across all 5 modules', () => {

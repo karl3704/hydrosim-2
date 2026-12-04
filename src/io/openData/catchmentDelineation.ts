@@ -195,6 +195,31 @@ export function upstreamMask(grid: FlowGrid, outlet: number): Uint8Array {
   return mask;
 }
 
+/**
+ * Forgiving outlet pick for a small preview: a click on a drawn stream (`acc >= streamCells`)
+ * keeps the precise {@link snapToStream}; a click next to one first jumps to the nearest drawn
+ * stream cell within `searchRadius` cells, then refines there. Without any stream nearby it
+ * falls back to the plain snap, so the result never moves further than `searchRadius`.
+ */
+export function snapToDrawnStream(
+  grid: FlowGrid, x: number, y: number, streamCells: number, searchRadius: number, refineRadius: number,
+): number {
+  const { nx, ny, acc } = grid;
+  const cx = Math.min(nx - 1, Math.max(0, Math.round(x)));
+  const cy = Math.min(ny - 1, Math.max(0, Math.round(y)));
+  if (acc[cy * nx + cx]! >= streamCells) return snapToStream(grid, cx, cy, refineRadius);
+  let best = -1; let bestD = Infinity;
+  for (let yy = Math.max(0, cy - searchRadius); yy <= Math.min(ny - 1, cy + searchRadius); yy++) {
+    for (let xx = Math.max(0, cx - searchRadius); xx <= Math.min(nx - 1, cx + searchRadius); xx++) {
+      const d = (xx - cx) ** 2 + (yy - cy) ** 2;
+      if (d > searchRadius * searchRadius || d >= bestD || acc[yy * nx + xx]! < streamCells) continue;
+      best = yy * nx + xx; bestD = d;
+    }
+  }
+  if (best < 0) return snapToStream(grid, cx, cy, refineRadius);
+  return snapToStream(grid, best % nx, Math.floor(best / nx), Math.min(refineRadius, 2));
+}
+
 /** Snaps a clicked cell to the cell with the largest upstream area within `radius` cells (the stream). */
 export function snapToStream(grid: FlowGrid, x: number, y: number, radius: number): number {
   const { nx, ny, acc } = grid;

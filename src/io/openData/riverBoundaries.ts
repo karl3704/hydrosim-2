@@ -2,8 +2,10 @@ import { type BoundaryEstimate, type BoundarySide, type BoundarySpec, type TimeS
 import { compileBoundaries, evaluateTimeSeries } from '../../core/hydro/boundaries';
 import { type StormHyetograph } from '../../core/hydro/hyetograph';
 import { decodeScenarioDomainMask } from '../scenarioDomain';
+import { type FlowGrid } from './catchmentDelineation';
 import { type ScenarioFileV1 } from '../scenarioTypes';
 import { type EdgeSegment } from './riverEntries';
+import { riverInflowGauge } from './riverInflowGauge';
 import { estimateInflowHydrograph, LARGE_RIVER_KM2, manualInflowSeries, type InflowEstimate } from './scsRunoff';
 
 /**
@@ -122,10 +124,12 @@ export function buildRiverBoundarySpecs(
 }
 
 /**
- * Appends the specs to a built scenario. Specs that cannot act on this map (an edge segment entirely outside the
+ * Appends the specs (plus one inflow gauge per river) to a built scenario. Specs that cannot act on this map (an edge segment entirely outside the
  * map shape, a wall entry that is no longer on the wall) are dropped and counted.
  */
-export function applyRiverBoundaries(s: ScenarioFileV1, specs: readonly BoundarySpec[]): { scenario: ScenarioFileV1; dropped: number } {
+export function applyRiverBoundaries(
+  s: ScenarioFileV1, specs: readonly BoundarySpec[], flow?: FlowGrid,
+): { scenario: ScenarioFileV1; dropped: number } {
   const { nx, ny } = s.grid;
   const mask = s.domain ? decodeScenarioDomainMask(s.domain, nx * ny) : null;
   const kept: BoundarySpec[] = [];
@@ -143,5 +147,9 @@ export function applyRiverBoundaries(s: ScenarioFileV1, specs: readonly Boundary
       kept.push(spec);
     } catch { /* not applicable on this map: dropped */ }
   }
-  return { scenario: kept.length > 0 ? { ...s, boundaries: [...s.boundaries, ...kept] } : s, dropped: specs.length - kept.length };
+  if (kept.length === 0) return { scenario: s, dropped: specs.length };
+  // Each kept river inflow also gets a gauge just inside the map, so its curve shows up in the hydrograph.
+  const inflowGauges = kept.flatMap((spec, k) => riverInflowGauge(spec, nx, ny, k + 1, flow) ?? []);
+  const gauges = [...s.gauges.filter((g) => !g.id.startsWith('river-inflow-')), ...inflowGauges];
+  return { scenario: { ...s, boundaries: [...s.boundaries, ...kept], gauges }, dropped: specs.length - kept.length };
 }

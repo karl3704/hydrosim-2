@@ -6,7 +6,9 @@ import { deCatchment } from '../../src/i18n/deCatchment';
 import { enCatchment } from '../../src/i18n/enCatchment';
 import { HELP_ENTRIES } from '../../src/ui/help/helpEntries';
 import { CatchmentOptions } from '../../src/ui/panels/CatchmentOptions';
-import { type OpenDataCatchmentState } from '../../src/ui/panels/useOpenDataCatchment';
+import { partTouchesMask, type OpenDataCatchmentState } from '../../src/ui/panels/useOpenDataCatchment';
+import { en } from '../../src/i18n/en';
+import { de } from '../../src/i18n/de';
 import { SimEngine } from '../../src/core/engine/simEngine';
 import { barrierXIndex, barrierYIndex } from '../../src/core/state/arena';
 import { DOMAIN_WALL_CREST } from '../../src/core/state/domainMask';
@@ -17,6 +19,7 @@ import {
   fillDepressions,
   NO_FLOW,
   receiverOf,
+  snapToDrawnStream,
   snapToStream,
   upstreamMask,
 } from '../../src/io/openData/catchmentDelineation';
@@ -86,6 +89,35 @@ describe('Session 25.2 (a): delineation pipeline', () => {
       else expect(pos[i]!).toBeLessThan(pos[r]!);
     }
     expect(offGrid).toBe(nx * ny);
+  });
+
+  it('Session 25.4: only sub-catchments that touch the area can join (no closed islands)', () => {
+    const nx = 4; const ny = 3;
+    // Labels: part 0 = left column, part 1 = middle, part 2 = right column.
+    const labels = Int32Array.from([0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 1, 2]);
+    const mask = Uint8Array.from(labels, (l) => (l === 0 ? 1 : 0));
+    expect(partTouchesMask(labels, 1, mask, nx, ny)).toBe(true);
+    expect(partTouchesMask(labels, 2, mask, nx, ny)).toBe(false);
+    expect(en['panel.catchment.hint.notTouching'].length).toBeGreaterThan(20);
+    expect(de['panel.catchment.hint.notTouching'].length).toBeGreaterThan(20);
+  });
+
+  it('Session 25.4: a click that misses the drawn stream by a few cells still lands on it (forgiving outlet pick)', () => {
+    const nx = 48; const ny = 64; const g = buildFlowGrid(valley(nx, ny), nx, ny);
+    const streamCells = 30;
+    // 7 cells east of the main river (x = 20), below the tributary: the old 3-cell snap stays on the hillslope.
+    const plain = snapToStream(g, 27, 50, 3);
+    expect(g.acc[plain]!).toBeLessThan(streamCells);
+    const forgiving = snapToDrawnStream(g, 27, 50, streamCells, 10, 3);
+    expect(forgiving % nx).toBe(20);
+    expect(g.acc[forgiving]!).toBeGreaterThanOrEqual(streamCells);
+    // A click right on the tributary keeps the tributary (never jumps to the bigger main river).
+    const onTrib = snapToDrawnStream(g, 32, 30, streamCells, 10, 3);
+    expect(Math.abs(Math.floor(onTrib / nx) - 30)).toBeLessThanOrEqual(3);
+    expect(onTrib % nx).toBeGreaterThan(24);
+    // Far from any stream: no jump beyond the search radius.
+    const far = snapToDrawnStream(g, 40, 5, streamCells, 4, 3);
+    expect(Math.hypot((far % nx) - 40, Math.floor(far / nx) - 5)).toBeLessThanOrEqual(4.5);
   });
 
   it('snaps a click near the river onto the stream and delineates the upstream catchment', () => {
@@ -227,7 +259,7 @@ describe('Session 25.2 (d): UI texts, help entry and honest options', () => {
     const nx = 48; const ny = 64; const g = buildFlowGrid(valley(nx, ny), nx, ny);
     const state = {
       flow: g, computing: false, mask: null, outlet: null, cellAreaKm2: 16e-6, tool: 'pieces', subOn: true,
-      thresholdKm2: 0.001, partition: partitionSubCatchments(g, 60), problem: null,
+      thresholdKm2: 0.001, partition: partitionSubCatchments(g, 60), problem: null, notTouching: false,
       setTool: () => {}, setSubOn: () => {}, setThresholdKm2: () => {}, pointAt: () => {}, clear: () => {}, wrap: (b) => b,
     } as OpenDataCatchmentState;
     for (const locale of ['en', 'de'] as const) {
