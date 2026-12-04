@@ -1,4 +1,12 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { createTranslator } from '../../src/i18n/i18n';
+import { deCatchment } from '../../src/i18n/deCatchment';
+import { enCatchment } from '../../src/i18n/enCatchment';
+import { HELP_ENTRIES } from '../../src/ui/help/helpEntries';
+import { CatchmentOptions } from '../../src/ui/panels/CatchmentOptions';
+import { type OpenDataCatchmentState } from '../../src/ui/panels/useOpenDataCatchment';
 import { SimEngine } from '../../src/core/engine/simEngine';
 import { barrierXIndex, barrierYIndex } from '../../src/core/state/arena';
 import { DOMAIN_WALL_CREST } from '../../src/core/state/domainMask';
@@ -197,5 +205,36 @@ describe('Session 25.2 (c): divide = wall, outlet = free outfall, automatic gaug
     expect(bad({ ...d, edge: 'outfall' })).toThrow(/wall/);
     expect(bad({ ...d, outletCells: [1.5] })).toThrow(/outside the grid/);
     expect(bad({ ...d, outletCells: 'x' })).toThrow(TypeError);
+  });
+});
+
+describe('Session 25.2 (d): UI texts, help entry and honest options', () => {
+  it('has identical, non-empty catchment keys in EN and DE including the uncertainty note', () => {
+    expect(Object.keys(deCatchment).sort()).toEqual(Object.keys(enCatchment).sort());
+    for (const v of [...Object.values(enCatchment), ...Object.values(deCatchment)]) expect(v.trim().length).toBeGreaterThan(0);
+    expect(enCatchment['panel.catchment.uncertain']).toMatch(/flat land.*embankments.*karst.*towns/);
+    expect(deCatchment['panel.catchment.uncertain']).toMatch(/Flachland.*Straßendämmen.*Karst.*Städten/);
+  });
+
+  it('lists the catchment entry point in the help sheet under Map', () => {
+    const entry = HELP_ENTRIES.find((e) => e.id === 'catchment');
+    expect(entry?.group).toBe('map');
+    expect(entry?.tab).toBe('scenarios');
+    expect(entry?.selector).toBe('[data-find="catchment"]');
+  });
+
+  it('renders sub-catchment switch + slider and a greyed-out official-boundaries switch with an honest hint', () => {
+    const nx = 48; const ny = 64; const g = buildFlowGrid(valley(nx, ny), nx, ny);
+    const state = {
+      flow: g, computing: false, mask: null, outlet: null, cellAreaKm2: 16e-6, tool: 'pieces', subOn: true,
+      thresholdKm2: 0.001, partition: partitionSubCatchments(g, 60), problem: null,
+      setTool: () => {}, setSubOn: () => {}, setThresholdKm2: () => {}, pointAt: () => {}, clear: () => {}, wrap: (b) => b,
+    } as OpenDataCatchmentState;
+    for (const locale of ['en', 'de'] as const) {
+      const html = renderToStaticMarkup(createElement(CatchmentOptions, { t: createTranslator(locale), locale, state }));
+      expect(html).toContain('type="range"');
+      expect(html).toMatch(/<input type="checkbox" disabled=""/);
+      expect(html).toContain(locale === 'en' ? 'Official boundaries' : 'Amtliche Grenzen');
+    }
   });
 });

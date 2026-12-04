@@ -28,6 +28,7 @@ Dependencies are strictly acyclic (`ui → worker/renderer/io/i18n`, `worker →
 | | `waterSurface.ts`, `shaders/*.glsl.ts` | Depth/turbidity/flow-foam/Fresnel water shader & wet-soil darkening. |
 | | `proceduralAssets.ts`, `instancedLayers.ts` | Sharp procedural 3D trees, buildings (intact/damaged/collapsed), floodwalls, and gauge markers via `InstancedMesh` (zero large `.glb` packs). |
 | **`src/io/`** | `scenarioCodec.ts`, `geotiffImport.ts`, `openData/*` *(v3)* | Versioned `ScenarioFileV1` JSON encode/decode; v3 CORS fetchers & local GeoTIFF/ASC LiDAR loader. |
+| | `openData/catchmentDelineation.ts`, `openData/subCatchments.ts`, `openData/catchmentOutlet.ts` *(25.2)* | **Real catchments**, pure TS on the exact import grid: Priority-Flood+ε fill → D8 steepest descent → Kahn flow accumulation (≈ 0.2 s at 1024²), stream snapping, upstream mask; stream-link sub-catchments for a km² threshold, brush/merge/resample helpers; outlet = D8 exits of the mask (+ valley-floor ring cells near the main exit) → `domain.outletCells` on a `'wall'` edge + `catchment-outlet` gauge. UI: `useOpenDataCatchment`, `CatchmentPad`, `CatchmentOptions` in the online-map preview (Map tab row *Catchment of a stream*). |
 | **`src/presets/`** | `presetRegistry.ts`, `scenarios/*.ts` | Built-in 1-click A-Level & university presets (including lightweight `256²` Pi-5 benchmark valley). |
 | **`src/i18n/`** | `i18n.ts`, `en.ts`, `de.ts` | Strict key-checked EN/DE UI localization (parity verified in unit tests). |
 | **`src/ui/`** | `App.tsx`, `panels/*`, `editor/*`, `charts/Hydrograph.tsx` | Toolbar, terrain/river/soil/landuse brush controls, Hyetograph editor, live Storm Hydrograph & Mass Balance HUD. |
@@ -79,5 +80,7 @@ Assumes 6 default subsurface layers (and 10-layer max ceiling) storing `thicknes
 | **OSM Overpass API** | Rivers, buildings, landuse, levees | **Yes** *(rate-limited)* | Small-bbox queries (`≤ 4 km²`), mirror fallback + exponential backoff. |
 | **Open-Meteo API** | Historical/forecast rain & temp | **Yes (`*`)** | Direct JSON import into Storm Hyetograph & temperature profile. |
 | **ISRIC SoilGrids** | Soil texture (250 m) | **Unreliable / 503** (CORS worked live on 2026-12-03) | Optional single best-effort point query (no retry loop); typed fallback to 5 editable regional soil profiles; per-layer manual override in the staging dialog; source recorded in `provenance.layerSources.soil`. |
+
+**Official catchment boundaries (Session 25.2):** no browser/CORS-capable official catchment service was live-verified (Node/curl cannot be used on this dev host without weakening TLS, and the Chrome extension was unavailable during the session), so the *Official boundaries* switch is greyed out with an honest EN/DE hint; boundaries are computed from the DEM instead. Candidates to live-check in 25.3: EEA WISE ArcGIS REST (Europe), state WFS/ArcGIS services, USGS NLDI (US).
 
 Every imported layer (elevation, soil profile, roughness, buildings, rainfall) enters the standard editable `ScenarioFileV1` pipeline and can be manually overwritten via editor brushes.
