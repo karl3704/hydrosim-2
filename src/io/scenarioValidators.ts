@@ -1,5 +1,6 @@
 import { type GridConfig } from '../core/state/arena';
 import { getSoilMaterial, type SoilLayerTemplate } from '../core/state/soilProfiles';
+import { validateBoundaryEstimate } from './boundaryEstimate';
 
 export const SCENARIO_LIMITS = {
   maxStringLen: 200,
@@ -97,6 +98,7 @@ export function validateBoundariesStructure(raw: unknown): void {
     if (b.wallCells !== undefined && (!Array.isArray(b.wallCells) || b.wallCells.length > 64)) {
       throw new RangeError(`boundaries[${i}].wallCells must be an array of at most 64 cells.`);
     }
+    validateBoundaryEstimate(b.estimate, `boundaries[${i}].estimate`);
   }
 }
 

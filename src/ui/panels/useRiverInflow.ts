@@ -129,7 +129,7 @@ export function useRiverInflow(input: RiverInflowInput): RiverInflowState {
       const final = processed.hyetograph;
       const inflows = rows.filter((r) => r.included).flatMap((r) => {
         const series = inflowSeriesFor(r.plan, cn, final, r.manual);
-        return series ? [{ plan: r.plan, series }] : [];
+        return series ? [{ plan: r.plan, series, manualPeakM3s: r.manual }] : [];
       });
       const ds = riverPlan.downstream ? { ...riverPlan.downstream, mode: downstreamMode, stageDepthM } : null;
       return applyRiverBoundaries(processed, buildRiverBoundarySpecs(inflows, ds, cn, final)).scenario;

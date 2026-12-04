@@ -21,6 +21,7 @@ import {
   type SoilPresetId,
 } from './editorTypes';
 import { type BuildingRecordV1, type DefenceRecordV1 } from '../../io/scenarioTypes';
+import { recomputeEstimatedBoundaries } from '../../io/openData/riverRecompute';
 import {
   applyBrushToScenarioBuffer,
   buildInstancedOverlayFromBuffer,
@@ -261,14 +262,17 @@ export class EditorSessionCoordinator {
       const copy: StormHyetograph = { segments: hyetograph.segments.map((s) => ({ ...s })) };
       buf.hyetograph = copy;
       buf.manualEditsApplied = true;
+      // Rivers from outside were estimated for a rain: a new rain brings new upstream water (Session 25.3).
+      const rivers = recomputeEstimatedBoundaries(buf.boundaries, copy);
+      if (rivers) buf.boundaries.splice(0, buf.boundaries.length, ...rivers);
       const reboundHydrograph = rebindHydrographHyetograph(state.hydrograph, copy);
       this.ctx.updateState({
-        activeScenario: { ...state.activeScenario, hyetograph: copy },
+        activeScenario: { ...state.activeScenario, hyetograph: copy, ...(rivers ? { boundaries: [...rivers] } : {}) },
         hyetograph: copy,
         hydrograph: reboundHydrograph,
         hasManualEdits: true,
       });
-      this.ctx.worker.setHyetograph(copy);
+      this.ctx.worker.setHyetograph(copy, rivers ?? undefined);
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       this.ctx.updateState({ notice: { kind: 'error', code: 'hyetograph_error', detail } });

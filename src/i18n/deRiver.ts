@@ -41,7 +41,7 @@ export const deRiver: Record<keyof typeof enRiver, string> = {
   'panel.river.moisture.normal': 'Normal',
   'panel.river.moisture.wet': 'Nass (nach früherem Regen)',
   'panel.river.wide': 'Größeren Bereich absuchen (35 km rundum; lädt mehr Kartenkacheln)',
-  'panel.river.method': 'Verfahren: SCS-Curve-Number {cn} und Einheitsganglinie. Berechnet für den Regen, den du mit der Karte lädst — wenn du den Regen später änderst, gib die Flusswerte neu ein.',
+  'panel.river.method': 'Verfahren: SCS-Curve-Number {cn} und Einheitsganglinie. Wenn du den Regen später im Wetter-Tab änderst, wird das Flusswasser automatisch neu berechnet (dein eigener Spitzenwert bleibt).',
   'panel.river.out.title': 'Wo der Fluss die Karte verlässt',
   'panel.river.out.free': 'Fließt frei ab (Standard)',
   'panel.river.out.open': 'Fließt gleichmäßig weiter (Normalabfluss)',

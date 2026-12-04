@@ -1,4 +1,4 @@
-import { type BoundarySide, type BoundarySpec, type TimeSeriesPoint } from '../../core/engine/computeBackend';
+import { type BoundaryEstimate, type BoundarySide, type BoundarySpec, type TimeSeriesPoint } from '../../core/engine/computeBackend';
 import { compileBoundaries, evaluateTimeSeries } from '../../core/hydro/boundaries';
 import { type StormHyetograph } from '../../core/hydro/hyetograph';
 import { decodeScenarioDomainMask } from '../scenarioDomain';
@@ -84,26 +84,41 @@ export function ratingStageSeries(q: readonly TimeSeriesPoint[], bedZ: number, s
   });
 }
 
-function edgeSpec(seg: EdgeSegment, rest: Pick<BoundarySpec, 'type' | 'series'>): BoundarySpec {
+/** Downstream rating stage η(t) from the inflows plus the map's own SCS runoff. */
+export function ratingFromEstimate(
+  inflows: readonly (readonly TimeSeriesPoint[])[], e: Extract<BoundaryEstimate, { kind: 'rating' }>, storm: StormHyetograph,
+): TimeSeriesPoint[] {
+  const local = estimateInflowHydrograph({ areaKm2: e.mapAreaKm2, reliefM: e.mapReliefM, cn: e.cn, storm });
+  return ratingStageSeries(sumSeries([local.series, ...inflows]), e.bedZ, e.slope);
+}
+
+function edgeSpec(seg: EdgeSegment, rest: Pick<BoundarySpec, 'type' | 'series' | 'estimate'>): BoundarySpec {
   return { side: seg.side, rangeStart: seg.rangeStart, rangeEnd: seg.rangeEnd, ...rest };
 }
 
 /** Boundary specs for the plan (inflows first, then the downstream exit). */
 export function buildRiverBoundarySpecs(
-  inflows: readonly { readonly plan: PlannedInflow; readonly series: readonly TimeSeriesPoint[] }[],
+  inflows: readonly { readonly plan: PlannedInflow; readonly series: readonly TimeSeriesPoint[]; readonly manualPeakM3s?: number | null }[],
   downstream: DownstreamPlan | null, cn: number, storm: StormHyetograph,
 ): BoundarySpec[] {
-  const specs: BoundarySpec[] = inflows.map(({ plan, series }) => (plan.target.kind === 'edge'
-    ? edgeSpec(plan.target.segment, { type: 'inflow', series })
-    : { side: plan.target.side, rangeStart: 0, rangeEnd: 0, type: 'inflow', series, wallCells: [...plan.target.cells] }));
+  const specs: BoundarySpec[] = inflows.map(({ plan, series, manualPeakM3s }) => {
+    // Estimated rivers remember how, so a new rain recomputes them; a large river's own steady value does not change.
+    const estimate: BoundaryEstimate | undefined = isLargeRiver(plan) ? undefined : {
+      kind: 'inflow', areaKm2: plan.areaKm2, reliefM: plan.reliefM, cn,
+      ...(manualPeakM3s != null ? { manualPeakM3s } : {}),
+    };
+    const rest = { type: 'inflow' as const, series, ...(estimate ? { estimate } : {}) };
+    return plan.target.kind === 'edge' ? edgeSpec(plan.target.segment, rest)
+      : { side: plan.target.side, rangeStart: 0, rangeEnd: 0, ...rest, wallCells: [...plan.target.cells] };
+  });
   if (!downstream || downstream.mode === 'free') return specs;
   if (downstream.mode === 'open') return [...specs, edgeSpec(downstream.segment, { type: 'open' })];
   if (downstream.mode === 'stage') {
     return [...specs, edgeSpec(downstream.segment, { type: 'fixed_stage', series: [{ tSec: 0, value: downstream.bedZ + Math.max(0, downstream.stageDepthM) }] })];
   }
-  const local = estimateInflowHydrograph({ areaKm2: downstream.mapAreaKm2, reliefM: downstream.mapReliefM, cn, storm });
-  const qOut = sumSeries([local.series, ...inflows.map((f) => f.series)]);
-  return [...specs, edgeSpec(downstream.segment, { type: 'fixed_stage', series: ratingStageSeries(qOut, downstream.bedZ, downstream.slope) })];
+  const { bedZ, slope, mapAreaKm2, mapReliefM } = downstream;
+  const estimate = { kind: 'rating' as const, bedZ, slope, mapAreaKm2, mapReliefM, cn };
+  return [...specs, edgeSpec(downstream.segment, { type: 'fixed_stage', series: ratingFromEstimate(inflows.map((f) => f.series), estimate, storm), estimate })];
 }
 
 /**

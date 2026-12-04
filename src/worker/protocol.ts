@@ -130,7 +130,8 @@ export type WorkerCommand =
   | { readonly type: 'SET_COMPUTE_BACKEND'; readonly preference: ComputeBackendPreference }
   | { readonly type: 'SET_SEASON'; readonly season: Season }
   | { readonly type: 'APPLY_BRUSH'; readonly brush: EditorBrushCommand }
-  | { readonly type: 'SET_HYETOGRAPH'; readonly hyetograph: StormHyetograph }
+  /** `boundaries` (Session 25.3): estimated river inflows recomputed for the new rain, replacing all boundaries. */
+  | { readonly type: 'SET_HYETOGRAPH'; readonly hyetograph: StormHyetograph; readonly boundaries?: readonly BoundarySpec[] }
   | { readonly type: 'SET_BUDGET_CAP'; readonly budgetCapEur: number | null }
   | { readonly type: 'SET_SNOW_INIT'; readonly snowInitMm: number }
   | {

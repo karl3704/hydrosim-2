@@ -39,7 +39,7 @@ export const enRiver = {
   'panel.river.moisture.normal': 'Normal',
   'panel.river.moisture.wet': 'Wet (after earlier rain)',
   'panel.river.wide': 'Search a wider area (35 km around; downloads more map tiles)',
-  'panel.river.method': 'Method: SCS curve number {cn} and unit hydrograph. Calculated for the rain you load with the map — if you change the rain later, enter the river values again.',
+  'panel.river.method': 'Method: SCS curve number {cn} and unit hydrograph. If you change the rain later in the Weather tab, the river water is recalculated automatically (your own peak stays).',
   'panel.river.out.title': 'Where the river leaves the map',
   'panel.river.out.free': 'Flows away freely (default)',
   'panel.river.out.open': 'Flows on evenly (normal flow)',

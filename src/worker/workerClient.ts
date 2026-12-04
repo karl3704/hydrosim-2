@@ -1,4 +1,5 @@
 import { type ComputeBackendPreference } from './computeBackendSelect';
+import { type BoundarySpec } from '../core/engine/computeBackend';
 import { type ColumnRect, type MapLayerMode } from '../core/inspect/columnTypes';
 import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type Season } from '../core/state/vegetationSpecs';
@@ -87,8 +88,8 @@ export class SimWorkerClient {
     this.send({ type: 'SET_SEASON', season });
   }
 
-  setHyetograph(hyetograph: StormHyetograph): void {
-    this.send({ type: 'SET_HYETOGRAPH', hyetograph });
+  setHyetograph(hyetograph: StormHyetograph, boundaries?: readonly BoundarySpec[]): void {
+    this.send(boundaries ? { type: 'SET_HYETOGRAPH', hyetograph, boundaries } : { type: 'SET_HYETOGRAPH', hyetograph });
   }
 
   setBudgetCap(budgetCapEur: number | null): void {

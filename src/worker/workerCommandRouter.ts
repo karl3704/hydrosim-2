@@ -97,6 +97,10 @@ export function routeWorkerCommand(host: WorkerCommandRouterHost, cmd: WorkerCom
       break;
     case 'SET_HYETOGRAPH':
       host.requireEngine().setHyetograph(cmd.hyetograph);
+      if (cmd.boundaries) {
+        host.requireEngine().setBoundaries(cmd.boundaries);
+        host.setBoundaries([...cmd.boundaries]);
+      }
       host.emitFrameOrTelemetry(0, true);
       break;
     case 'SET_BUDGET_CAP':

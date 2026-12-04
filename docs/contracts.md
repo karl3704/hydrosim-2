@@ -124,6 +124,14 @@ export interface BoundarySpec {
   readonly rangeEnd: number;
   readonly type: BoundaryType;
   readonly series?: ReadonlyArray<{ tSec: number; value: number }>; // Q [m³/s] or η [m]
+  // Session 25.3: 'inflow' through the map-shape wall instead of the rectangle edge (≤ 64 map cells whose
+  // `side` face is a wall to an outside cell; needs a domain mask; rangeStart/rangeEnd ignored).
+  readonly wallCells?: readonly number[];
+  // Session 25.3: how an online-map river value was estimated (ignored by the engine). On a rain change the UI
+  // recomputes `series` from it and sends the new list with SET_HYETOGRAPH.
+  readonly estimate?:
+    | { kind: 'inflow'; areaKm2: number; reliefM: number; cn: number; manualPeakM3s?: number }
+    | { kind: 'rating'; bedZ: number; slope: number; mapAreaKm2: number; mapReliefM: number; cn: number };
 }
 
 export interface GaugeStationSpec {
@@ -167,7 +175,7 @@ export type WorkerCommand =
   | { type: 'SET_COMPUTE_BACKEND'; preference: 'auto' | 'cpu-ts' }   // Session 25; applies from next load/reset
   | { type: 'SET_SEASON'; season: Season }
   | { type: 'APPLY_BRUSH'; brush: EditorBrushCommand }
-  | { type: 'SET_HYETOGRAPH'; hyetograph: StormHyetograph }
+  | { type: 'SET_HYETOGRAPH'; hyetograph: StormHyetograph; boundaries?: BoundarySpec[] } // 25.3: recomputed river boundaries replace all
   | { type: 'SET_BUDGET_CAP'; budgetCapEur: number | null }
   | { type: 'SET_SNOW_INIT'; snowInitMm: number }
   | { type: 'SET_ROI_CONFIG'; baseline: DamageBaselineRecord | null; returnPeriodMode: RoiReturnPeriodMode }

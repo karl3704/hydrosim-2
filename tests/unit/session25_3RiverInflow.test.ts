@@ -15,6 +15,7 @@ import {
   type PlannedInflow,
 } from '../../src/io/openData/riverBoundaries';
 import { findEdgeCrossings, placeOnEdge } from '../../src/io/openData/riverEntries';
+import { recomputeEstimatedBoundaries } from '../../src/io/openData/riverRecompute';
 import {
   curveNumber, estimateInflowHydrograph, estimateLagHours, manualInflowSeries, scsRunoffDepthMm,
 } from '../../src/io/openData/scsRunoff';
@@ -23,6 +24,7 @@ import { findWallEntries } from '../../src/io/openData/wallEntries';
 import { encodeScenarioDomain } from '../../src/io/scenarioDomain';
 import { deserializeScenario, serializeScenario } from '../../src/io/scenarioCodec';
 import { buildBlankScenario } from '../../src/presets/blankScenario';
+import { routeWorkerCommand, type WorkerCommandRouterHost } from '../../src/worker/workerCommandRouter';
 
 const STORM = { segments: [{ durationSec: 3600, intensityMmPerHr: 40, tempC: 15 }, { durationSec: 3600, intensityMmPerHr: 0, tempC: 15 }] };
 
@@ -209,5 +211,60 @@ describe('Session 25.3 (d): UI texts, help entry and the honest panel', () => {
     expect(parseDischarge('12,5')).toBe(12.5);
     expect(parseDischarge('-1')).toBeNull();
     expect(parseDischarge('')).toBeNull();
+  });
+});
+
+describe('Session 25.3 (e): estimated rivers follow a new rain', () => {
+  const plan: PlannedInflow = { id: 'a', target: { kind: 'edge', segment: { side: 'E', rangeStart: 30, rangeEnd: 34, cell: 32 * 64 + 63 } }, areaKm2: 20, reliefM: 250, reachesEdge: false };
+  const big: PlannedInflow = { ...plan, id: 'b', areaKm2: 1200 };
+  const ds = { segment: { side: 'W' as const, rangeStart: 10, rangeEnd: 12, cell: 11 * 64 }, mode: 'rating' as const, stageDepthM: 0, bedZ: 5, slope: 0.003, mapAreaKm2: 3, mapReliefM: 40 };
+  const peak = (s: readonly { value: number }[] | undefined) => Math.max(...(s ?? []).map((p) => p.value));
+  const heavy = { segments: [{ durationSec: 7200, intensityMmPerHr: 60, tempC: 15 }] };
+
+  it('recomputes estimated inflows and the rating stage for a heavier storm, keeps own steady values and manual peaks', () => {
+    const specs = buildRiverBoundarySpecs([
+      { plan, series: inflowSeriesFor(plan, 75, STORM, null)! },
+      { plan: { ...plan, id: 'm' }, series: inflowSeriesFor(plan, 75, STORM, 30)!, manualPeakM3s: 30 },
+      { plan: big, series: inflowSeriesFor(big, 75, STORM, 400)!, manualPeakM3s: 400 },
+    ], ds, 75, STORM);
+    expect(specs[0]!.estimate).toEqual({ kind: 'inflow', areaKm2: 20, reliefM: 250, cn: 75 });
+    expect(specs[2]!.estimate).toBeUndefined(); // the large river's own steady value does not depend on the rain
+    expect(specs[3]!.estimate?.kind).toBe('rating');
+    const next = recomputeEstimatedBoundaries(specs, heavy)!;
+    expect(peak(next[0]!.series)).toBeGreaterThan(peak(specs[0]!.series) * 1.5);
+    expect(peak(next[1]!.series)).toBeCloseTo(30, 1);
+    expect(next[2]).toBe(specs[2]);
+    expect(peak(next[3]!.series)).toBeGreaterThan(peak(specs[3]!.series));
+    expect(recomputeEstimatedBoundaries([{ side: 'W', rangeStart: 0, rangeEnd: 3, type: 'inflow', series: [{ tSec: 0, value: 1 }] }], heavy)).toBeNull();
+  });
+
+  it('keeps the estimate through save/load and rejects broken estimates', () => {
+    const s = buildBlankScenario({ widthM: 256, lengthM: 256, cellSizeM: 4, terrain: 'flat' });
+    const specs = buildRiverBoundarySpecs([{ plan, series: inflowSeriesFor(plan, 75, STORM, null)! }], null, 75, STORM);
+    const withRiver = applyRiverBoundaries(s, specs).scenario;
+    expect(deserializeScenario(serializeScenario(withRiver)).boundaries.at(-1)!.estimate).toEqual(specs[0]!.estimate);
+    const broken = (estimate: unknown) => JSON.stringify({ ...withRiver, boundaries: [...s.boundaries, { ...specs[0]!, estimate }] });
+    expect(() => deserializeScenario(broken({ kind: 'inflow', areaKm2: 'x', reliefM: 1, cn: 70 }))).toThrow(/areaKm2/);
+    expect(() => deserializeScenario(broken({ kind: 'magic' }))).toThrow(/kind/);
+    expect(() => deserializeScenario(broken({ kind: 'inflow', areaKm2: 1, reliefM: 1, cn: 400 }))).toThrow(/range/);
+  });
+});
+
+describe('Session 25.3 (f): the Worker takes the recomputed rivers with the new rain', () => {
+  it('SET_HYETOGRAPH with boundaries replaces the engine and host boundaries; without them it leaves them alone', () => {
+    const calls: string[] = [];
+    let hostBoundaries: unknown = null;
+    const engine = { setHyetograph: () => calls.push('rain'), setBoundaries: () => calls.push('boundaries') };
+    const host = {
+      requireEngine: () => engine, setBoundaries: (b: unknown) => { hostBoundaries = b; },
+      emitFrameOrTelemetry: () => calls.push('emit'),
+    } as unknown as WorkerCommandRouterHost;
+    const b = [{ side: 'W' as const, rangeStart: 0, rangeEnd: 2, type: 'inflow' as const, series: [{ tSec: 0, value: 3 }] }];
+    routeWorkerCommand(host, { type: 'SET_HYETOGRAPH', hyetograph: STORM, boundaries: b });
+    expect(calls).toEqual(['rain', 'boundaries', 'emit']);
+    expect(hostBoundaries).toEqual(b);
+    calls.length = 0;
+    routeWorkerCommand(host, { type: 'SET_HYETOGRAPH', hyetograph: STORM });
+    expect(calls).toEqual(['rain', 'emit']);
   });
 });

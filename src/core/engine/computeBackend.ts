@@ -26,7 +26,14 @@ export interface BoundarySpec {
    * wall; the river then enters there instead of on the rectangle edge (`rangeStart`/`rangeEnd` are ignored).
    */
   readonly wallCells?: readonly number[];
+  /** Optional (Session 25.3): how an online-map river value was estimated. Ignored by the engine; lets the UI redo `series` when the rain changes. */
+  readonly estimate?: BoundaryEstimate;
 }
+
+/** Inputs of an estimated river inflow (SCS-CN + unit hydrograph) or downstream rating stage. */
+export type BoundaryEstimate =
+  | { readonly kind: 'inflow'; readonly areaKm2: number; readonly reliefM: number; readonly cn: number; readonly manualPeakM3s?: number }
+  | { readonly kind: 'rating'; readonly bedZ: number; readonly slope: number; readonly mapAreaKm2: number; readonly mapReliefM: number; readonly cn: number };
 
 export interface SweStepResult {
   readonly dtUsed: number;
