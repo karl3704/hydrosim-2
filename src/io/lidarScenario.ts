@@ -19,6 +19,7 @@ import { encodeFloat32Base64, encodeFloat32Rle, encodeUint8Rle } from './rasterE
 import { validateScenarioFileV1 } from './scenarioCodec';
 import { SCENARIO_SCHEMA_VERSION, type ScenarioFileV1 } from './scenarioTypes';
 import { SCENARIO_LIMITS } from './scenarioValidators';
+import { applySlopeAwareSoil } from './slopeSoil';
 
 export interface LidarImportSummary {
   readonly sourceFormat: LidarSourceFormat;
@@ -226,9 +227,9 @@ export function buildScenarioFromDem(
     },
   };
 
-  const finalScenario = options.postProcessScenario
-    ? options.postProcessScenario(scenario, resampled)
-    : scenario;
+  const processed = options.postProcessScenario ? options.postProcessScenario(scenario, resampled) : scenario;
+  // Last: slope columns follow the final base column and never override existing profiles (OSM urban sealing).
+  const finalScenario = options.slopeAwareSoil === false ? processed : applySlopeAwareSoil(processed).scenario;
   validateScenarioFileV1(finalScenario);
   return {
     scenario: finalScenario,

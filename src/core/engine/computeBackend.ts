@@ -1,6 +1,9 @@
+import { type MassBalanceLedger } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
+import { type WetTileScanner } from '../state/tileMask';
 
-export type ComputeBackendId = 'cpu-ts' | 'wasm-simd' | 'webgpu-swe';
+/** 'wasm' = bit-exact scalar WebAssembly kernels (Session 25); 'wasm-simd'/'webgpu-swe' remain reserved. */
+export type ComputeBackendId = 'cpu-ts' | 'wasm' | 'wasm-simd' | 'webgpu-swe';
 
 export type BoundarySide = 'N' | 'S' | 'E' | 'W';
 
@@ -34,7 +37,7 @@ export interface SweMassFluxSummary {
 
 /**
  * Pluggable shallow-water compute backend contract.
- * Canonical v1 implementation is 'cpu-ts'; WASM SIMD and WebGPU plug into this interface.
+ * Canonical implementation is 'cpu-ts'; 'wasm' (bit-exact WebAssembly kernels) plugs in since Session 25.
  */
 export interface ComputeBackend {
   readonly id: ComputeBackendId;
@@ -43,6 +46,12 @@ export interface ComputeBackend {
   getLastStepDetails?(): SweMassFluxSummary;
   attachDepthCarry?(hCarry: Float32Array | null, hPrev: Float32Array | null): void;
   setSimTimeSec?(tSec: number): void;
+  /** Lets the backend book boundary in/outflow directly into the engine's Float64 mass ledger. */
+  attachMassLedger?(ledger: MassBalanceLedger | null): void;
+  /** Signals that activeTiles were already rebuilt for the next stepSwe() call. */
+  markTilesPrebuilt?(): void;
+  /** Optional accelerated wet-tile scan the engine's step planner may use (must match the TS scan exactly). */
+  getWetTileScanner?(): WetTileScanner | undefined;
   dispose?(): void;
 }
 

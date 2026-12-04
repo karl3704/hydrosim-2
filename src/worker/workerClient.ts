@@ -1,3 +1,4 @@
+import { type ComputeBackendPreference } from './computeBackendSelect';
 import { type ColumnRect, type MapLayerMode } from '../core/inspect/columnTypes';
 import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type Season } from '../core/state/vegetationSpecs';
@@ -63,6 +64,11 @@ export class SimWorkerClient {
 
   loadScenario(scenario: ScenarioFileV1): void {
     this.send({ type: 'LOAD_SCENARIO', scenario });
+  }
+
+  /** Chooses the SWE compute backend for subsequent loads ('auto' = WebAssembly when available). */
+  setComputeBackend(preference: ComputeBackendPreference): void {
+    this.send({ type: 'SET_COMPUTE_BACKEND', preference });
   }
 
   resetScenario(): void {
@@ -131,5 +137,9 @@ export class SimWorkerClient {
 /** Instantiates the browser ES Module simulation Web Worker wrapped in SimWorkerClient. */
 export function createSimWorkerClient(): SimWorkerClient {
   const worker = new Worker(new URL('./simWorker.ts', import.meta.url), { type: 'module' });
-  return new SimWorkerClient(worker as unknown as WorkerPortLike);
+  const client = new SimWorkerClient(worker as unknown as WorkerPortLike);
+  // Diagnostic switch for before/after speed comparisons: `?compute=ts` forces the TypeScript reference kernels.
+  const search = typeof location !== 'undefined' ? location.search : '';
+  if (new URLSearchParams(search).get('compute') === 'ts') client.setComputeBackend('cpu-ts');
+  return client;
 }

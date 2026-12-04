@@ -1,3 +1,4 @@
+import { type ComputeEngineInfo } from '../worker/computeBackendSelect';
 import { type TelemetrySnapshot } from '../core/engine/multiRateScheduler';
 import { type ColumnProfileSnapshot, type ColumnRect } from '../core/inspect/columnTypes';
 import { type StormHyetograph } from '../core/hydro/hyetograph';
@@ -142,6 +143,8 @@ export interface SimUiState {
   readonly ramWarning: boolean;
   readonly webglError: string | null;
   readonly notice: ControllerNotice | null;
+  /** Which SWE compute kernels the Worker runs (shown in the Details drawer). */
+  readonly computeEngine: ComputeEngineInfo | null;
 }
 
 /** Narrow structural interface satisfied by SceneManager (and lightweight Node test doubles). */
@@ -181,7 +184,7 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     inspectionRect: null, inspection: null, hasShallowBedrock: false,
     editor: createDefaultEditorConfig(6), hyetograph: { segments: [] },
     boundaryCount: 0, barrierCount: 0, hasManualEdits: false, ramWarning: false,
-    webglError: null, notice: null,
+    webglError: null, notice: null, computeEngine: null,
   };
 }
 

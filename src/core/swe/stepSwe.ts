@@ -1,4 +1,4 @@
-import { type BoundarySpec, type ComputeBackend, type SweStepResult } from '../engine/computeBackend';
+import { type BoundarySpec, type ComputeBackend, type ComputeBackendId, type SweStepResult } from '../engine/computeBackend';
 import {
   activateBoundaryTiles,
   applyBoundaryFluxes,
@@ -7,10 +7,13 @@ import {
   type CompiledBoundaries,
 } from '../hydro/boundaries';
 import { type MassBalanceLedger } from '../hydro/massBalance';
-import { TILE_SIZE, barrierXIndex, barrierYIndex, type SimStateArena } from '../state/arena';
-import { TILE_INACTIVE, countActiveTiles, rebuildActiveTiles } from '../state/tileMask';
-import { applyManningFrictionActiveTiles, computeCflTimestep } from './friction';
-import { computeAudusseHllFaceFlux, createFaceFluxOut, type FaceFluxOut } from './hllFlux';
+import { type SimStateArena } from '../state/arena';
+import { countActiveTiles, rebuildActiveTiles, type WetTileScanner } from '../state/tileMask';
+import { finalizeCflTimestep, type CflScanOut } from './friction';
+import { createFaceFluxOut, type FaceFluxOut } from './hllFlux';
+import { JS_SWE_KERNELS, type SweKernels } from './sweKernelsJs';
+
+export { JS_SWE_KERNELS, type SweKernels };
 
 export interface StepSweOptions {
   readonly simTimeSec?: number;
@@ -24,6 +27,10 @@ export interface StepSweOptions {
   readonly hPrev?: Float32Array;
   /** Skip rebuildActiveTiles when caller already rebuilt & activated boundary tiles. */
   readonly skipTileRebuild?: boolean;
+  /** O(N) kernel implementation (default: canonical TypeScript reference kernels). */
+  readonly kernels?: SweKernels;
+  /** Optional reusable CFL scan output (avoids one small allocation per step). */
+  readonly cflScanOut?: CflScanOut;
 }
 
 export interface StepSweDetails extends SweStepResult {
@@ -44,141 +51,6 @@ const EMPTY_STEP: StepSweDetails = {
   dtUsed: 0, maxVel: 0, inflowM3: 0, outflowM3: 0, activeTileCount: 0, clampedNegativeDepthM3: 0,
 };
 
-function clearActiveTileScratch(arena: SimStateArena): void {
-  const { nx, ny } = arena.config;
-  const tilesX = nx >> 4;
-  const tilesY = ny >> 4;
-  const { activeTiles, scratchFluxH, scratchFluxQx, scratchFluxQy } = arena;
-  for (let ty = 0; ty < tilesY; ty++) {
-    const y0 = ty << 4;
-    for (let tx = 0; tx < tilesX; tx++) {
-      if (activeTiles[ty * tilesX + tx] === TILE_INACTIVE) continue;
-      const x0 = tx << 4;
-      for (let ly = 0; ly < TILE_SIZE; ly++) {
-        const start = (y0 + ly) * nx + x0;
-        scratchFluxH.fill(0, start, start + TILE_SIZE);
-        scratchFluxQx.fill(0, start, start + TILE_SIZE);
-        scratchFluxQy.fill(0, start, start + TILE_SIZE);
-      }
-    }
-  }
-}
-
-/** Evaluates interior X/Y faces owned by active 16x16 tiles (zero overlap, zero gaps). */
-function accumulateInteriorFluxes(arena: SimStateArena, fluxOut: FaceFluxOut): void {
-  const { nx, ny } = arena.config;
-  const tilesX = nx >> 4;
-  const tilesY = ny >> 4;
-  const { activeTiles, z, h, qx, qy, barrierX, barrierY, scratchFluxH, scratchFluxQx, scratchFluxQy } = arena;
-
-  for (let ty = 0; ty < tilesY; ty++) {
-    const y0 = ty << 4;
-    const y1 = y0 + TILE_SIZE;
-    const fyStart = y0 === 0 ? 1 : y0;
-    for (let tx = 0; tx < tilesX; tx++) {
-      if (activeTiles[ty * tilesX + tx] === TILE_INACTIVE) continue;
-      const x0 = tx << 4;
-      const x1 = x0 + TILE_SIZE;
-      const fxStart = x0 === 0 ? 1 : x0;
-
-      for (let y = y0; y < y1; y++) {
-        const row = y * nx;
-        const bRow = barrierXIndex(nx, 0, y);
-        for (let fx = fxStart; fx < x1; fx++) {
-          const iL = row + fx - 1;
-          const iR = iL + 1;
-          const hL = h[iL]!;
-          const hR = h[iR]!;
-          if (hL <= 0 && hR <= 0) continue;
-          computeAudusseHllFaceFlux(
-            z[iL]!, hL, qx[iL]!, qy[iL]!,
-            z[iR]!, hR, qx[iR]!, qy[iR]!,
-            barrierX[bRow + fx]!,
-            fluxOut,
-          );
-          scratchFluxH[iL] = scratchFluxH[iL]! - fluxOut.fh;
-          scratchFluxH[iR] = scratchFluxH[iR]! + fluxOut.fh;
-          scratchFluxQx[iL] = scratchFluxQx[iL]! + Math.fround(-fluxOut.fqn + fluxOut.srcL);
-          scratchFluxQx[iR] = scratchFluxQx[iR]! + Math.fround(fluxOut.fqn + fluxOut.srcR);
-          scratchFluxQy[iL] = scratchFluxQy[iL]! - fluxOut.fqt;
-          scratchFluxQy[iR] = scratchFluxQy[iR]! + fluxOut.fqt;
-        }
-      }
-
-      for (let fy = fyStart; fy < y1; fy++) {
-        const rowN = (fy - 1) * nx;
-        const rowS = fy * nx;
-        const bRow = barrierYIndex(nx, 0, fy);
-        for (let x = x0; x < x1; x++) {
-          const iN = rowN + x;
-          const iS = rowS + x;
-          const hN = h[iN]!;
-          const hS = h[iS]!;
-          if (hN <= 0 && hS <= 0) continue;
-          computeAudusseHllFaceFlux(
-            z[iN]!, hN, qy[iN]!, qx[iN]!,
-            z[iS]!, hS, qy[iS]!, qx[iS]!,
-            barrierY[bRow + x]!,
-            fluxOut,
-          );
-          scratchFluxH[iN] = scratchFluxH[iN]! - fluxOut.fh;
-          scratchFluxH[iS] = scratchFluxH[iS]! + fluxOut.fh;
-          scratchFluxQy[iN] = scratchFluxQy[iN]! + Math.fround(-fluxOut.fqn + fluxOut.srcL);
-          scratchFluxQy[iS] = scratchFluxQy[iS]! + Math.fround(fluxOut.fqn + fluxOut.srcR);
-          scratchFluxQx[iN] = scratchFluxQx[iN]! - fluxOut.fqt;
-          scratchFluxQx[iS] = scratchFluxQx[iS]! + fluxOut.fqt;
-        }
-      }
-    }
-  }
-}
-
-function applyConservativeUpdateActiveTiles(
-  arena: SimStateArena,
-  dt: number,
-  hCarry?: Float32Array,
-  hPrev?: Float32Array,
-): number {
-  const { nx, ny, dx } = arena.config;
-  const tilesX = nx >> 4;
-  const tilesY = ny >> 4;
-  const dtOverDx = dt / dx;
-  const { activeTiles, h, qx, qy, scratchFluxH, scratchFluxQx, scratchFluxQy } = arena;
-  const useCarry = hCarry !== undefined && hPrev !== undefined;
-  let clampedNegDepthSum = 0;
-
-  for (let ty = 0; ty < tilesY; ty++) {
-    const y0 = ty << 4;
-    for (let tx = 0; tx < tilesX; tx++) {
-      if (activeTiles[ty * tilesX + tx] === TILE_INACTIVE) continue;
-      const x0 = tx << 4;
-      for (let ly = 0; ly < TILE_SIZE; ly++) {
-        const row = (y0 + ly) * nx + x0;
-        for (let lx = 0; lx < TILE_SIZE; lx++) {
-          const idx = row + lx;
-          const hCur = h[idx]!;
-          const carry = useCarry && hCur === hPrev[idx]! ? hCarry[idx]! : 0;
-          const exactH = hCur + carry + dtOverDx * scratchFluxH[idx]!;
-          if (exactH <= 0) {
-            if (exactH < 0) clampedNegDepthSum -= exactH;
-            h[idx] = 0;
-            if (useCarry) { hPrev[idx] = 0; hCarry[idx] = 0; }
-            qx[idx] = 0;
-            qy[idx] = 0;
-          } else {
-            const hNext = Math.fround(exactH);
-            h[idx] = hNext;
-            if (useCarry) { hPrev[idx] = hNext; hCarry[idx] = exactH - hNext; }
-            qx[idx] = qx[idx]! + dtOverDx * scratchFluxQx[idx]!;
-            qy[idx] = qy[idx]! + dtOverDx * scratchFluxQy[idx]!;
-          }
-        }
-      }
-    }
-  }
-  return clampedNegDepthSum * dx * dx;
-}
-
 /** Executes one explicit well-balanced 2D SWE step using 16x16 active-tile skipping. */
 export function stepSwe(
   arena: SimStateArena,
@@ -189,32 +61,42 @@ export function stepSwe(
   if (!Number.isFinite(dtMax) || dtMax <= 0) return EMPTY_STEP;
   const simTimeSec = options.simTimeSec ?? 0;
 
+  const kernels = options.kernels ?? JS_SWE_KERNELS;
   if (!options.skipTileRebuild) {
-    rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal', forceAllActive: options.forceAllTiles });
+    rebuildActiveTiles(arena, {
+      wetEps: 0, halo: 'cardinal', forceAllActive: options.forceAllTiles, wetScanner: kernels.wetScanner,
+    });
     if (!options.forceAllTiles) activateBoundaryTiles(arena, boundaries, simTimeSec);
   }
   const activeTileCount = countActiveTiles(arena.activeTiles);
   if (activeTileCount === 0) return { ...EMPTY_STEP, dtUsed: dtMax };
 
   const boundaryWaveSpeed = computeBoundaryMaxWaveSpeed(arena, boundaries, simTimeSec);
-  const { dt } = computeCflTimestep(arena, dtMax, boundaryWaveSpeed, { cfl: options.cfl, dtMin: options.dtMin });
+  const scan = options.cflScanOut ?? { maxWaveSpeed: 0, maxVelSq: 0 };
+  kernels.cflScan(arena, boundaryWaveSpeed > 0 ? boundaryWaveSpeed : 0, scan);
+  const { dt } = finalizeCflTimestep(scan, dtMax, arena.config.dx, { cfl: options.cfl, dtMin: options.dtMin });
   if (dt <= 0) return { ...EMPTY_STEP, activeTileCount };
 
   const fluxOut = options.fluxOut ?? createFaceFluxOut();
-  clearActiveTileScratch(arena);
-  accumulateInteriorFluxes(arena, fluxOut);
+  kernels.clearScratch(arena);
+  kernels.accumulateFluxes(arena, fluxOut);
   const massFlux = applyBoundaryFluxes(arena, boundaries, simTimeSec, dt, fluxOut, options.ledger);
-  const clampedNegativeDepthM3 = applyConservativeUpdateActiveTiles(arena, dt, options.hCarry, options.hPrev);
-  const maxVel = applyManningFrictionActiveTiles(arena, dt);
+  const clampedNegativeDepthM3 = kernels.conservativeUpdate(arena, dt, options.hCarry, options.hPrev);
+  const maxVel = kernels.friction(arena, dt);
 
   return {
     dtUsed: dt, maxVel, inflowM3: massFlux.inflowM3, outflowM3: massFlux.outflowM3, activeTileCount, clampedNegativeDepthM3,
   };
 }
 
-/** Canonical headless CPU TypeScript implementation of ComputeBackend. */
-export class CpuTsBackend implements ComputeBackend {
-  readonly id = 'cpu-ts' as const;
+/**
+ * Tiled explicit SWE backend: shared orchestration (tiles, CFL, boundaries, ledger, Kahan carry)
+ * parameterised by a bit-exact `SweKernels` implementation.
+ */
+export class TiledSweBackend implements ComputeBackend {
+  readonly id: ComputeBackendId;
+  protected kernels: SweKernels;
+  private readonly cflScanOut: CflScanOut = { maxWaveSpeed: 0, maxVelSq: 0 };
   private readonly cfl?: number;
   private readonly dtMin?: number;
   private readonly forceAllTiles?: boolean;
@@ -228,7 +110,9 @@ export class CpuTsBackend implements ComputeBackend {
   private skipNextTileRebuild = false;
   private lastStep: StepSweDetails = EMPTY_STEP;
 
-  constructor(options: CpuTsBackendOptions = {}) {
+  constructor(id: ComputeBackendId, kernels: SweKernels, options: CpuTsBackendOptions = {}) {
+    this.id = id;
+    this.kernels = kernels;
     this.cfl = options.cfl;
     this.dtMin = options.dtMin;
     this.forceAllTiles = options.forceAllTiles;
@@ -249,7 +133,9 @@ export class CpuTsBackend implements ComputeBackend {
     }
     this.simTimeSec = 0;
     this.lastStep = EMPTY_STEP;
-    rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal', forceAllActive: this.forceAllTiles });
+    rebuildActiveTiles(arena, {
+      wetEps: 0, halo: 'cardinal', forceAllActive: this.forceAllTiles, wetScanner: this.kernels.wetScanner,
+    });
     if (!this.forceAllTiles) activateBoundaryTiles(arena, this.compiledBoundaries, 0);
   }
 
@@ -286,7 +172,7 @@ export class CpuTsBackend implements ComputeBackend {
   markTilesPrebuilt(): void { this.skipNextTileRebuild = true; }
 
   stepSwe(arena: SimStateArena, dtMax: number): SweStepResult {
-    if (!this.compiledBoundaries) throw new Error('CpuTsBackend.init() must be called before stepSwe().');
+    if (!this.compiledBoundaries) throw new Error(`${this.id} backend: init() must be called before stepSwe().`);
     if (arena.config.nx !== this.compiledBoundaries.nx || arena.config.ny !== this.compiledBoundaries.ny) {
       throw new RangeError('Arena dimensions do not match initialized boundaries.');
     }
@@ -302,11 +188,16 @@ export class CpuTsBackend implements ComputeBackend {
       hCarry: this.hCarry ?? undefined,
       hPrev: this.hPrev ?? undefined,
       skipTileRebuild,
+      kernels: this.kernels,
+      cflScanOut: this.cflScanOut,
     });
     this.simTimeSec += details.dtUsed;
     this.lastStep = details;
     return { dtUsed: details.dtUsed, maxVel: details.maxVel };
   }
+
+  /** Accelerated wet-tile scan of this backend's kernels (used by SimEngine's step planner). */
+  getWetTileScanner(): WetTileScanner | undefined { return this.kernels.wetScanner; }
 
   dispose(): void {
     this.compiledBoundaries = null;
@@ -315,5 +206,12 @@ export class CpuTsBackend implements ComputeBackend {
     this.ownsCarry = true;
     this.ledger = null;
     this.simTimeSec = 0;
+  }
+}
+
+/** Canonical headless CPU TypeScript implementation of ComputeBackend (the bit-exact reference). */
+export class CpuTsBackend extends TiledSweBackend {
+  constructor(options: CpuTsBackendOptions = {}) {
+    super('cpu-ts', JS_SWE_KERNELS, options);
   }
 }

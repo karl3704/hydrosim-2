@@ -58,14 +58,16 @@ const EMPTY_INFIL_RESULT: InfiltrationStepResult = {
 
 export function createSubsurfaceCarryState(arena: SimStateArena): SubsurfaceCarryState {
   const layerCells = arena.config.nLayers * arena.cellCount;
-  const hPrev = new Float32Array(arena.cellCount);
+  // Depth carries are read by the SWE kernels, so they live next to the arena's SWE fields.
+  const alloc = arena.sweAllocator;
+  const hPrev = alloc ? alloc.float32(arena.cellCount) : new Float32Array(arena.cellCount);
   const thetaPrev = new Float32Array(layerCells);
   hPrev.set(arena.h);
   thetaPrev.set(arena.layerTheta);
   return {
     cellCount: arena.cellCount,
     nLayers: arena.config.nLayers,
-    hCarry: new Float32Array(arena.cellCount),
+    hCarry: alloc ? alloc.float32(arena.cellCount) : new Float32Array(arena.cellCount),
     hPrev,
     thetaCarry: new Float32Array(layerCells),
     thetaPrev,

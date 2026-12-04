@@ -1,5 +1,29 @@
 const B64_CHUNK_BYTES = 8_192;
-const B64_REGEX = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/** 1 for every standard Base64 alphabet char code (A-Z, a-z, 0-9, '+', '/'), else 0. */
+const B64_ALPHABET = (() => {
+  const table = new Uint8Array(128);
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  for (let i = 0; i < chars.length; i++) table[chars.charCodeAt(i)] = 1;
+  return table;
+})();
+
+/**
+ * Linear-time strict Base64 shape check (length % 4 === 0, alphabet only, '=' padding only at the end).
+ * Replaces a backtracking RegExp that overflowed the regex stack on 1024x1024 rasters (~5.6 M chars).
+ */
+function isStrictBase64(clean: string): boolean {
+  const len = clean.length;
+  if (len % 4 !== 0) return false;
+  let pad = 0;
+  if (clean.charCodeAt(len - 1) === 61) pad = clean.charCodeAt(len - 2) === 61 ? 2 : 1;
+  const dataEnd = len - pad;
+  for (let i = 0; i < dataEnd; i++) {
+    const code = clean.charCodeAt(i);
+    if (code >= 128 || B64_ALPHABET[code] !== 1) return false;
+  }
+  return true;
+}
 
 const IS_LITTLE_ENDIAN = (() => {
   const probe = new Uint16Array([0x0102]);
@@ -24,7 +48,7 @@ export function decodeBytesBase64(b64: string, fieldName = 'base64'): Uint8Array
   }
   const clean = b64.trim();
   if (clean.length === 0) return new Uint8Array(0);
-  if (clean.length % 4 !== 0 || !B64_REGEX.test(clean)) {
+  if (!isStrictBase64(clean)) {
     throw new RangeError(`${fieldName} is not valid Base64.`);
   }
   const binary = atob(clean);

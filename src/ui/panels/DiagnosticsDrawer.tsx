@@ -1,6 +1,7 @@
 import { type TelemetrySnapshot } from '../../core/engine/multiRateScheduler';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
 import { formatGaugeLabel, type Locale, type Translator } from '../../i18n/i18n';
+import { type ComputeEngineInfo } from '../../worker/computeBackendSelect';
 import { type V2TelemetrySnapshot } from '../../worker/protocol';
 import {
   formatDepthM,
@@ -23,6 +24,7 @@ export interface DiagnosticsDrawerProps {
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
   readonly hoveredCell: readonly [number, number] | null;
   readonly curtainExaggeration: number;
+  readonly computeEngine?: ComputeEngineInfo | null;
 }
 
 /** Progressive-disclosure details & validation panel (collapsed by default). */
@@ -123,6 +125,12 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
             <span>{t('hud.stepTime')}</span>
             <span>{telemetry ? `${telemetry.stepMs.toFixed(1)} ms` : '—'}</span>
           </div>
+          {props.computeEngine ? (
+            <div className="hs-kv-row" title={t('hud.computeEngineHint')}>
+              <span>{t('hud.computeEngine')}</span>
+              <span>{t(props.computeEngine.id === 'wasm' ? 'hud.computeEngine.wasm' : 'hud.computeEngine.ts')}</span>
+            </div>
+          ) : null}
           <div
             className="hs-kv-row"
             title={t('hud.curtainScaleTitle', { scale: curtainExaggeration })}

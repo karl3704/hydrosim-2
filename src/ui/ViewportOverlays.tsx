@@ -99,6 +99,7 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
         hydrograph={simState.hydrograph}
         hoveredCell={simState.hoveredCell}
         curtainExaggeration={simState.curtainExaggeration}
+        computeEngine={simState.computeEngine}
         activeEditorTool={simState.editor.activeTool}
         gaugePendingStart={simState.editor.gaugePendingStart}
         defencePendingStart={simState.editor.defencePendingStart}

@@ -1,3 +1,4 @@
+import { type ComputeEngineInfo } from '../../worker/computeBackendSelect';
 import { useState, type ReactNode } from 'react';
 import { type TelemetrySnapshot } from '../../core/engine/multiRateScheduler';
 import { type GaugeStationSpec } from '../../core/hydro/gauges';
@@ -28,6 +29,7 @@ export interface TelemetryHudProps {
   readonly hydrograph: HydrographBufferState;
   readonly hoveredCell: readonly [number, number] | null;
   readonly curtainExaggeration: number;
+  readonly computeEngine?: ComputeEngineInfo | null;
   readonly activeEditorTool: EditorToolId;
   readonly gaugePendingStart: readonly [number, number] | null;
   readonly defencePendingStart: readonly [number, number] | null;
@@ -162,6 +164,7 @@ export function TelemetryHud(props: TelemetryHudProps) {
               gaugePeaks={gaugePeaks}
               hoveredCell={hoveredCell}
               curtainExaggeration={curtainExaggeration}
+              computeEngine={props.computeEngine ?? null}
             />
           ) : null}
         </div>

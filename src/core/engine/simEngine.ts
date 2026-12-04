@@ -12,7 +12,7 @@ import { type SimStateArena } from '../state/arena';
 import { createSubsurfaceCarryState, resetSubsurfaceCarryState, type SubsurfaceCarryState } from '../subsurface/infiltration';
 import { createLateralFlowWorkspace, type LateralFlowWorkspace } from '../subsurface/lateralFlow';
 import { createFaceFluxOut, type FaceFluxOut } from '../swe/hllFlux';
-import { CpuTsBackend, stepSwe } from '../swe/stepSwe';
+import { stepSwe } from '../swe/stepSwe';
 import {
   addBuildingToSystem, clearBuildingSystem, createBuildingSystem, getTotalCellarVolumeM3,
   removeBuildingFromSystem, stepBuildings, validateBuildingSpecs,
@@ -78,7 +78,7 @@ export class SimEngine {
   private initBackend(backend: ComputeBackend, boundaries: readonly BoundarySpec[]): void {
     backend.init(this.arena, boundaries);
     backend.attachDepthCarry?.(this.subsurfaceCarry.hCarry, this.subsurfaceCarry.hPrev);
-    if (backend instanceof CpuTsBackend) backend.attachMassLedger(this.ledger);
+    backend.attachMassLedger?.(this.ledger);
     backend.setSimTimeSec?.(this.simTimeSec);
   }
 
@@ -154,7 +154,7 @@ export class SimEngine {
     resetCanopyCarryState(this.canopyCarry, this.arena);
     resetSnowCarryState(this.snowCarry, this.arena);
     this.ledger = createEngineMassLedger(this.arena, this.buildingSystem);
-    if (this.cfg.backend instanceof CpuTsBackend) this.cfg.backend.attachMassLedger(this.ledger);
+    this.cfg.backend?.attachMassLedger?.(this.ledger);
   }
 
   private flushSubsurface(): void {
@@ -188,12 +188,13 @@ export class SimEngine {
       arena: this.arena, boundaries: this.compiledBoundaries, hyetograph: this.compiledHyetograph, t0, dtMaxSec,
       dtSweMaxSec: this.cfg.dtSweMaxSec ?? 1, dryFastForwardDtSec: this.cfg.dryFastForwardDtSec ?? 300,
       forceAllTiles: this.cfg.sweOptions?.forceAllTiles, enableSnow, snowParams: this.cfg.snowParams,
+      wetScanner: this.cfg.backend?.getWetTileScanner?.(),
     });
 
     let dtUsed = plan.dtCap; let maxVel = 0; let outflowM3 = 0; let terrainChanged = false;
     if (!plan.dryFastForward) {
       if (this.cfg.backend) {
-        if (this.cfg.backend instanceof CpuTsBackend) this.cfg.backend.markTilesPrebuilt();
+        this.cfg.backend.markTilesPrebuilt?.();
         const res = this.cfg.backend.stepSwe(this.arena, plan.dtCap);
         dtUsed = res.dtUsed; maxVel = res.maxVel;
         outflowM3 = res.outflowM3 ?? this.cfg.backend.getLastStepDetails?.().outflowM3 ?? 0;

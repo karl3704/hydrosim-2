@@ -62,6 +62,8 @@ export interface LidarImportOptions {
   readonly idPrefix?: string;
   /** Optional post-processing hook (e.g. v3 OSM/Open-Meteo enrichment) run before final validation. */
   readonly postProcessScenario?: (scenario: ScenarioFileV1, plan: ResampleGridPlan) => ScenarioFileV1;
+  /** Slope-aware soil catena after post-processing (default true; see `src/io/slopeSoil.ts`). */
+  readonly slopeAwareSoil?: boolean;
 }
 
 export interface ResampleGridPlan {

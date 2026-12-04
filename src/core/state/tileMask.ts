@@ -2,7 +2,8 @@ import { TILE_SIZE, type GridConfig, type SimStateArena } from './arena';
 
 export const TILE_INACTIVE = 0;
 export const TILE_ACTIVE = 1;
-const TILE_CORE_MARKER = 2;
+/** Intermediate marker for wet core tiles before halo dilation (wet-tile scanners must write exactly this). */
+export const TILE_CORE_MARKER = 2;
 
 export const DEFAULT_WET_EPS = 1e-6;
 
@@ -19,7 +20,10 @@ export interface RebuildActiveTilesOptions {
   readonly wetEps?: number;
   readonly halo?: TileHaloMode;
   readonly forceAllActive?: boolean;
+  readonly wetScanner?: WetTileScanner; // optional accelerated scan with identical logic
 }
+/** Marks every tile with any `h > wetEps`, `qx !== 0` or `qy !== 0` cell as TILE_CORE_MARKER, others TILE_INACTIVE. */
+export type WetTileScanner = (arena: SimStateArena, wetEps: number) => void;
 
 export function getTileGridDims(config: GridConfig): TileGridDims {
   const tilesX = config.nx / TILE_SIZE;
@@ -204,10 +208,14 @@ export function rebuildActiveTiles(
 
   activeTiles.fill(TILE_INACTIVE);
 
-  for (let ty = 0; ty < tilesY; ty++) {
-    for (let tx = 0; tx < tilesX; tx++) {
-      if (isTileWet(h, qx, qy, config.nx, tx, ty, wetEps)) {
-        activeTiles[ty * tilesX + tx] = TILE_CORE_MARKER;
+  if (options.wetScanner) {
+    options.wetScanner(arena, wetEps);
+  } else {
+    for (let ty = 0; ty < tilesY; ty++) {
+      for (let tx = 0; tx < tilesX; tx++) {
+        if (isTileWet(h, qx, qy, config.nx, tx, ty, wetEps)) {
+          activeTiles[ty * tilesX + tx] = TILE_CORE_MARKER;
+        }
       }
     }
   }

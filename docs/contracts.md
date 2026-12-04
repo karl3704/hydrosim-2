@@ -69,14 +69,38 @@ export interface SimStateArena {
 
 ```ts
 export interface ComputeBackend {
-  readonly id: 'cpu-ts' | 'wasm-simd' | 'webgpu-swe';
+  readonly id: 'cpu-ts' | 'wasm' | 'wasm-simd' | 'webgpu-swe';   // 'wasm' since Session 25; SIMD/WebGPU reserved
   init(arena: SimStateArena, boundaries: readonly BoundarySpec[]): void;
   stepSwe(arena: SimStateArena, dtMax: number): { dtUsed: number; maxVel: number; inflowM3?: number; outflowM3?: number };
   getLastStepDetails?(): { inflowM3: number; outflowM3: number };
   attachDepthCarry?(hCarry: Float32Array | null, hPrev: Float32Array | null): void;
   setSimTimeSec?(tSec: number): void;
+  attachMassLedger?(ledger: MassBalanceLedger | null): void;  // boundary in/outflow booked in Float64
+  markTilesPrebuilt?(): void;                                  // planner already rebuilt activeTiles
+  getWetTileScanner?(): WetTileScanner | undefined;            // accelerated, logic-identical tile scan
   dispose?(): void;
 }
+
+// Session 25 — bit-exact kernel seam (src/core/swe/sweKernelsJs.ts). `stepSwe` owns tiles, CFL clamp,
+// boundary fluxes, ledger and Kahan carry; a backend swaps ONLY these O(N) loops, which MUST reproduce the
+// TypeScript reference bit for bit (same op order, same Float32 rounding points, same tile/face order).
+export interface SweKernels {
+  readonly id: string;
+  cflScan(arena, initMaxWaveSpeed, out: { maxWaveSpeed: number; maxVelSq: number }): void;
+  clearScratch(arena): void;
+  accumulateFluxes(arena, fluxOut): void;
+  conservativeUpdate(arena, dt, hCarry?, hPrev?): number;   // clamped negative depth [m³]
+  friction(arena, dt): number;                              // max post-friction |u| [m/s]
+  readonly wetScanner?: WetTileScanner;
+}
+
+// Zero-copy placement of the SWE hot fields (z, h, qx, qy, manningN, barrierX/Y, activeTiles, scratch×3)
+// and the engine's hCarry/hPrev in one fixed-size WebAssembly.Memory (never grown → views never detach).
+export interface ArenaFieldAllocator { float32(length: number): Float32Array; uint8(length: number): Uint8Array }
+createSimStateArena(config, allocator?)          // arena.sweAllocator records it; carries use it too
+hydrateScenarioToArena(scenario, { allocator? })
+createWasmSweRuntime(grid): WasmSweRuntime | null // null → caller keeps CpuTsBackend
+new WasmSweBackend(runtime)                       // foreign (heap) views transparently use the TS kernels
 
 export type BoundaryType = 'open' | 'free_outfall' | 'wall' | 'inflow' | 'fixed_stage';
 
@@ -126,6 +150,7 @@ export type WorkerCommand =
   | { type: 'SET_RUN_STATE'; running: boolean; speedMultiplier: number }
   | { type: 'STEP_ONCE'; dtMaxSec?: number }
   | { type: 'RESET_SCENARIO' }
+  | { type: 'SET_COMPUTE_BACKEND'; preference: 'auto' | 'cpu-ts' }   // Session 25; applies from next load/reset
   | { type: 'SET_SEASON'; season: Season }
   | { type: 'APPLY_BRUSH'; brush: EditorBrushCommand }
   | { type: 'SET_HYETOGRAPH'; hyetograph: StormHyetograph }
@@ -197,7 +222,7 @@ export interface TelemetrySnapshot {
 
 `FRAME` and `TELEMETRY` carry `pace?: SimPaceSnapshot` (`{ targetSpeed; achievedSpeed: number | null; busyFraction; computeLimited }`) **only while playing** (Session 24.2): measured inside the Worker over ~1 s windows; `computeLimited` = Worker busy ≥ 80 % and achieved < 85 % of target (clears at ≥ 95 % or busy < 60 %). The UI prefers it over its own EMA (`src/ui/speedPace.ts`).
 
-Every `WorkerEvent` (`SCENARIO_LOADED`, `FRAME`, `TELEMETRY`, `RUN_STATE`, `ERROR`) carries `loadEpoch: number`. `FRAME` and `TELEMETRY` also carry optional `inspection?: ColumnProfileSnapshot | null` (throttled to `<= 4 Hz` during playback, immediate after `SET_INSPECTION`, edits, or `STEP_ONCE`). Both `FrameBufferPool.release()` and `SimController` reject foreign epochs so in-flight frames across asynchronous loads/resets cannot pollute the new double-buffer pool or overwrite editor state.
+Every `WorkerEvent` (`SCENARIO_LOADED`, `FRAME`, `TELEMETRY`, `RUN_STATE`, `ERROR`) carries `loadEpoch: number`. `FRAME` and `TELEMETRY` also carry optional `inspection?: ColumnProfileSnapshot | null` (throttled to `<= 4 Hz` during playback, immediate after `SET_INSPECTION`, edits, or `STEP_ONCE`). `SCENARIO_LOADED` also carries `computeEngine?: { id: 'wasm' | 'cpu-ts'; preference; fallbackReason? }` (shown in the Details drawer; `?compute=ts` in the page URL forces the TypeScript reference for before/after comparisons). Both `FrameBufferPool.release()` and `SimController` reject foreign epochs so in-flight frames across asynchronous loads/resets cannot pollute the new double-buffer pool or overwrite editor state.
 
 ---
 

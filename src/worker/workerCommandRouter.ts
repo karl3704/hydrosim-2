@@ -24,6 +24,7 @@ export interface WorkerCommandRouterHost {
   getChannelMask(): Uint8Array | null;
   incrementTerrainRevision(): void;
   loadScenario(raw: ScenarioFileV1, isReset: boolean): void;
+  setComputePreference(preference: unknown): void;
   setRunState(running: boolean, speedMultiplier: number): void;
   stepOnce(dtMaxSec?: number): void;
   emitFrameOrTelemetry(stepMs: number, forceUpdates?: boolean): void;
@@ -81,6 +82,9 @@ export function routeWorkerCommand(host: WorkerCommandRouterHost, cmd: WorkerCom
       host.loadScenario(active, true);
       break;
     }
+    case 'SET_COMPUTE_BACKEND':
+      host.setComputePreference(cmd.preference);
+      break;
     case 'SET_RUN_STATE':
       host.setRunState(cmd.running, cmd.speedMultiplier);
       break;

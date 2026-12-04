@@ -127,28 +127,23 @@ export function applyManningFrictionActiveTiles(arena: SimStateArena, dt: number
   return Math.sqrt(maxVelSq);
 }
 
-/**
- * Computes the adaptive CFL-limited time step over active 16x16 tiles,
- * folding in any external boundary wave speed (e.g. fixed-stage or inflow boundaries).
- */
-export function computeCflTimestep(
-  arena: SimStateArena,
-  dtMax: number,
-  extraMaxWaveSpeed = 0,
-  options: CflOptions = {},
-): CflStepEstimate {
-  if (!Number.isFinite(dtMax) || dtMax <= 0) {
-    return { dt: 0, maxWaveSpeed: 0, maxVel: 0 };
-  }
+/** Reusable output of a CFL wave-speed scan (zero allocation per step when reused). */
+export interface CflScanOut {
+  maxWaveSpeed: number;
+  maxVelSq: number;
+}
 
-  const cfl = options.cfl ?? DEFAULT_CFL;
-  const dtMin = options.dtMin ?? DEFAULT_DT_MIN;
-  const { nx, ny, dx } = arena.config;
+/**
+ * Scans active 16x16 tiles for the maximum wave speed |u|max + sqrt(g h) (starting from
+ * `initMaxWaveSpeed`) and the maximum squared velocity. Reference implementation for all backends.
+ */
+export function scanCflActiveTiles(arena: SimStateArena, initMaxWaveSpeed: number, out: CflScanOut): void {
+  const { nx, ny } = arena.config;
   const tilesX = nx >> 4;
   const tilesY = ny >> 4;
   const { activeTiles, h, qx, qy } = arena;
 
-  let maxWaveSpeed = extraMaxWaveSpeed > 0 ? extraMaxWaveSpeed : 0;
+  let maxWaveSpeed = initMaxWaveSpeed;
   let maxVelSq = 0;
 
   for (let ty = 0; ty < tilesY; ty++) {
@@ -190,11 +185,41 @@ export function computeCflTimestep(
       }
     }
   }
+  out.maxWaveSpeed = maxWaveSpeed;
+  out.maxVelSq = maxVelSq;
+}
 
+/** Turns a wave-speed scan into the clamped CFL time step (shared by every compute backend). */
+export function finalizeCflTimestep(
+  scan: CflScanOut,
+  dtMax: number,
+  dx: number,
+  options: CflOptions = {},
+): CflStepEstimate {
+  const cfl = options.cfl ?? DEFAULT_CFL;
+  const dtMin = options.dtMin ?? DEFAULT_DT_MIN;
+  const maxWaveSpeed = scan.maxWaveSpeed;
   const effectiveSpeed = maxWaveSpeed > MIN_WAVE_SPEED ? maxWaveSpeed : MIN_WAVE_SPEED;
   const rawDt = (cfl * dx) / effectiveSpeed;
   const effectiveMin = dtMin < dtMax ? dtMin : dtMax;
   const dt = Math.min(dtMax, Math.max(effectiveMin, rawDt));
+  return { dt, maxWaveSpeed, maxVel: Math.sqrt(scan.maxVelSq) };
+}
 
-  return { dt, maxWaveSpeed, maxVel: Math.sqrt(maxVelSq) };
+/**
+ * Computes the adaptive CFL-limited time step over active 16x16 tiles,
+ * folding in any external boundary wave speed (e.g. fixed-stage or inflow boundaries).
+ */
+export function computeCflTimestep(
+  arena: SimStateArena,
+  dtMax: number,
+  extraMaxWaveSpeed = 0,
+  options: CflOptions = {},
+): CflStepEstimate {
+  if (!Number.isFinite(dtMax) || dtMax <= 0) {
+    return { dt: 0, maxWaveSpeed: 0, maxVel: 0 };
+  }
+  const scan: CflScanOut = { maxWaveSpeed: 0, maxVelSq: 0 };
+  scanCflActiveTiles(arena, extraMaxWaveSpeed > 0 ? extraMaxWaveSpeed : 0, scan);
+  return finalizeCflTimestep(scan, dtMax, arena.config.dx, options);
 }

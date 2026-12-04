@@ -133,7 +133,7 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     ctx.renderer.setSimulationRunning?.(false);
     const prev = ctx.getState();
     ctx.updateState({
-      loading: false, running: false, terrainRevision: event.terrainRevision,
+      loading: false, running: false, terrainRevision: event.terrainRevision, computeEngine: event.computeEngine ?? null,
       ...buildTelemetryPatch(prev, event.telemetry, true, event.v2),
     });
     const next = ctx.getState();

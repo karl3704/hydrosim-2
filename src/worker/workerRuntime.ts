@@ -1,10 +1,12 @@
 import { type BoundarySpec } from '../core/engine/computeBackend';
 import { SimEngine } from '../core/engine/simEngine';
 import { type GaugeStationSpec } from '../core/hydro/gauges';
-import { CpuTsBackend } from '../core/swe/stepSwe';
 import { type DefenceSystem } from '../core/v2/defences';
 import { hydrateScenarioToArena, validateScenarioFileV1, type ScenarioFileV1 } from '../io/scenarioCodec';
 import { buildInitialChannelMask } from './channelMaskPacker';
+import {
+  isComputeBackendPreference, selectComputeBackend, type ComputeBackendPreference, type ComputeEngineInfo,
+} from './computeBackendSelect';
 import {
   DOUBLE_BUFFER_SLOTS, FrameBufferPool, collectFrameTransferables, packRenderFrame, type FramePoolStats,
 } from './framePacker';
@@ -47,6 +49,8 @@ export class SimWorkerRuntime {
   private loadEpoch = 0;
   private terrainRevision = 0;
   private lastSentTerrainRevision = -1;
+  private computePreference: ComputeBackendPreference = 'auto';
+  private computeEngine: ComputeEngineInfo | null = null;
 
   constructor(host: WorkerRuntimeHost) {
     this.postEvent = host.postEvent;
@@ -75,6 +79,10 @@ export class SimWorkerRuntime {
       getChannelMask: () => this.channelMaskState,
       incrementTerrainRevision: () => { this.terrainRevision++; },
       loadScenario: (raw, isReset) => this.loadScenario(raw, isReset),
+      setComputePreference: (pref) => {
+        if (!isComputeBackendPreference(pref)) throw new RangeError(`Unknown compute backend preference: ${String(pref)}`);
+        this.computePreference = pref;
+      },
       setRunState: (running, speed) => this.setRunState(running, speed),
       stepOnce: (dtMaxSec) => this.stepOnce(dtMaxSec),
       emitFrameOrTelemetry: (stepMs, force) => this.emitFrameOrTelemetry(stepMs, force),
@@ -90,6 +98,7 @@ export class SimWorkerRuntime {
   getPace(): SimPaceSnapshot { return this.loop.getPace(); }
   getFrameIntervalMs(): number { return this.loop.getFrameIntervalMs(); }
   getPendingSimDebtSec(): number { return this.loop.getPendingSimDebtSec(); }
+  getComputeEngine(): ComputeEngineInfo | null { return this.computeEngine; }
 
   handleCommand(cmd: WorkerCommand): void {
     try {
@@ -116,7 +125,8 @@ export class SimWorkerRuntime {
     const sameId = this.activeScenario?.id === scenario.id;
     this.engine?.dispose();
 
-    const { arena } = hydrateScenarioToArena(scenario);
+    const compute = selectComputeBackend(scenario.grid, this.computePreference);
+    const { arena } = hydrateScenarioToArena(scenario, compute.allocator ? { allocator: compute.allocator } : {});
     this.boundaries = [...scenario.boundaries];
     this.gauges = [...scenario.gauges];
 
@@ -127,9 +137,10 @@ export class SimWorkerRuntime {
       hyetograph: scenario.hyetograph, season: scenario.season,
       buildings: v2.getBuildingSpecs(),
       ...(snowRefElev !== undefined ? { snowParams: { refElevationM: snowRefElev } } : {}),
-      backend: new CpuTsBackend(), syncVegetationOnInit: false,
+      backend: compute.backend, syncVegetationOnInit: false,
     });
     this.activeScenario = scenario;
+    this.computeEngine = compute.info;
     this.v2State = v2;
     this.channelMaskState = buildInitialChannelMask(arena, scenario.id);
     this.inspection.resetForScenario(!isReset && !sameId);
@@ -141,7 +152,8 @@ export class SimWorkerRuntime {
     const telemetry = this.engine.getTelemetry(0);
     const v2Snap = v2.buildSnapshot(arena, this.engine, { forceDamage: true, nowMs: this.nowMs() });
     this.postEvent(
-      { type: 'SCENARIO_LOADED', loadEpoch: this.loadEpoch, scenarioId: scenario.id, grid: arena.config, terrainRevision: this.terrainRevision, telemetry, v2: v2Snap },
+      { type: 'SCENARIO_LOADED', loadEpoch: this.loadEpoch, scenarioId: scenario.id, grid: arena.config, terrainRevision: this.terrainRevision, telemetry, v2: v2Snap,
+        computeEngine: compute.info },
       [],
     );
     this.emitFrameOrTelemetry(0, true);

@@ -1,3 +1,4 @@
+import { type ComputeBackendPreference, type ComputeEngineInfo } from './computeBackendSelect';
 import { type BoundarySpec } from '../core/engine/computeBackend';
 import { type TelemetrySnapshot } from '../core/engine/multiRateScheduler';
 import { type GaugeStationSpec } from '../core/hydro/gauges';
@@ -125,6 +126,8 @@ export type WorkerCommand =
   | { readonly type: 'SET_RUN_STATE'; readonly running: boolean; readonly speedMultiplier: number }
   | { readonly type: 'STEP_ONCE'; readonly dtMaxSec?: number }
   | { readonly type: 'RESET_SCENARIO' }
+  /** Applies from the next LOAD_SCENARIO / RESET_SCENARIO on (results are bit-identical, speed differs). */
+  | { readonly type: 'SET_COMPUTE_BACKEND'; readonly preference: ComputeBackendPreference }
   | { readonly type: 'SET_SEASON'; readonly season: Season }
   | { readonly type: 'APPLY_BRUSH'; readonly brush: EditorBrushCommand }
   | { readonly type: 'SET_HYETOGRAPH'; readonly hyetograph: StormHyetograph }
@@ -147,6 +150,7 @@ export type WorkerEvent =
       readonly terrainRevision: number;
       readonly telemetry: TelemetrySnapshot;
       readonly v2?: V2TelemetrySnapshot;
+      readonly computeEngine?: ComputeEngineInfo;
     }
   | {
       readonly type: 'FRAME';

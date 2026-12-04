@@ -56,3 +56,5 @@ Headless Node adaptations of recognized **UK Environment Agency (2013) 2D Hydrau
   - `256²` SWE step: target `< 8 ms` (ensures smooth interactive runs on Raspberry Pi 5).
   - `512²` SWE step: target `< 30 ms` on laptop CPU.
   - Zero heap growth across 200 steady-state steps (confirms zero-copy scratch reuse).
+- **Compute-backend parity (Session 25, `tests/physics/wasmBackendParity.test.ts`):** every alternative `ComputeBackend` must match `CpuTsBackend` **bit for bit** (stronger than the `< 1e-6` floor): all 6 presets fully coupled (rain, subsurface, buildings, snow, defences), a Ritter dam break over a sub-grid weir, an inflow hydrograph + lake-at-rest island basin — identical `h/qx/qy/theta/canopy/snow/activeTiles`, `dtUsed`, `maxVel` and Float64 ledger totals; WASM `cbrt` = `Math.cbrt` on 200 k samples + specials. No tolerance may be widened to make a faster backend pass.
+- **Backend speed record (`tests/perf/wasmBackendPerf.test.ts`):** interleaved TS/WASM median batches at 256²/512²/1024² (wet SWE step + coupled pi5 valley); guardrail: WASM wet-step speed-up `> 1.5×` at 256² (measured ~4×).

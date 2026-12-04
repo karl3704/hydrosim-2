@@ -56,6 +56,18 @@ export interface SimStateArena {
   readonly scratchFluxH: Float32Array;
   readonly scratchFluxQx: Float32Array;
   readonly scratchFluxQy: Float32Array;
+  /** Allocator that placed the SWE hot fields (e.g. WebAssembly linear memory); absent = plain heap arrays. */
+  readonly sweAllocator?: ArenaFieldAllocator;
+}
+
+/**
+ * Places the SWE hot-path fields (z, h, qx, qy, manningN, barriers, activeTiles, scratch fluxes and the
+ * engine's depth carries) in caller-provided memory, e.g. one WebAssembly.Memory, so a compute backend
+ * can read them zero-copy. Returned views must be zero-initialised and never detached.
+ */
+export interface ArenaFieldAllocator {
+  float32(length: number): Float32Array;
+  uint8(length: number): Uint8Array;
 }
 
 export function validateGridConfig(config: GridConfig): void {
@@ -114,20 +126,21 @@ export function barrierYIndex(nx: number, x: number, faceY: number): number {
   return faceY * nx + x;
 }
 
-export function createSimStateArena(configInput: GridConfig): SimStateArena {
+export function createSimStateArena(configInput: GridConfig, allocator?: ArenaFieldAllocator): SimStateArena {
   const config = createGridConfig(configInput);
   const { nx, ny, nLayers } = config;
   const cellCount = nx * ny;
   const layerCells = nLayers * cellCount;
   const tileCount = (nx / TILE_SIZE) * (ny / TILE_SIZE);
+  const f32 = (n: number): Float32Array => (allocator ? allocator.float32(n) : new Float32Array(n));
 
-  const manningN = new Float32Array(cellCount);
+  const manningN = f32(cellCount);
   manningN.fill(DEFAULT_MANNING_N);
 
-  const barrierX = new Float32Array((nx + 1) * ny);
+  const barrierX = f32((nx + 1) * ny);
   barrierX.fill(NO_BARRIER);
 
-  const barrierY = new Float32Array(nx * (ny + 1));
+  const barrierY = f32(nx * (ny + 1));
   barrierY.fill(NO_BARRIER);
 
   const buildingId = new Int32Array(cellCount);
@@ -136,10 +149,10 @@ export function createSimStateArena(configInput: GridConfig): SimStateArena {
   return Object.freeze({
     config,
     cellCount,
-    z: new Float32Array(cellCount),
-    h: new Float32Array(cellCount),
-    qx: new Float32Array(cellCount),
-    qy: new Float32Array(cellCount),
+    z: f32(cellCount),
+    h: f32(cellCount),
+    qx: f32(cellCount),
+    qy: f32(cellCount),
     manningN,
     barrierX,
     barrierY,
@@ -154,12 +167,13 @@ export function createSimStateArena(configInput: GridConfig): SimStateArena {
     vegAge: new Float32Array(cellCount),
     lai: new Float32Array(cellCount),
     canopyStorage: new Float32Array(cellCount),
-    activeTiles: new Uint8Array(tileCount),
+    activeTiles: allocator ? allocator.uint8(tileCount) : new Uint8Array(tileCount),
     buildingId,
     snowSwe: new Float32Array(cellCount),
-    scratchFluxH: new Float32Array(cellCount),
-    scratchFluxQx: new Float32Array(cellCount),
-    scratchFluxQy: new Float32Array(cellCount),
+    scratchFluxH: f32(cellCount),
+    scratchFluxQx: f32(cellCount),
+    scratchFluxQy: f32(cellCount),
+    ...(allocator ? { sweAllocator: allocator } : {}),
   });
 }
 

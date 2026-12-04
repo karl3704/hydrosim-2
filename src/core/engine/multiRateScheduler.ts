@@ -12,7 +12,7 @@ import {
   type MassBalanceLedger, type StorageBreakdown,
 } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
-import { activateAllTiles, countActiveTiles, rebuildActiveTiles } from '../state/tileMask';
+import { activateAllTiles, countActiveTiles, rebuildActiveTiles, type WetTileScanner } from '../state/tileMask';
 import { stepInfiltration, type InfiltrationParams, type SubsurfaceCarryState } from '../subsurface/infiltration';
 import { stepLateralFlow, type LateralFlowParams, type LateralFlowWorkspace } from '../subsurface/lateralFlow';
 import { stepPercolation, type PercolationParams } from '../subsurface/percolation';
@@ -113,7 +113,7 @@ export interface StepWindowInputs {
   readonly arena: SimStateArena; readonly boundaries: CompiledBoundaries; readonly hyetograph: CompiledHyetograph;
   readonly t0: number; readonly dtMaxSec: number; readonly dtSweMaxSec: number; readonly dryFastForwardDtSec: number;
   readonly forceAllTiles?: boolean; readonly enableSnow?: boolean; readonly snowParams?: Partial<SnowParams>;
-}
+  readonly wetScanner?: WetTileScanner; }
 
 function clampToTransition(dtCap: number, t0: number, nextTrans: number | null): number {
   if (nextTrans === null) return dtCap;
@@ -129,13 +129,12 @@ function clampToTransition(dtCap: number, t0: number, nextTrans: number | null):
 export function planStepWindow(input: StepWindowInputs): StepWindowPlan {
   const {
     arena, boundaries, hyetograph, t0, dtMaxSec, dtSweMaxSec, dryFastForwardDtSec, forceAllTiles,
-    enableSnow, snowParams,
-  } = input;
+    enableSnow, snowParams, wetScanner } = input;
   const nextHyeto = getNextHyetographTransitionSec(hyetograph, t0);
   const nextBoundary = getNextBoundaryTransitionSec(boundaries, t0);
   const pt = sampleHyetograph(hyetograph, t0);
 
-  rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal', forceAllActive: forceAllTiles });
+  rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal', forceAllActive: forceAllTiles, wetScanner });
   if (!forceAllTiles) activateBoundaryTiles(arena, boundaries, t0);
 
   let ffCap = Math.min(dtMaxSec, dryFastForwardDtSec);

@@ -2,6 +2,7 @@ import {
   barrierXIndex,
   barrierYIndex,
   createSimStateArena,
+  type ArenaFieldAllocator,
   layerIndex,
   type SimStateArena,
 } from '../core/state/arena';
@@ -53,9 +54,14 @@ function resolveProfileColumns(
   });
 }
 
+export interface HydrateOptions {
+  /** Optional placement of the SWE hot fields (e.g. the WebAssembly compute backend's linear memory). */
+  readonly allocator?: ArenaFieldAllocator;
+}
+
 /** Hydrates a validated ScenarioFileV1 into a ready-to-run SimStateArena. */
-export function hydrateScenarioToArena(scenario: ScenarioFileV1): HydratedScenario {
-  const arena = createSimStateArena(scenario.grid);
+export function hydrateScenarioToArena(scenario: ScenarioFileV1, options: HydrateOptions = {}): HydratedScenario {
+  const arena = createSimStateArena(scenario.grid, options.allocator);
   const { nx, ny, nLayers } = arena.config;
   const { cellCount } = arena;
   const { rasters } = scenario;
