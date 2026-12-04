@@ -14,8 +14,10 @@ export interface DomainMaskState {
   readonly insideCount: number;
   /** 1 = tile contains an inside cell or a ring cell (the only tiles the SWE step may visit). */
   readonly relevantTiles: Uint8Array;
-  /** Outside cells 4-adjacent to the map (drained every SWE step in `'outfall'` mode, empty for `'wall'`). */
+  /** Outside cells 4-adjacent to the map (drained every SWE step in `'outfall'` mode; outlet cells only for `'wall'`). */
   readonly drainCells: Int32Array;
+  /** `'wall'` edge only: ring cells left open as a free outfall (catchment outlet, Session 25.2), sorted, may be empty. */
+  readonly outletCells: Int32Array;
 }
 
 /** Mutable per-arena holder (the arena object itself is frozen). `null` = whole rectangle is the map. */

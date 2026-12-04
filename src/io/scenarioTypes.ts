@@ -131,6 +131,11 @@ export interface ScenarioDomainV1 {
   /** RLE [val, count, ...] Uint8Array[nx * ny]: 1 = inside the map, 0 = outside. */
   readonly maskRle: readonly number[];
   readonly edge: DomainEdgeMode;
+  /**
+   * Optional (Session 25.2, real catchments; `edge: 'wall'` only): outside cells touching the map that stay open as a
+   * free outfall — the catchment outlet. Cell indices `y * nx + x`, at most `MAX_DOMAIN_OUTLET_CELLS`.
+   */
+  readonly outletCells?: readonly number[];
 }
 
 /** Versioned ScenarioFileV1 used uniformly for presets, Save/Load JSON, and v3 Open-Data imports. */

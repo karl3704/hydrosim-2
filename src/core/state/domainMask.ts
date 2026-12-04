@@ -12,6 +12,9 @@ import { DOMAIN_INSIDE, DOMAIN_OUTSIDE, type DomainEdgeMode, type DomainMaskStat
  *    into them during an SWE step is removed after the step and booked as outflow (like the `free_outfall`
  *    rectangle boundary, but along the drawn outline). Soil water never crosses the outline (Ks = 0 outside).
  *
+ * A `'wall'` edge may list `outletCells` (Session 25.2, real catchments): ring cells whose faces to the map stay open
+ * and which drain exactly like `'outfall'` ring cells — the divide is a wall, the outlet a free outfall.
+ *
  * An all-inside mask installs nothing (`state = null`), so the physics stays bit-identical to an unmasked map.
  */
 export type { DomainEdgeMode, DomainMaskState, DomainSlot } from './domainTypes';
@@ -53,6 +56,29 @@ export function countMaskInside(mask: Uint8Array, cellCount: number): number {
   return inside;
 }
 
+/**
+ * Checks catchment outlet cells: `'wall'` edge only, integer indices of outside cells that touch the map
+ * (ring cells), no duplicates. Returns them sorted.
+ */
+export function validateOutletCells(
+  mask: Uint8Array, nx: number, ny: number, edge: DomainEdgeMode, cells: readonly number[],
+): Int32Array {
+  if (cells.length === 0) return new Int32Array(0);
+  if (edge !== 'wall') throw new RangeError('Domain outlet cells are only allowed with a "wall" edge.');
+  for (const c of cells) {
+    if (!Number.isInteger(c) || c < 0 || c >= nx * ny) throw new RangeError(`Domain outlet cell ${c} is outside the grid.`);
+  }
+  const sorted = Int32Array.from(cells).sort();
+  for (let n = 0; n < sorted.length; n++) {
+    const i = sorted[n]!;
+    if (n > 0 && sorted[n - 1] === i) throw new RangeError(`Domain outlet cell ${i} is listed twice.`);
+    if (mask[i] !== DOMAIN_OUTSIDE || !hasInsideNeighbour(mask, nx, ny, i % nx, Math.floor(i / nx))) {
+      throw new RangeError(`Domain outlet cell ${i} must be an outside cell touching the map.`);
+    }
+  }
+  return sorted;
+}
+
 /** Removes all water from an outside cell and seals its soil column (no storage, no lateral/vertical flow). */
 function makeCellInert(arena: SimStateArena, i: number): void {
   arena.h[i] = 0; arena.qx[i] = 0; arena.qy[i] = 0;
@@ -70,7 +96,7 @@ function makeCellInert(arena: SimStateArena, i: number): void {
  * Returns the installed state, or null when the mask covers the whole rectangle (no-op, bit-identical physics).
  */
 export function installDomainMask(
-  arena: SimStateArena, rawMask: Uint8Array, edge: DomainEdgeMode,
+  arena: SimStateArena, rawMask: Uint8Array, edge: DomainEdgeMode, outletCells: readonly number[] = [],
 ): DomainMaskState | null {
   if (edge !== 'wall' && edge !== 'outfall') throw new RangeError(`Unknown domain edge mode "${String(edge)}".`);
   const { nx, ny } = arena.config;
@@ -81,6 +107,9 @@ export function installDomainMask(
     return null;
   }
   const mask = Uint8Array.from(rawMask);
+  const outlets = validateOutletCells(mask, nx, ny, edge, outletCells);
+  const isOutlet = new Uint8Array(cellCount);
+  for (let n = 0; n < outlets.length; n++) isOutlet[outlets[n]!] = 1;
   const tilesX = nx / TILE_SIZE;
   const relevantTiles = new Uint8Array(tilesX * (ny / TILE_SIZE));
   const drain: number[] = [];
@@ -92,15 +121,19 @@ export function installDomainMask(
       const ring = !inside && hasInsideNeighbour(mask, nx, ny, x, y);
       if (inside || ring) relevantTiles[(y >> 4) * tilesX + (x >> 4)] = 1;
       if (!inside) makeCellInert(arena, i);
-      if (ring && edge === 'outfall') drain.push(i);
+      if (ring && (edge === 'outfall' || isOutlet[i] === 1)) drain.push(i);
       if (edge !== 'wall') continue;
-      if (x > 0 && mask[i - 1] !== mask[i]) arena.barrierX[barrierXIndex(nx, x, y)] = DOMAIN_WALL_CREST;
-      if (y > 0 && mask[i - nx] !== mask[i]) arena.barrierY[barrierYIndex(nx, x, y)] = DOMAIN_WALL_CREST;
+      if (x > 0 && mask[i - 1] !== mask[i] && isOutlet[i]! + isOutlet[i - 1]! === 0) {
+        arena.barrierX[barrierXIndex(nx, x, y)] = DOMAIN_WALL_CREST;
+      }
+      if (y > 0 && mask[i - nx] !== mask[i] && isOutlet[i]! + isOutlet[i - nx]! === 0) {
+        arena.barrierY[barrierYIndex(nx, x, y)] = DOMAIN_WALL_CREST;
+      }
     }
   }
 
   const state: DomainMaskState = Object.freeze({
-    mask, edge, insideCount, relevantTiles, drainCells: Int32Array.from(drain),
+    mask, edge, insideCount, relevantTiles, drainCells: Int32Array.from(drain), outletCells: outlets,
   });
   arena.domain.state = state;
   return state;

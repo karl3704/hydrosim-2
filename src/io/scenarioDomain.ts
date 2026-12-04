@@ -1,10 +1,12 @@
 import { type GridConfig, type SimStateArena } from '../core/state/arena';
-import { countMaskInside, installDomainMask, type DomainMaskState } from '../core/state/domainMask';
+import { countMaskInside, installDomainMask, validateOutletCells, type DomainMaskState } from '../core/state/domainMask';
 import { decodeUint8Rle, encodeUint8Rle } from './rasterEncoding';
 import { type ScenarioDomainV1, type ScenarioFileV1 } from './scenarioTypes';
 
 /** Smallest allowed map shape [cells] — one 16×16 block, so a map never degenerates into a few stray cells. */
 export const MIN_DOMAIN_CELLS = 256;
+/** Largest allowed catchment outlet [cells] (a wide river mouth on a 1024² grid stays far below this). */
+export const MAX_DOMAIN_OUTLET_CELLS = 512;
 
 const EDGE_MODES = new Set<string>(['wall', 'outfall']);
 
@@ -31,23 +33,36 @@ export function validateScenarioDomain(raw: unknown, grid: GridConfig): void {
   if (inside < Math.min(MIN_DOMAIN_CELLS, cellCount)) {
     throw new RangeError(`domain covers only ${inside} cells; at least ${MIN_DOMAIN_CELLS} are required.`);
   }
+  if (raw.outletCells === undefined) return;
+  if (!Array.isArray(raw.outletCells)) throw new TypeError('domain.outletCells must be an array.');
+  if (raw.outletCells.length > MAX_DOMAIN_OUTLET_CELLS) {
+    throw new RangeError(`domain.outletCells lists ${raw.outletCells.length} cells; at most ${MAX_DOMAIN_OUTLET_CELLS} are allowed.`);
+  }
+  validateOutletCells(mask, grid.nx, grid.ny, raw.edge as ScenarioDomainV1['edge'], raw.outletCells as number[]);
 }
 
 /** Builds the scenario `domain` block, or undefined when every cell is inside (plain rectangle). */
-export function encodeScenarioDomain(mask: Uint8Array, edge: ScenarioDomainV1['edge']): ScenarioDomainV1 | undefined {
+export function encodeScenarioDomain(
+  mask: Uint8Array, edge: ScenarioDomainV1['edge'], outletCells: readonly number[] = [],
+): ScenarioDomainV1 | undefined {
   let allInside = true;
   for (let i = 0; i < mask.length; i++) if (mask[i] !== 1) { allInside = false; break; }
-  return allInside ? undefined : { maskRle: encodeUint8Rle(mask), edge };
+  if (allInside) return undefined;
+  return outletCells.length > 0 ? { maskRle: encodeUint8Rle(mask), edge, outletCells: [...outletCells] } : { maskRle: encodeUint8Rle(mask), edge };
 }
 
 /** Domain block of a live arena (for Save File / editor export). */
 export function extractScenarioDomain(arena: SimStateArena): ScenarioDomainV1 | undefined {
   const st = arena.domain.state;
-  return st ? { maskRle: encodeUint8Rle(st.mask), edge: st.edge } : undefined;
+  if (!st) return undefined;
+  return st.outletCells.length > 0
+    ? { maskRle: encodeUint8Rle(st.mask), edge: st.edge, outletCells: Array.from(st.outletCells) }
+    : { maskRle: encodeUint8Rle(st.mask), edge: st.edge };
 }
 
 /** Installs the scenario's map shape on a hydrated arena (no-op without a `domain` block). */
 export function applyScenarioDomain(arena: SimStateArena, scenario: ScenarioFileV1): DomainMaskState | null {
   if (!scenario.domain) return null;
-  return installDomainMask(arena, decodeScenarioDomainMask(scenario.domain, arena.cellCount), scenario.domain.edge);
+  const { domain } = scenario;
+  return installDomainMask(arena, decodeScenarioDomainMask(domain, arena.cellCount), domain.edge, domain.outletCells ?? []);
 }

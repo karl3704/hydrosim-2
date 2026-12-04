@@ -228,4 +228,5 @@ export const enCore = {
   'gauge.alpineCirque': 'Upper Alpine Cirque',
   'gauge.alpineValley': 'Alpine Valley Outlet',
   'gauge.lidarOutlet': 'Catchment Outlet',
+  'gauge.catchmentOutlet': 'Catchment outlet',
 } as const;

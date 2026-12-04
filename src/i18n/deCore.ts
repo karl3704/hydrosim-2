@@ -230,4 +230,5 @@ export const deCore: Record<keyof typeof enCore, string> = {
   'gauge.alpineCirque': 'Oberes Hochkar',
   'gauge.alpineValley': 'Alpiner Talauslass',
   'gauge.lidarOutlet': 'Gebietsauslass',
+  'gauge.catchmentOutlet': 'Auslass des Einzugsgebiets',
 };
