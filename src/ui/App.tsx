@@ -215,7 +215,7 @@ export function App() {
       <TopBar
         locale={locale} t={t} presets={presets} activePresetId={simState.activePresetId}
         scenarioTitle={scenarioTitle} running={simState.running} loading={simState.loading}
-        speedMultiplier={simState.speedMultiplier} achievedSpeedMultiplier={simState.achievedSpeedMultiplier}
+        speedMultiplier={simState.speedMultiplier}
         sidebarOpen={sidebarOpen} hasScenario={simState.activeScenario !== null}
         tutorialActive={tutorial.tutorialState.activeModule !== null || tutorial.menuOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)} onSelectPreset={handleSelectPreset}

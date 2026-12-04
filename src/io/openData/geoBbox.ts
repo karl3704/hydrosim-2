@@ -214,7 +214,10 @@ export function chooseTerrariumZoom(bbox: GeoBbox, maxTiles = 16, minZoom = 9, m
   return minZoom;
 }
 
-/** Builds official AWS Copernicus GLO-30 COG 1°x1° tile descriptors intersecting a WGS84 bbox. */
+/**
+ * Builds Copernicus GLO-30 1°x1° COG tile descriptors intersecting a WGS84 bbox, using the flat
+ * OpenTopography mirror layout (`COP30_hh/Copernicus_DSM_10_<N|S>yy_00_<E|W>xxx_00_DEM.tif`).
+ */
 export function listCopernicusTiles(bbox: GeoBbox): CopernicusTileRef[] {
   const latMin = Math.floor(bbox.south);
   const latMax = Math.floor(bbox.north - 1e-10);
@@ -227,12 +230,12 @@ export function listCopernicusTiles(bbox: GeoBbox): CopernicusTileRef[] {
     for (let lonFloor = lonMin; lonFloor <= lonMax; lonFloor++) {
       const ew = lonFloor >= 0 ? 'E' : 'W';
       const lonStr = String(Math.abs(lonFloor)).padStart(3, '0');
-      const tileId = `Copernicus_DSM_COG_10_${ns}${latStr}_00_${ew}${lonStr}_00_DEM`;
+      const tileId = `Copernicus_DSM_10_${ns}${latStr}_00_${ew}${lonStr}_00_DEM`;
       refs.push({
         tileId,
         latFloor,
         lonFloor,
-        relativePath: `${tileId}/${tileId}.tif`,
+        relativePath: `COP30_hh/${tileId}.tif`,
       });
     }
   }

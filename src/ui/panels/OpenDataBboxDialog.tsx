@@ -221,7 +221,8 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
             onFetchMeteo={handleFetchMeteo} onToggleMeteoInclude={setMeteoInclude}
             onBack={() => { resetEnrichment(); setFetched(null); }} onConfirm={handleConfirm}
           />
-        ) : (
+        ) : open ? (
+          // Mounted only while open: no OSM base-map tiles are requested for the hidden dialog.
           <OpenDataMapStage
             locale={locale} t={t} bbox={bbox} metrics={bboxCheck.metrics} center={center} zoom={zoom}
             mapMode={mapMode} source={source} targetSize={targetSize} gridSizes={GRID_SIZES}
@@ -233,7 +234,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
             onChangeSource={setSource} onChangeGridSize={setTargetSize} onChangeName={setScenarioName}
             onClose={handleClose} onFetch={handleFetch}
           />
-        )}
+        ) : null}
       </div>
     </dialog>
   );

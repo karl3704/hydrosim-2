@@ -4,6 +4,7 @@ import { decodeFloat32Base64 } from '../../src/io/rasterEncoding';
 import { hydrateScenarioToArena, validateScenarioFileV1 } from '../../src/io/scenarioCodec';
 import {
   AWS_TERRARIUM_BASE_URL,
+  buildCopernicusTileUrl,
   chooseTerrariumZoom,
   COPERNICUS_GLO30_BASE_URL,
   decodePngToRgba,
@@ -56,18 +57,22 @@ describe('GeoBbox validation, Web Mercator tiling & Copernicus naming', () => {
     expectCode({ west: Number.NaN, south: 50.0, east: 7.1, north: 50.1 }, 'open_data_invalid_bbox');
   });
 
-  it('generates official AWS Copernicus GLO-30 tile names across all 4 hemispheres & crossings', () => {
+  it('generates OpenTopography Copernicus GLO-30 mirror tile names across all 4 hemispheres & crossings', () => {
     const ne = listCopernicusTiles({ west: 6.97, south: 50.50, east: 7.01, north: 50.53 });
     expect(ne.map((r) => r.tileId)).toEqual([
-      'Copernicus_DSM_COG_10_N50_00_E006_00_DEM',
-      'Copernicus_DSM_COG_10_N50_00_E007_00_DEM',
+      'Copernicus_DSM_10_N50_00_E006_00_DEM',
+      'Copernicus_DSM_10_N50_00_E007_00_DEM',
     ]);
     const nw = listCopernicusTiles({ west: -4.71, south: 50.67, east: -4.67, north: 50.70 });
-    expect(nw[0]!.tileId).toBe('Copernicus_DSM_COG_10_N50_00_W005_00_DEM');
+    expect(nw[0]!.tileId).toBe('Copernicus_DSM_10_N50_00_W005_00_DEM');
     const sw = listCopernicusTiles({ west: -71.98, south: -13.55, east: -71.95, north: -13.52 });
-    expect(sw[0]!.tileId).toBe('Copernicus_DSM_COG_10_S14_00_W072_00_DEM');
+    expect(sw[0]!.tileId).toBe('Copernicus_DSM_10_S14_00_W072_00_DEM');
     const se = listCopernicusTiles({ west: 150.30, south: -33.80, east: 150.33, north: -33.77 });
-    expect(se[0]!.tileId).toBe('Copernicus_DSM_COG_10_S34_00_E150_00_DEM');
+    expect(se[0]!.tileId).toBe('Copernicus_DSM_10_S34_00_E150_00_DEM');
+    expect(buildCopernicusTileUrl(ne[0]!)).toBe(
+      'https://opentopography.s3.sdsc.edu/raster/COP30/COP30_hh/Copernicus_DSM_10_N50_00_E006_00_DEM.tif',
+    );
+    expect(COPERNICUS_GLO30_BASE_URL).not.toContain('copernicus-dem-30m.s3');
   });
 });
 

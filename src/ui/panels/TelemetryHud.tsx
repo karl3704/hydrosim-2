@@ -10,6 +10,7 @@ import { type EditorToolId } from '../editor/editorTypes';
 import { formatDischarge, formatRainRate, formatSimTime } from '../formatters';
 import { ChevronIcon, PlayIcon, SlidersIcon, ToolIcon } from '../icons';
 import { type ControllerNotice, type GaugePeakRecord } from '../simControllerState';
+import { formatAchievedSpeed } from '../speedPace';
 import { DiagnosticsDrawer } from './DiagnosticsDrawer';
 import { formatNoticeMessage } from './noticeFormatter';
 
@@ -18,6 +19,8 @@ export interface TelemetryHudProps {
   readonly t: Translator;
   readonly loading: boolean;
   readonly running: boolean;
+  /** Honest pace: shown only when the device's compute limits the chosen speed. */
+  readonly pace?: { readonly targetSpeed: number; readonly achievedSpeed: number | null; readonly limited: boolean };
   readonly telemetry: TelemetrySnapshot | null;
   readonly v2: V2TelemetrySnapshot | null;
   readonly gaugeSpecs: readonly GaugeStationSpec[];
@@ -70,7 +73,7 @@ function getActiveToolPromptText(
 
 export function TelemetryHud(props: TelemetryHudProps) {
   const {
-    locale, t, loading, running, telemetry, v2, gaugeSpecs, gaugePeaks, hydrograph,
+    locale, t, loading, running, pace, telemetry, v2, gaugeSpecs, gaugePeaks, hydrograph,
     hoveredCell, curtainExaggeration, activeEditorTool, gaugePendingStart, defencePendingStart,
     defenceKind, barrierErase, notice, showStartHint, forceExpandHydrograph, autoCollapseHydrograph, bottomRightSlot,
     onExitEditorTool, onDismissNotice, onDismissStartHint, onQuickStart,
@@ -121,6 +124,15 @@ export function TelemetryHud(props: TelemetryHudProps) {
               <ChevronIcon size={13} open={detailsOpen} />
             </button>
           </div>
+
+          {running && pace?.limited && pace.achievedSpeed !== null ? (
+            <div className="hs-float-card hs-pace-hint" role="status">
+              <strong>
+                {t('sim.paceLimited', { value: formatAchievedSpeed(pace.achievedSpeed), target: pace.targetSpeed })}
+              </strong>
+              <span>{t('sim.paceLimitedWhy')}</span>
+            </div>
+          ) : null}
 
           {showStartHint && !loading && !running ? (
             <div className="hs-float-card hs-start-hint" role="status">

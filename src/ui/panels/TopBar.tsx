@@ -22,7 +22,6 @@ export interface TopBarProps {
   readonly running: boolean;
   readonly loading: boolean;
   readonly speedMultiplier: number;
-  readonly achievedSpeedMultiplier: number | null;
   readonly sidebarOpen: boolean;
   readonly hasScenario: boolean;
   readonly tutorialActive?: boolean;
@@ -52,7 +51,6 @@ export function TopBar(props: TopBarProps) {
     running,
     loading,
     speedMultiplier,
-    achievedSpeedMultiplier,
     sidebarOpen,
     hasScenario,
     tutorialActive = false,
@@ -69,14 +67,6 @@ export function TopBar(props: TopBarProps) {
 
   const controlsDisabled = !hasScenario || loading;
   const selectValue = activePresetId ?? '__custom__';
-  const showActualSpeed =
-    running &&
-    achievedSpeedMultiplier !== null &&
-    speedMultiplier > 1 &&
-    achievedSpeedMultiplier < speedMultiplier * 0.85;
-  const actualSpeedLabel = achievedSpeedMultiplier !== null
-    ? (achievedSpeedMultiplier >= 10 ? Math.round(achievedSpeedMultiplier).toString() : achievedSpeedMultiplier.toFixed(1))
-    : '';
 
   return (
     <header className="hs-topbar">
@@ -180,15 +170,6 @@ export function TopBar(props: TopBarProps) {
           ))}
         </select>
 
-        <span className="hs-speed-actual-slot">
-          <span
-            className={`hs-tag hs-tag-warn hs-speed-actual${showActualSpeed ? '' : ' is-hidden'}`}
-            aria-hidden={!showActualSpeed}
-            title={showActualSpeed ? t('sim.speedActualTitle', { value: actualSpeedLabel, target: speedMultiplier }) : undefined}
-          >
-            {showActualSpeed ? t('sim.speedActual', { value: actualSpeedLabel }) : '~99×'}
-          </span>
-        </span>
       </div>
 
       <div className="hs-topbar-right">

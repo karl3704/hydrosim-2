@@ -12,6 +12,7 @@ import { type ScenarioFileV1 } from '../io/scenarioTypes';
 import {
   type DamageBaselineRecord,
   type RenderFrameTransfer,
+  type SimPaceSnapshot,
   type V2TelemetrySnapshot,
 } from './protocolFrame';
 import {
@@ -23,6 +24,7 @@ export type {
   DamageBaselineRecord,
   RenderFrameTransfer,
   RoiComparisonStatus,
+  SimPaceSnapshot,
   V2BuildingSnapshot,
   V2DefenceSnapshot,
   V2RoiTelemetrySnapshot,
@@ -153,6 +155,7 @@ export type WorkerEvent =
       readonly telemetry: TelemetrySnapshot;
       readonly v2?: V2TelemetrySnapshot;
       readonly inspection?: ColumnProfileSnapshot | null;
+      readonly pace?: SimPaceSnapshot;
     }
   | {
       readonly type: 'TELEMETRY';
@@ -160,6 +163,7 @@ export type WorkerEvent =
       readonly telemetry: TelemetrySnapshot;
       readonly v2?: V2TelemetrySnapshot;
       readonly inspection?: ColumnProfileSnapshot | null;
+      readonly pace?: SimPaceSnapshot;
     }
   | {
       readonly type: 'RUN_STATE';

@@ -10,10 +10,12 @@ import {
 } from './framePacker';
 import { InspectionWorkerState } from './inspectionState';
 import { type WorkerCommand, type WorkerEvent } from './protocol';
+import { type SimPaceSnapshot } from './protocolFrame';
+import { WorkerStepLoop, type TimerHandle } from './stepLoop';
 import { V2WorkerState } from './v2WorkerState';
 import { routeWorkerCommand, type WorkerCommandRouterHost } from './workerCommandRouter';
 
-export type TimerHandle = ReturnType<typeof setTimeout>;
+export type { TimerHandle } from './stepLoop';
 
 export interface WorkerRuntimeHost {
   readonly postEvent: (event: WorkerEvent, transfer: Transferable[]) => void;
@@ -24,14 +26,6 @@ export interface WorkerRuntimeHost {
   readonly maxWallMsPerTick?: number;
 }
 
-const MIN_SPEED_MULTIPLIER = 0.1;
-const MAX_SPEED_MULTIPLIER = 3600;
-const DEFAULT_TICK_INTERVAL_MS = 33;
-const DEFAULT_MAX_WALL_MS = 28;
-const MAX_SIM_BUDGET_PER_TICK_SEC = 180;
-const FRAME_EMIT_MIN_INTERVAL_MS = 32;
-const HIGH_DUTY_SLICE_MS = 16;
-
 /**
  * Headless Worker controller owning SimEngine, V2WorkerState, InspectionWorkerState & FrameBufferPool.
  * Decoupled from browser globals via WorkerRuntimeHost for 100% Node unit-testability.
@@ -39,10 +33,7 @@ const HIGH_DUTY_SLICE_MS = 16;
 export class SimWorkerRuntime {
   private readonly postEvent: (event: WorkerEvent, transfer: Transferable[]) => void;
   private readonly nowMs: () => number;
-  private readonly setIntervalFn: ((cb: () => void, ms: number) => TimerHandle) | null;
-  private readonly clearIntervalFn: ((handle: TimerHandle) => void) | null;
-  private readonly tickIntervalMs: number;
-  private readonly maxWallMsPerTick: number;
+  private readonly loop: WorkerStepLoop;
   private readonly inspection = new InspectionWorkerState();
   private readonly routerHost: WorkerCommandRouterHost;
 
@@ -56,23 +47,20 @@ export class SimWorkerRuntime {
   private loadEpoch = 0;
   private terrainRevision = 0;
   private lastSentTerrainRevision = -1;
-  private running = false;
-  private speedMultiplier = 1;
-  private timerHandle: TimerHandle | null = null;
-  private loopTimeoutHandle: TimerHandle | null = null;
-  private yieldChannel: MessageChannel | null = null;
-  private yieldPending = false;
-  private lastLoopWallMs = 0;
-  private lastFrameEmitWallMs = 0;
-  private pendingSimDebtSec = 0;
 
   constructor(host: WorkerRuntimeHost) {
     this.postEvent = host.postEvent;
     this.nowMs = host.nowMs ?? (() => performance.now());
-    this.setIntervalFn = host.setIntervalFn ?? null;
-    this.clearIntervalFn = host.clearIntervalFn ?? null;
-    this.tickIntervalMs = host.tickIntervalMs ?? DEFAULT_TICK_INTERVAL_MS;
-    this.maxWallMsPerTick = host.maxWallMsPerTick ?? DEFAULT_MAX_WALL_MS;
+    this.loop = new WorkerStepLoop({
+      nowMs: this.nowMs,
+      canStep: () => this.engine !== null,
+      stepPhysics: (dtMaxSec) => this.stepPhysics(dtMaxSec),
+      emit: (stepMs) => this.emitFrameOrTelemetry(stepMs, false),
+      ...(host.setIntervalFn ? { setIntervalFn: host.setIntervalFn } : {}),
+      ...(host.clearIntervalFn ? { clearIntervalFn: host.clearIntervalFn } : {}),
+      ...(host.tickIntervalMs !== undefined ? { tickIntervalMs: host.tickIntervalMs } : {}),
+      ...(host.maxWallMsPerTick !== undefined ? { maxWallMsPerTick: host.maxWallMsPerTick } : {}),
+    });
     this.routerHost = {
       inspection: this.inspection,
       getActiveScenario: () => this.activeScenario,
@@ -98,7 +86,10 @@ export class SimWorkerRuntime {
   getTerrainRevision(): number { return this.terrainRevision; }
   getPoolStats(): FramePoolStats | null { return this.pool ? this.pool.getStats() : null; }
   getDefenceSystem(): DefenceSystem | null { return this.v2State?.defenceSystem ?? null; }
-  isRunning(): boolean { return this.running; }
+  isRunning(): boolean { return this.loop.isRunning(); }
+  getPace(): SimPaceSnapshot { return this.loop.getPace(); }
+  getFrameIntervalMs(): number { return this.loop.getFrameIntervalMs(); }
+  getPendingSimDebtSec(): number { return this.loop.getPendingSimDebtSec(); }
 
   handleCommand(cmd: WorkerCommand): void {
     try {
@@ -120,8 +111,7 @@ export class SimWorkerRuntime {
   }
 
   private loadScenario(raw: ScenarioFileV1, isReset: boolean): void {
-    this.stopTimer();
-    this.running = false;
+    this.loop.halt();
     const scenario = validateScenarioFileV1(raw);
     const sameId = this.activeScenario?.id === scenario.id;
     this.engine?.dispose();
@@ -158,13 +148,8 @@ export class SimWorkerRuntime {
   }
 
   private setRunState(running: boolean, speedMultiplier: number): void {
-    const clampedSpeed = Number.isFinite(speedMultiplier)
-      ? Math.max(MIN_SPEED_MULTIPLIER, Math.min(MAX_SPEED_MULTIPLIER, speedMultiplier)) : 1;
-    this.speedMultiplier = clampedSpeed;
-    this.running = running && this.engine !== null;
-    if (this.running) this.startTimer();
-    else this.stopTimer();
-    this.postEvent({ type: 'RUN_STATE', loadEpoch: this.loadEpoch, running: this.running, speedMultiplier: this.speedMultiplier }, []);
+    const res = this.loop.setRunState(running, speedMultiplier);
+    this.postEvent({ type: 'RUN_STATE', loadEpoch: this.loadEpoch, running: res.running, speedMultiplier: res.speed }, []);
   }
 
   private stepOnce(dtMaxSec?: number): void {
@@ -176,65 +161,17 @@ export class SimWorkerRuntime {
     this.emitFrameOrTelemetry(Math.max(0, this.nowMs() - t0), true);
   }
 
+  /** One coupled playback step (mass-balance reconciliation deferred to telemetry emission). */
+  private stepPhysics(dtMaxSec: number): number {
+    const engine = this.requireEngine();
+    const res = engine.step(dtMaxSec, { reconcileMassBalance: false });
+    if (res.terrainChanged) this.terrainRevision++;
+    this.v2State?.recordStep(engine.arena, engine, res.dtUsedSec);
+    return res.dtUsedSec;
+  }
+
   /** Executes one scheduled simulation tick (public so deterministic tests can drive ticks directly). */
-  tick(): void {
-    if (!this.running || !this.engine) return;
-    const simBudgetSec = Math.min(MAX_SIM_BUDGET_PER_TICK_SEC, (this.tickIntervalMs / 1000) * this.speedMultiplier);
-    const wallStart = this.nowMs();
-    let elapsedSim = 0;
-    while (elapsedSim < simBudgetSec - 1e-9) {
-      const res = this.engine.step(simBudgetSec - elapsedSim, { reconcileMassBalance: false });
-      if (res.terrainChanged) this.terrainRevision++;
-      this.v2State?.recordStep(this.engine.arena, this.engine, res.dtUsedSec);
-      elapsedSim += res.dtUsedSec;
-      if (res.dtUsedSec <= 0 || this.nowMs() - wallStart >= this.maxWallMsPerTick) break;
-    }
-    this.emitFrameOrTelemetry(Math.max(0, this.nowMs() - wallStart), false);
-  }
-
-  /** High-duty-cycle cooperative Worker slice: runs continuously with 16 ms command yields & 30 Hz frames. */
-  private runLoopSlice(): void {
-    this.loopTimeoutHandle = null;
-    if (!this.running || !this.engine) return;
-    const now = this.nowMs();
-    const wallDeltaSec = Math.max(0.001, Math.min(0.25, (now - this.lastLoopWallMs) / 1000));
-    this.lastLoopWallMs = now;
-    const maxDebt = Math.min(MAX_SIM_BUDGET_PER_TICK_SEC, Math.max(0.5, 0.25 * this.speedMultiplier));
-    this.pendingSimDebtSec = Math.min(maxDebt, this.pendingSimDebtSec + wallDeltaSec * this.speedMultiplier);
-
-    const sliceStart = now;
-    let stepsRun = 0;
-    let elapsedSim = 0;
-    while (this.pendingSimDebtSec > 1e-6) {
-      const res = this.engine.step(this.pendingSimDebtSec, { reconcileMassBalance: false });
-      if (res.terrainChanged) this.terrainRevision++;
-      this.v2State?.recordStep(this.engine.arena, this.engine, res.dtUsedSec);
-      elapsedSim += res.dtUsedSec;
-      this.pendingSimDebtSec = Math.max(0, this.pendingSimDebtSec - res.dtUsedSec);
-      stepsRun++;
-      if (res.dtUsedSec <= 0 || this.nowMs() - sliceStart >= HIGH_DUTY_SLICE_MS) break;
-    }
-
-    const sliceEnd = this.nowMs();
-    if (sliceEnd - this.lastFrameEmitWallMs >= FRAME_EMIT_MIN_INTERVAL_MS) {
-      this.lastFrameEmitWallMs = sliceEnd;
-      const sliceWallMs = Math.max(0, sliceEnd - sliceStart);
-      this.emitFrameOrTelemetry(stepsRun > 0 ? sliceWallMs / stepsRun : sliceWallMs, false);
-    }
-
-    if (!this.running) return;
-    const hitBudget = this.pendingSimDebtSec > 1e-4 && elapsedSim > 0;
-    if (hitBudget && typeof MessageChannel !== 'undefined') {
-      if (!this.yieldChannel) {
-        this.yieldChannel = new MessageChannel();
-        this.yieldChannel.port1.onmessage = () => { this.yieldPending = false; this.runLoopSlice(); };
-      }
-      if (!this.yieldPending) { this.yieldPending = true; this.yieldChannel.port2.postMessage(null); }
-      return;
-    }
-    const nextDelayMs = hitBudget ? 0 : Math.min(16, Math.max(2, Math.floor(1000 / Math.max(30, this.speedMultiplier * 4))));
-    this.loopTimeoutHandle = setTimeout(() => this.runLoopSlice(), nextDelayMs);
-  }
+  tick(): void { this.loop.tick(); }
 
   private emitInspectionImmediate(): void {
     if (!this.engine) return;
@@ -253,10 +190,11 @@ export class SimWorkerRuntime {
     const telemetry = this.engine.getTelemetry(stepMs);
     const v2 = this.v2State?.buildSnapshot(this.engine.arena, this.engine, { forceDamage: forceUpdates, nowMs: now });
     const inspection = this.inspection.maybeComputeInspection(this.engine.arena, now, forceUpdates);
+    const pace = this.loop.isRunning() ? { pace: this.loop.getPace() } : {};
     const slot = this.pool.acquire();
     if (!slot) {
       this.postEvent(
-        { type: 'TELEMETRY', loadEpoch: this.loadEpoch, telemetry, v2, ...(inspection ? { inspection } : {}) },
+        { type: 'TELEMETRY', loadEpoch: this.loadEpoch, telemetry, v2, ...(inspection ? { inspection } : {}), ...pace },
         [],
       );
       return;
@@ -277,42 +215,13 @@ export class SimWorkerRuntime {
     if (includeTerrain) this.lastSentTerrainRevision = this.terrainRevision;
     const transfer = collectFrameTransferables(frame);
     this.postEvent(
-      { type: 'FRAME', loadEpoch: this.loadEpoch, frame, telemetry, v2, ...(inspection ? { inspection } : {}) },
+      { type: 'FRAME', loadEpoch: this.loadEpoch, frame, telemetry, v2, ...(inspection ? { inspection } : {}), ...pace },
       transfer,
     );
   }
 
-  private startTimer(): void {
-    if (this.setIntervalFn) {
-      if (this.timerHandle === null) this.timerHandle = this.setIntervalFn(() => this.tick(), this.tickIntervalMs);
-      return;
-    }
-    if (this.loopTimeoutHandle === null) {
-      const now = this.nowMs();
-      this.lastLoopWallMs = now;
-      this.lastFrameEmitWallMs = now - FRAME_EMIT_MIN_INTERVAL_MS;
-      this.pendingSimDebtSec = 0;
-      this.loopTimeoutHandle = setTimeout(() => this.runLoopSlice(), 0);
-    }
-  }
-
-  private stopTimer(): void {
-    if (this.timerHandle !== null) {
-      if (this.clearIntervalFn) this.clearIntervalFn(this.timerHandle);
-      else clearInterval(this.timerHandle);
-      this.timerHandle = null;
-    }
-    if (this.loopTimeoutHandle !== null) { clearTimeout(this.loopTimeoutHandle); this.loopTimeoutHandle = null; }
-    if (this.yieldChannel) {
-      this.yieldChannel.port1.onmessage = null;
-      this.yieldChannel.port1.close(); this.yieldChannel.port2.close();
-      this.yieldChannel = null;
-    }
-    this.yieldPending = false; this.pendingSimDebtSec = 0;
-  }
-
   dispose(): void {
-    this.stopTimer(); this.running = false;
+    this.loop.halt();
     this.engine?.dispose();
     this.engine = null; this.v2State = null; this.pool = null; this.activeScenario = null; this.channelMaskState = null;
   }

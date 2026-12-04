@@ -17,12 +17,12 @@ import { shouldWarnRamBudget } from './scenarioOverlay';
 import {
   buildTelemetryPatch,
   resetAchievedSpeedTracker,
-  sampleAchievedSpeed,
   type AchievedSpeedTracker,
   type ControllerNotice,
   type SceneControllerTarget,
   type SimUiState,
 } from './simControllerState';
+import { resolveSpeedPace } from './speedPace';
 import { type TutorialEventEmitter } from './tutorial/tutorialEventBridge';
 
 export function getNowMs(): number {
@@ -71,7 +71,7 @@ export function buildScenarioLoadPatch(
   const nextBaseline = sameScenario ? prev.baselineRecord : null;
   return {
     activeScenario: scenario, activePresetId: presetId, loading: true, running: false,
-    achievedSpeedMultiplier: null, season: scenario.season, gaugePeaks: {}, snowInitMm: buf.snowInitMm,
+    achievedSpeedMultiplier: null, speedLimited: false, season: scenario.season, gaugePeaks: {}, snowInitMm: buf.snowInitMm,
     baselineRecord: nextBaseline, baselineDamageEur: nextBaseline ? nextBaseline.damageEur : null,
     hydrograph: createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, buf.hyetograph), hoveredCell: null,
     inspectionRect: sameScenario ? prev.inspectionRect : null,
@@ -171,11 +171,11 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     }
     if (event.frame.elevation && ctx.consumePendingCameraFocus()) ctx.renderer.focusTerrain?.();
     const prev = ctx.getState();
-    const achievedSpeedMultiplier = sampleAchievedSpeed(ctx.speedTracker, event.telemetry.simTimeSec, getNowMs(), prev.running);
+    const speedPace = resolveSpeedPace(ctx.speedTracker, event.pace, event.telemetry.simTimeSec, getNowMs(), prev.running, prev.speedMultiplier);
     ctx.updateState({
       loading: false, terrainRevision: event.frame.terrainRevision, frameCount: prev.frameCount + 1,
       hasShallowBedrock: ctx.renderer.hasShallowBedrock?.() ?? false,
-      achievedSpeedMultiplier, ...buildTelemetryPatch(prev, event.telemetry, false, event.v2),
+      ...speedPace, ...buildTelemetryPatch(prev, event.telemetry, false, event.v2),
       ...(event.inspection !== undefined ? { inspection: event.inspection } : {}),
     });
     ctx.tutorialEvents.emitFromTelemetry(ctx.getState());
@@ -183,9 +183,9 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     ctx.editorCoordinator.confirmPendingBrush();
     ctx.syncV2Overlay(event.v2);
     const prev = ctx.getState();
-    const achievedSpeedMultiplier = sampleAchievedSpeed(ctx.speedTracker, event.telemetry.simTimeSec, getNowMs(), prev.running);
+    const speedPace = resolveSpeedPace(ctx.speedTracker, event.pace, event.telemetry.simTimeSec, getNowMs(), prev.running, prev.speedMultiplier);
     ctx.updateState({
-      achievedSpeedMultiplier,
+      ...speedPace,
       ...buildTelemetryPatch(prev, event.telemetry, false, event.v2),
       ...(event.inspection !== undefined ? { inspection: event.inspection } : {}),
     });
@@ -196,7 +196,7 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     ctx.updateState({
       running: event.running,
       speedMultiplier: clampUiSpeedMultiplier(event.speedMultiplier),
-      ...(event.running ? {} : { achievedSpeedMultiplier: null }),
+      ...(event.running ? {} : { achievedSpeedMultiplier: null, speedLimited: false }),
     });
     ctx.tutorialEvents.emit({ type: 'run_state', running: event.running });
   }

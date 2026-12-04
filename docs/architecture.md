@@ -36,6 +36,7 @@ Dependencies are strictly acyclic (`ui → worker/renderer/io/i18n`, `worker →
 ## 3. Zero-Copy Hot-Path & Worker Transfer Design
 - **Inside Worker (`src/core/`):** All physics modules share typed-array views from `SimStateArena` with explicit read/write ownership (documented in `docs/contracts.md`). Zero heap allocations inside `step()`.
 - **Worker ↔ Main Thread (GitHub Pages Constraint):** GitHub Pages forbids custom `COOP`/`COEP` HTTP headers, so `SharedArrayBuffer` (and multi-threaded WASM) is unavailable. Installing `coi-serviceworker` is rejected because it breaks cross-origin v3 Open Data requests lacking `CORP` headers.
+- **Real-time pacing (Session 24.2, `src/worker/stepLoop.ts` + `paceMeter.ts`):** stepping is decoupled from `requestAnimationFrame` — the Worker runs as many coupled steps as fit into ~16 ms slices (several SWE/subsurface steps per transferred frame), yields via `MessageChannel`, emits frames at 30 Hz (20 Hz when compute-limited) and carries a bounded sim-time backlog (`min(180 s, max(0.5 s, 0.25·speed))`, clamped on speed change). A `PaceMeter` reports the honest achieved speed + Worker busy share; the HUD shows "running at ~N× (target M×)" only when the device is saturated. Profiling (2026-12-04, Snapdragon X): Worker 99 % busy (≈92 % physics, ≈7 % frames) on wet scenes → the CFL-limited CPU step cost, not scheduling, caps the speed; further gains need a faster `ComputeBackend` (WASM SIMD / WebGPU, Session 25).
 - **Solution — Double-Buffered `Transferable` Ping-Pong:**
   - Two pre-allocated compact `RenderFrameBuffers` bounce between Worker and Main Thread via `postMessage(msg, [buf1, buf2, ...])` (~0.05 ms ownership swap, zero clone, zero GC).
   - Transferred fields are strictly render-minimal (`waterDepth`, `flowVelX`, `flowVelY`, `surfaceMoisture`, `edgeCrossSection` RGBA slice; `elevation` + `landuse` sent only when terrain/edit revision increments). Full 10-layer subsurface arrays **never** cross the thread boundary.
@@ -68,7 +69,7 @@ Assumes 6 default subsurface layers (and 10-layer max ceiling) storing `thicknes
 ## 6. v3 Zero-Backend Open Data & CORS Strategy
 | Source | Data | Browser CORS (GitHub Pages) | Strategy in v3 |
 | :--- | :--- | :--- | :--- |
-| **AWS Terrarium / Copernicus GLO-30 COG** | Global DEM (~30 m) | **Yes (`*`)** | Primary online DEM auto-import + OSM waterway stream-burning. |
+| **AWS Terrarium / Copernicus GLO-30 COG** | Global DEM (~30 m) | **Yes** — Terrarium `*`; GLO-30 via the OpenTopography S3 mirror (`opentopography.s3.sdsc.edu/raster/COP30/COP30_hh/`, echoes any origin, live-verified 2026-12-04). The official AWS bucket `copernicus-dem-30m` sends **no** CORS header. | Terrarium = default online DEM; GLO-30 = optional 30 m source (best-effort community mirror, typed network error if it ever changes) + OSM waterway stream-burning. |
 | **Local GeoTIFF / ESRI `.asc`** | 1 m LiDAR (DEFRA, DGM1, USGS) | **100% Offline** | Client-side drag-&-drop parser (`geotiff`) — solves both 30 m coarseness & UK DEFRA CORS gaps. |
 | **OSM Overpass API** | Rivers, buildings, landuse, levees | **Yes** *(rate-limited)* | Small-bbox queries (`≤ 4 km²`), mirror fallback + exponential backoff. |
 | **Open-Meteo API** | Historical/forecast rain & temp | **Yes (`*`)** | Direct JSON import into Storm Hyetograph & temperature profile. |

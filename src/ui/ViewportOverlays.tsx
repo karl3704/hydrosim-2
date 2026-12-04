@@ -91,6 +91,7 @@ export function ViewportOverlays(props: ViewportOverlaysProps) {
         t={t}
         loading={simState.loading}
         running={simState.running}
+        pace={{ targetSpeed: simState.speedMultiplier, achievedSpeed: simState.achievedSpeedMultiplier, limited: simState.speedLimited }}
         telemetry={simState.telemetry}
         v2={simState.v2}
         gaugeSpecs={simState.activeScenario?.gauges ?? []}

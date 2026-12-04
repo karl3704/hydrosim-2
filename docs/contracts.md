@@ -195,6 +195,8 @@ export interface TelemetrySnapshot {
 }
 ```
 
+`FRAME` and `TELEMETRY` carry `pace?: SimPaceSnapshot` (`{ targetSpeed; achievedSpeed: number | null; busyFraction; computeLimited }`) **only while playing** (Session 24.2): measured inside the Worker over ~1 s windows; `computeLimited` = Worker busy ≥ 80 % and achieved < 85 % of target (clears at ≥ 95 % or busy < 60 %). The UI prefers it over its own EMA (`src/ui/speedPace.ts`).
+
 Every `WorkerEvent` (`SCENARIO_LOADED`, `FRAME`, `TELEMETRY`, `RUN_STATE`, `ERROR`) carries `loadEpoch: number`. `FRAME` and `TELEMETRY` also carry optional `inspection?: ColumnProfileSnapshot | null` (throttled to `<= 4 Hz` during playback, immediate after `SET_INSPECTION`, edits, or `STEP_ONCE`). Both `FrameBufferPool.release()` and `SimController` reject foreign epochs so in-flight frames across asynchronous loads/resets cannot pollute the new double-buffer pool or overwrite editor state.
 
 ---
@@ -211,6 +213,7 @@ Used uniformly for **1-click Presets**, **Teacher Save/Load JSON**, and **v3 Ope
   - `V2TelemetrySnapshot` carries Worker-computed `buildings`, `defences`, `defenceLedger`, throttled `damage` (4 Hz during playback, immediate on edits/steps), `roiComparison` (time-/scenario-matched annualized or single-event ROI), and snowpack stats.
 - `provenance?: { source: 'procedural' | 'open-data' | 'local-lidar'; crs?: string; manualEditsApplied: boolean; layerSources?: ScenarioLayerSourcesV1 }`
   - `ScenarioLayerSourcesV1 = { elevation?, landuse?, soil?, rainfall? }`, each an `ImportedLayerSource`: `'terrarium' | 'copernicus-glo30' | 'local-lidar' | 'osm' | 'slope-default' | 'soilgrids' | 'regional' | 'manual' | 'open-meteo' | 'default-storm'` (validator rejects unknown keys/values). Written by the v3 Open-Data import (Session 24); `soil: 'manual'` means the user overrode soil layers in the staging dialog. Preserved on editor export; later brush edits are signalled by `manualEditsApplied`.
+  - Open-Data DEM (`src/io/openData/copernicusCogFetcher.ts`): `'copernicus-glo30'` reads 1°×1° COGs `COP30_hh/Copernicus_DSM_10_<N|S>yy_00_<E|W>xxx_00_DEM.tif` from the key-less OpenTopography S3 mirror via HTTP `206` Range requests (ocean tiles → `404` → skipped); the custom `geotiff` client must call `fetch` as a plain function (browser `Illegal invocation` otherwise).
   - Open-Data soil (`src/io/openData/soilGridsFetcher.ts`): single best-effort ISRIC SoilGrids v2.0 point query (`sand`/`silt`/`clay`/`soc`, 6 depths to 2 m, `value=mean`, no retry loop, 12 s timeout) → USDA texture → hydraulic `SoilMaterialId` overlaid on a regional 6-layer column (`regionalSoilProfiles.ts`); every failure (`unavailable` 5xx/timeout, `rate_limited` 429, `network`/CORS, `no_data` null mask, `decode`) resolves to the editable regional column with a typed `fallbackReason`. The column is resized to `grid.nLayers` and applied **before** OSM so the urban-sealed profile derives from it.
 
 ---

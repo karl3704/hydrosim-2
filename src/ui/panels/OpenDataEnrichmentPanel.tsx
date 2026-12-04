@@ -6,6 +6,7 @@ import {
   type OpenMeteoResult,
   type OsmFeatureCollection,
 } from '../../io/openData/demFetcher';
+import { useElapsedSeconds } from './useElapsedSeconds';
 
 export interface OpenDataEnrichmentPanelProps {
   readonly locale: Locale;
@@ -46,6 +47,7 @@ export function OpenDataEnrichmentPanel(props: OpenDataEnrichmentPanelProps) {
   } = props;
 
   const osmEligible = areaKm2 <= MAX_OSM_BBOX_AREA_KM2 + 1e-6;
+  const osmElapsedSec = useElapsedSeconds(osmLoading);
   const osmTotal = osm
     ? osm.counts.waterways + osm.counts.buildings + osm.counts.landuse + osm.counts.defences
     : 0;
@@ -66,6 +68,9 @@ export function OpenDataEnrichmentPanel(props: OpenDataEnrichmentPanelProps) {
             {osmLoading ? t('panel.openData.osmFetching') : t('panel.openData.osmFetchBtn')}
           </button>
         </div>
+        {osmLoading ? (
+          <p className="hs-helper-text" role="status">{t('panel.openData.osmWaiting', { seconds: osmElapsedSec })}</p>
+        ) : null}
         {!osmEligible ? (
           <p className="hs-helper-text">
             {t('panel.openData.osmTooLarge', { areaKm2: fmtNum(areaKm2, 1, locale) })}

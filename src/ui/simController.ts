@@ -168,7 +168,7 @@ export class SimController {
     if (!this.disposed && this.state.activeScenario) {
       resetAchievedSpeedTracker(this.speedTracker);
       this.renderer.setSimulationRunning?.(running);
-      this.updateState({ running, achievedSpeedMultiplier: null });
+      this.updateState({ running, achievedSpeedMultiplier: null, speedLimited: false });
       this.tutorialEvents.emit({ type: 'run_state', running });
       this.worker.setRunState(running, this.state.speedMultiplier);
     }
@@ -177,14 +177,14 @@ export class SimController {
     if (this.disposed) return;
     const clamped = clampUiSpeedMultiplier(multiplier);
     resetAchievedSpeedTracker(this.speedTracker);
-    this.updateState({ speedMultiplier: clamped, achievedSpeedMultiplier: null });
+    this.updateState({ speedMultiplier: clamped, achievedSpeedMultiplier: null, speedLimited: false });
     if (this.state.activeScenario) this.worker.setRunState(this.state.running, clamped);
   }
   stepOnce(dtMaxSec?: number): void {
     if (this.disposed || !this.state.activeScenario) return;
     if (this.state.running) {
       resetAchievedSpeedTracker(this.speedTracker);
-      this.updateState({ running: false, achievedSpeedMultiplier: null });
+      this.updateState({ running: false, achievedSpeedMultiplier: null, speedLimited: false });
       this.worker.setRunState(false, this.state.speedMultiplier);
     }
     this.worker.stepOnce(dtMaxSec);

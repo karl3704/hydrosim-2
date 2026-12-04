@@ -113,6 +113,7 @@ export interface SimUiState {
   readonly running: boolean;
   readonly speedMultiplier: number;
   readonly achievedSpeedMultiplier: number | null;
+  readonly speedLimited: boolean;
   readonly season: Season;
   readonly quality: QualityPresetId;
   readonly mapLayer: MapLayerMode;
@@ -171,7 +172,7 @@ export type SimUiStateListener = (state: SimUiState) => void;
 export function createInitialUiState(initialQuality: QualityPresetId): SimUiState {
   return {
     activeScenario: null, activePresetId: null, loading: false, running: false,
-    speedMultiplier: DEFAULT_UI_SPEED_MULTIPLIER, achievedSpeedMultiplier: null,
+    speedMultiplier: DEFAULT_UI_SPEED_MULTIPLIER, achievedSpeedMultiplier: null, speedLimited: false,
     season: 'summer', quality: initialQuality, mapLayer: 'realistic', curtainExaggeration: DEFAULT_CURTAIN_EXAGGERATION,
     telemetry: null, v2: null, baselineDamageEur: null, baselineRecord: null,
     roiReturnPeriodMode: 100, budgetCapEur: null, snowInitMm: 0, gaugePeaks: {},

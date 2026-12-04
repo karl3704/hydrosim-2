@@ -12,6 +12,20 @@ import {
   type UncertaintyBandEur,
 } from '../core/v2/defences';
 
+/**
+ * Honest Worker-side pacing report (Session 24.2): the real-time factor the Worker actually reached
+ * over the last ~1 s window, and whether the device's compute (not the chosen speed) is the limit.
+ */
+export interface SimPaceSnapshot {
+  readonly targetSpeed: number;
+  /** Achieved simulated seconds per wall-clock second (smoothed); null until the first window closes. */
+  readonly achievedSpeed: number | null;
+  /** Share of wall-clock time the Worker spent computing physics + frames [0..1]. */
+  readonly busyFraction: number;
+  /** True when the Worker is saturated and still falls clearly short of `targetSpeed`. */
+  readonly computeLimited: boolean;
+}
+
 /** Live v2 building status mirrored from Worker -> Main Thread for 3D rendering & damage UI. */
 export interface V2BuildingSnapshot {
   readonly id: number;

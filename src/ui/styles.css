@@ -128,15 +128,6 @@ html, body, #root {
 }
 .hs-speed-select { max-width: 168px; min-width: 84px; }
 [data-tutorial-id="play"] { min-width: 78px; }
-.hs-speed-actual-slot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 52px;
-  flex-shrink: 0;
-}
-.hs-speed-actual { flex-shrink: 0; white-space: nowrap; }
-.hs-speed-actual.is-hidden { visibility: hidden; pointer-events: none; }
 .hs-btn-wrap {
   white-space: normal;
   height: auto;
@@ -592,6 +583,19 @@ html, body, #root {
   color: var(--hs-ink);
   max-width: min(390px, 100%);
 }
+
+.hs-pace-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px 7px 12px;
+  font-size: 12px;
+  color: var(--hs-ink);
+  max-width: min(390px, 100%);
+}
+.hs-float-card.hs-pace-hint { border-left: 3px solid var(--hs-warn); }
+.hs-pace-hint strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.hs-pace-hint span { color: var(--hs-ink-muted); font-size: 11.5px; line-height: 1.35; }
 
 .hs-map-legend {
   display: flex;

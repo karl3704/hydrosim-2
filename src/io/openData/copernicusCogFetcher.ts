@@ -10,7 +10,8 @@ import {
 } from './geoBbox';
 import { type FetchLike, type OpenDataFetchProgress } from './terrariumFetcher';
 
-export const COPERNICUS_GLO30_BASE_URL = 'https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com';
+/** Key-less CORS GLO-30 COG mirror (OpenTopography S3); the AWS bucket sends no CORS header (2026-12-04). */
+export const COPERNICUS_GLO30_BASE_URL = 'https://opentopography.s3.sdsc.edu/raster/COP30';
 
 export interface CopernicusFetchOptions {
   readonly fetchFn?: FetchLike;
@@ -38,7 +39,8 @@ class InjectedFetchClient extends BaseClient {
   lastStatus: number | null = null;
   constructor(url: string, fetchFn: FetchLike) { super(url); this.fetchFn = fetchFn; }
   override async request(options: RequestInit = {}): Promise<BaseResponse> {
-    const resp = await this.fetchFn(this.url, { mode: 'cors', headers: options.headers, signal: options.signal });
+    const fetchFn = this.fetchFn; // plain call: `this.fetchFn(...)` throws "Illegal invocation" for window.fetch
+    const resp = await fetchFn(this.url, { mode: 'cors', headers: options.headers, signal: options.signal });
     this.lastStatus = resp.status;
     return new InjectedFetchResponse(resp);
   }
