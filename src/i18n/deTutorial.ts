@@ -4,7 +4,7 @@ export const deTutorial: Record<keyof typeof enTutorial, string> = {
   'tutorial.topbar.button': 'Tutorial',
   'tutorial.topbar.aria': 'Interaktives Tutorial-Menü öffnen',
   'tutorial.menu.title': 'Interaktive Einführung',
-  'tutorial.menu.subtitle': 'Vier kurze Praxismodule — jedes Thema lässt sich einzeln starten.',
+  'tutorial.menu.subtitle': 'Fünf kurze Praxismodule — jedes Thema lässt sich einzeln starten.',
   'tutorial.menu.completed': 'Fertig',
   'tutorial.menu.inProgress': 'Aktiv',
   'tutorial.menu.start': 'Starten',
@@ -25,7 +25,7 @@ export const deTutorial: Record<keyof typeof enTutorial, string> = {
   'tutorial.complete.title': 'Modul abgeschlossen',
   'tutorial.complete.body': 'Du hast „{module}“ abgeschlossen. Mach mit dem nächsten Modul weiter oder erkunde frei.',
   'tutorial.complete.nextModule': 'Weiter: {module}',
-  'tutorial.complete.allDone': 'Alle vier Module abgeschlossen! Du kannst jedes Modul im Tutorial-Menü neu starten.',
+  'tutorial.complete.allDone': 'Alle fünf Module abgeschlossen! Du kannst jedes Modul im Tutorial-Menü neu starten.',
   'tutorial.complete.overview': 'Alle Module',
   'tutorial.complete.close': 'Frei erkunden',
 
@@ -44,6 +44,10 @@ export const deTutorial: Record<keyof typeof enTutorial, string> = {
   'tutorial.module.snow.title': '4. Schnee & Tauwetter',
   'tutorial.module.snow.subtitle': 'Erlebe, wie warmer Regen Schnee schmilzt und den Abfluss verstärkt.',
   'tutorial.module.snow.duration': '~3 Min.',
+
+  'tutorial.module.ownmap.title': '5. Deine eigene Karte',
+  'tutorial.module.ownmap.subtitle': 'Eigene Karte zeichnen, einen echten Ort oder das Einzugsgebiet eines Bachs ausschneiden und Flüsse hereinfließen sehen.',
+  'tutorial.module.ownmap.duration': '~3 Min.',
 
   'tutorial.step.basics.1': 'Das ist ein Flusstal, 500 × 500 m groß, mit Wald oben und Feldern unten. Jeder Tropfen Wasser wird exakt bilanziert.',
   'tutorial.step.basics.2': 'Ziehen mit links dreht die Landschaft, das Mausrad zoomt. Probier’s aus!',
@@ -75,4 +79,13 @@ export const deTutorial: Record<keyof typeof enTutorial, string> = {
   'tutorial.step.snow.3': 'Starte. Warmer Regen schmilzt den Schnee zusätzlich und speist den Bach.',
   'tutorial.step.snow.4': 'Siehst du den kräftigen Anstieg in der Ganglinie? Schmelzwasser verstärkt den Regenabfluss.',
   'tutorial.step.snow.5': 'Leere hier den Schnee, setze danach zurück und vergleiche die Hochwasserspitze ohne Tauwetter.',
+
+  'tutorial.step.ownmap.1': 'Alles rund um deine Karte findest du im Tab „Karte“. „Neue Karte“ baut eine Landschaft in beliebiger Größe, deren Umriss du frei zeichnen kannst.',
+  'tutorial.step.ownmap.2': '„Echter Ort“ schneidet Gelände, Flüsse, Gebäude und Wetter aus einer Online-Karte aus. Zieh ein Rechteck oder eine beliebige Form um die Stelle, die du untersuchen willst.',
+  'tutorial.step.ownmap.3': '„Einzugsgebiet eines Bachs“: Klick auf einen Bach, und alles Land, das zu diesem Punkt entwässert, wird deine Karte. Mit dem Schieberegler teilst du es in kleinere Teilgebiete.',
+  'tutorial.step.ownmap.4': 'Flüsse, die über den Rand hereinfließen, bekommen einen geschätzten Zufluss (±30–50 %), den du durch einen eigenen Spitzenwert ersetzen kannst. Bei sehr großen Flüssen gibst du den Abfluss selbst ein.',
+  'tutorial.step.ownmap.5': 'Hier öffnest du eine gespeicherte Karte oder eine Geländedatei (GeoTIFF oder ASCII-Raster) – oder ziehst sie einfach auf das Feld. „Speichern“ sichert die ganze Karte samt Änderungen.',
+  'tutorial.step.ownmap.6': 'Öffne den Tab „Wetter“, um den Regen zu gestalten. Geschätzte Fluss-Zuflüsse passen sich deinem Regen automatisch an.',
+  'tutorial.step.ownmap.7': '„Unter die Erde schauen“ zeigt die Bodensäule unter jeder Stelle: Schichten, Porenwasser und Grundwasserspiegel.',
+  'tutorial.step.ownmap.8': 'Ein Bedienelement verloren? „Hilfe“ (oder die Fragezeichen-Taste) zeigt, wo alles ist, und führt dich direkt hin.',
 };

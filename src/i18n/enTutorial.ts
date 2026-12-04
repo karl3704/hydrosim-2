@@ -2,7 +2,7 @@ export const enTutorial = {
   'tutorial.topbar.button': 'Tutorial',
   'tutorial.topbar.aria': 'Open interactive tutorial menu',
   'tutorial.menu.title': 'Interactive Guide',
-  'tutorial.menu.subtitle': 'Four short hands-on modules — start any topic in any order.',
+  'tutorial.menu.subtitle': 'Five short hands-on modules — start any topic in any order.',
   'tutorial.menu.completed': 'Done',
   'tutorial.menu.inProgress': 'In progress',
   'tutorial.menu.start': 'Start',
@@ -23,7 +23,7 @@ export const enTutorial = {
   'tutorial.complete.title': 'Module Complete',
   'tutorial.complete.body': 'You finished “{module}”. Continue with the next module or explore freely.',
   'tutorial.complete.nextModule': 'Next: {module}',
-  'tutorial.complete.allDone': 'All four modules completed! You can replay any module from the Tutorial menu.',
+  'tutorial.complete.allDone': 'All five modules completed! You can replay any module from the Tutorial menu.',
   'tutorial.complete.overview': 'All Modules',
   'tutorial.complete.close': 'Explore Freely',
 
@@ -42,6 +42,10 @@ export const enTutorial = {
   'tutorial.module.snow.title': '4. Snow & Thaw',
   'tutorial.module.snow.subtitle': 'See how warm rain melts alpine snowpack and adds a second flood surge.',
   'tutorial.module.snow.duration': '~3 min',
+
+  'tutorial.module.ownmap.title': '5. Your Own Map',
+  'tutorial.module.ownmap.subtitle': 'Draw your own map, cut out a real place or a stream’s catchment, and see rivers flowing in.',
+  'tutorial.module.ownmap.duration': '~3 min',
 
   'tutorial.step.basics.1': 'This is a 500 × 500 m river valley with forest uphill and fields below. Every drop of water is tracked conservatively.',
   'tutorial.step.basics.2': 'Drag with the left mouse button to rotate the landscape, or scroll to zoom. Give it a try!',
@@ -73,4 +77,13 @@ export const enTutorial = {
   'tutorial.step.snow.3': 'Press Play. Warm rain melts the snowpack and adds extra water to the stream.',
   'tutorial.step.snow.4': 'Notice how the runoff curve builds strongly? Meltwater is joining the storm rainfall.',
   'tutorial.step.snow.5': 'Clear the snowpack here, then reset and run again to compare the peak without snowmelt.',
+
+  'tutorial.step.ownmap.1': 'Everything about your map lives in the Map tab. “New map” builds a landscape of any size and lets you draw its outline freely.',
+  'tutorial.step.ownmap.2': '“Real place” cuts out terrain, rivers, buildings and weather from an online map. Draw a box or any shape around the spot you want to study.',
+  'tutorial.step.ownmap.3': '“Catchment of a stream”: click a stream on the map and all the land that drains to that point becomes your map. Use the slider to split it into smaller parts.',
+  'tutorial.step.ownmap.4': 'Rivers that flow in over the edge get an estimated inflow (±30–50 %), which you can replace with your own peak. Very large rivers ask you to enter the discharge yourself.',
+  'tutorial.step.ownmap.5': 'Open a saved map or a terrain file (GeoTIFF or ASCII grid) here, or simply drop it onto the panel. “Save file” keeps your whole map, edits included.',
+  'tutorial.step.ownmap.6': 'Open the Weather tab to design the rain. Estimated river inflows follow your rain automatically.',
+  'tutorial.step.ownmap.7': '“Look underground” shows the soil column under any spot: layers, pore water and the water table.',
+  'tutorial.step.ownmap.8': 'Lost a control? Help (or the question-mark key) shows where everything is and points you straight to it.',
 } as const;

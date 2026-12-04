@@ -6,14 +6,16 @@ export interface MapActionRowProps {
   readonly label: string;
   readonly hint: string;
   readonly disabled?: boolean;
+  /** Optional tutorial anchor (see `TUTORIAL_ANCHOR_IDS`). */
+  readonly tutorialId?: string;
   readonly onClick: () => void;
 }
 
 /** One calm menu row of the Map home: icon, bold plain-language title, one-line hint. */
 export function MapActionRow(props: MapActionRowProps) {
-  const { findId, icon, label, hint, disabled = false, onClick } = props;
+  const { findId, icon, label, hint, disabled = false, onClick, tutorialId } = props;
   return (
-    <button type="button" className="hs-map-action" data-find={findId} disabled={disabled} onClick={onClick}>
+    <button type="button" className="hs-map-action" data-find={findId} data-tutorial-id={tutorialId} disabled={disabled} onClick={onClick}>
       <span className="hs-map-action-icon" aria-hidden="true">{icon}</span>
       <span className="hs-map-action-text">
         <span className="hs-map-action-label">{label}</span>

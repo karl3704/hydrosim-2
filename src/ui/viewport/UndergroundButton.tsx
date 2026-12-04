@@ -13,6 +13,7 @@ export function UndergroundButton(props: UndergroundButtonProps) {
       type="button"
       className="hs-btn hs-underground-btn"
       data-find="underground"
+      data-tutorial-id="underground"
       title={t('nav.underground.title')}
       onClick={onClick}
     >

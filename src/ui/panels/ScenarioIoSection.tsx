@@ -110,13 +110,13 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
     <section className="hs-section" data-find="mapHome">
       <h2 className="hs-section-title">{t('nav.map.title')}</h2>
       <div className="hs-map-actions">
-        <MapActionRow findId="newMap" icon={MapActionIcons.newMap} label={t('nav.map.new')}
+        <MapActionRow findId="newMap" tutorialId="map-new" icon={MapActionIcons.newMap} label={t('nav.map.new')}
           hint={t('nav.map.newHint')} onClick={() => setNewMapOpen(true)} />
-        <MapActionRow findId="onlineMap" icon={MapActionIcons.online} label={t('nav.map.online')}
+        <MapActionRow findId="onlineMap" tutorialId="map-online" icon={MapActionIcons.online} label={t('nav.map.online')}
           hint={t('nav.map.onlineHint')} onClick={() => { setOpenDataMode('shape'); setOpenDataOpen(true); }} />
-        <MapActionRow findId="catchment" icon={MapActionIcons.catchment} label={t('nav.map.catchment')}
+        <MapActionRow findId="catchment" tutorialId="map-catchment" icon={MapActionIcons.catchment} label={t('nav.map.catchment')}
           hint={t('nav.map.catchmentHint')} onClick={() => { setOpenDataMode('catchment'); setOpenDataOpen(true); }} />
-        <MapActionRow findId="openFile" icon={MapActionIcons.open} label={t('nav.map.open')}
+        <MapActionRow findId="openFile" tutorialId="map-file" icon={MapActionIcons.open} label={t('nav.map.open')}
           hint={t('nav.map.openHint')} onClick={() => fileInputRef.current?.click()} />
         <MapActionRow findId="saveFile" icon={MapActionIcons.save} label={t('nav.map.save')}
           hint={t('nav.map.saveHint')} disabled={!activeScenario} onClick={onExportJson} />

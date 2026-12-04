@@ -53,7 +53,7 @@ function extractDeclaredAnchorsFromUiSource(): Set<string> {
   const uiDir = path.resolve(process.cwd(), 'src/ui');
   const files = collectTsxFiles(uiDir);
   const found = new Set<string>();
-  const directAttrRe = /data-tutorial-id=["']([a-z0-9-]+)["']/g;
+  const directAttrRe = /(?:data-tutorial-id|tutorialId)=["']([a-z0-9-]+)["']/g;
   const exprAttrRe = /data-tutorial-id=\{([^}]+)\}/g;
   const quotedIdRe = /['"]([a-z0-9-]+)['"]/g;
 
@@ -145,16 +145,18 @@ describe('Modular Interactive Tutorial — Anchors, i18n, Events & Persistence',
       }
     }
 
-    expect(TUTORIAL_MODULES).toHaveLength(4);
+    expect(TUTORIAL_MODULES).toHaveLength(5);
     expect(getStepsForModule('basics')).toHaveLength(7);
     expect(getStepsForModule('landscape')).toHaveLength(5);
     expect(getStepsForModule('defences')).toHaveLength(10);
     expect(getStepsForModule('snow')).toHaveLength(5);
     expect(getNextTutorialModule('basics')?.id).toBe('landscape');
-    expect(getNextTutorialModule('snow')).toBeNull();
+    expect(getStepsForModule('ownmap')).toHaveLength(8);
+    expect(getNextTutorialModule('snow')?.id).toBe('ownmap');
+    expect(getNextTutorialModule('ownmap')).toBeNull();
   });
 
-  it('has strict EN/DE key parity and concise <= 2 sentence step copy across all 4 modules', () => {
+  it('has strict EN/DE key parity and concise <= 2 sentence step copy across all 5 modules', () => {
     const enKeys = Object.keys(enTutorial).sort();
     const deKeys = Object.keys(deTutorial).sort();
     expect(deKeys).toEqual(enKeys);

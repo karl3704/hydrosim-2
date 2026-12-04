@@ -182,6 +182,7 @@ export function TopBar(props: TopBarProps) {
           type="button"
           className="hs-btn hs-btn-ghost"
           onClick={onOpenHelp}
+          data-tutorial-id="help"
           aria-label={t('help.aria')}
           title={t('help.aria')}
         >

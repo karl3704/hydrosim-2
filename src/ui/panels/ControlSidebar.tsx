@@ -101,7 +101,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
             key={tab}
             type="button"
             role="tab"
-            data-tutorial-id={tab === 'editor' ? 'tab-editor' : undefined}
+            data-tutorial-id={tab === 'editor' ? 'tab-editor' : tab === 'storm' ? 'tab-storm' : undefined}
             aria-selected={activeTab === tab}
             title={t(`nav.intro.${tab}`)}
             className={`hs-tab ${activeTab === tab ? 'is-active' : ''}`}

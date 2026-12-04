@@ -4,13 +4,14 @@ import { type PresetId } from '../../presets/presetRegistry';
 import { type HydrographLimbPhase } from '../charts/hydrographMetrics';
 import { type EditorToolId } from '../editor/editorTypes';
 
-export type TutorialModuleId = 'basics' | 'landscape' | 'defences' | 'snow';
+export type TutorialModuleId = 'basics' | 'landscape' | 'defences' | 'snow' | 'ownmap';
 
 export const TUTORIAL_MODULE_IDS: readonly TutorialModuleId[] = [
   'basics',
   'landscape',
   'defences',
   'snow',
+  'ownmap',
 ] as const;
 
 export type TutorialSidebarTabId = 'scenarios' | 'editor' | 'storm' | 'impact';
@@ -35,6 +36,13 @@ export const TUTORIAL_ANCHOR_IDS = [
   'roi-bcr',
   'roi-period',
   'snow-clear',
+  'map-new',
+  'map-online',
+  'map-catchment',
+  'map-file',
+  'tab-storm',
+  'underground',
+  'help',
 ] as const;
 
 export type TutorialAnchorId = (typeof TUTORIAL_ANCHOR_IDS)[number];
@@ -68,6 +76,13 @@ export const TUTORIAL_ANCHOR_LOCATIONS: Readonly<Record<TutorialAnchorId, Tutori
   'roi-bcr': { region: 'sidebar', requiredTab: 'impact', requiresRoiDetails: true },
   'roi-period': { region: 'sidebar', requiredTab: 'impact', requiresRoiDetails: true },
   'snow-clear': { region: 'sidebar', requiredTab: 'impact' },
+  'map-new': { region: 'sidebar', requiredTab: 'scenarios' },
+  'map-online': { region: 'sidebar', requiredTab: 'scenarios' },
+  'map-catchment': { region: 'sidebar', requiredTab: 'scenarios' },
+  'map-file': { region: 'sidebar', requiredTab: 'scenarios' },
+  'tab-storm': { region: 'sidebar' },
+  underground: { region: 'viewport' },
+  help: { region: 'topbar' },
 };
 
 export type TutorialEvent =

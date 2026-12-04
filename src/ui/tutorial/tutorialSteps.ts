@@ -3,6 +3,7 @@ import {
   type TutorialModuleSpec,
   type TutorialStep,
 } from './tutorialTypes';
+import { OWN_MAP_MODULE, OWN_MAP_STEPS } from './tutorialStepsOwnMap';
 
 export const TUTORIAL_MODULES: readonly TutorialModuleSpec[] = [
   {
@@ -45,6 +46,7 @@ export const TUTORIAL_MODULES: readonly TutorialModuleSpec[] = [
     defaultSpeed: 300,
     startPaused: true,
   },
+  OWN_MAP_MODULE,
 ] as const;
 
 export const TUTORIAL_STEPS: readonly TutorialStep[] = [
@@ -270,6 +272,9 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     advanceOn: { type: 'snow_cleared' },
     prerequisite: { openSidebar: true, tab: 'impact' },
   },
+
+  // Module 5 — Your Own Map (~3 min, v3 tour: map shapes, real places, catchments, river inflow)
+  ...OWN_MAP_STEPS,
 ] as const;
 
 export function getTutorialModuleSpec(moduleId: TutorialModuleId): TutorialModuleSpec {
