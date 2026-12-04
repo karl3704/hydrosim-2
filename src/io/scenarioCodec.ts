@@ -4,6 +4,7 @@ import { validateHyetograph } from '../core/hydro/hyetograph';
 import { validateGridConfig, type GridConfig } from '../core/state/arena';
 import { VEGETATION_SPECS, type Season } from '../core/state/vegetationSpecs';
 import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from './rasterEncoding';
+import { validateScenarioDomain } from './scenarioDomain';
 import { extractScenarioFromArena, type ScenarioExtractMetadata } from './scenarioExtract';
 import { hydrateScenarioToArena, type HydratedScenario } from './scenarioHydrate';
 import {
@@ -150,6 +151,7 @@ export function validateScenarioFileV1(raw: unknown): ScenarioFileV1 {
   validateWaterTableInit(raw.waterTableInit);
   validateV2Data(raw.v2Data, grid);
   validateProvenance(raw.provenance);
+  validateScenarioDomain(raw.domain, grid);
 
   return raw as unknown as ScenarioFileV1;
 }

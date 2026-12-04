@@ -69,7 +69,7 @@ export class SimEngine {
     }
     if (config.buildings && config.buildings.length > 0) this.buildingSystem = createBuildingSystem(this.arena, config.buildings);
     this.ledger = createEngineMassLedger(this.arena, this.buildingSystem);
-    this.compiledBoundaries = compileBoundaries(this.arena.config, config.boundaries ?? []);
+    this.compiledBoundaries = compileBoundaries(this.arena.config, config.boundaries ?? [], this.arena.domain.state?.mask);
     if (config.backend) this.initBackend(config.backend, config.boundaries ?? []);
     this.compiledHyetograph = compileHyetograph(config.hyetograph ?? EMPTY_HYETOGRAPH, config.defaultTempC ?? 18);
     this.setGauges(config.gauges ?? []);
@@ -134,7 +134,7 @@ export class SimEngine {
   resetGaugeStats(): void { this.gaugeStats = this.compiledGauges.map((g) => createGaugeHydrographStats(g.id)); }
 
   setBoundaries(boundaries: readonly BoundarySpec[]): void {
-    this.compiledBoundaries = compileBoundaries(this.arena.config, boundaries);
+    this.compiledBoundaries = compileBoundaries(this.arena.config, boundaries, this.arena.domain.state?.mask);
     if (this.cfg.backend) this.initBackend(this.cfg.backend, boundaries);
   }
 

@@ -12,6 +12,7 @@ import {
   type MassBalanceLedger, type StorageBreakdown,
 } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
+import { countDomainCells, meanDomainElevation } from '../state/domainMask';
 import { activateAllTiles, countActiveTiles, rebuildActiveTiles, type WetTileScanner } from '../state/tileMask';
 import { stepInfiltration, type InfiltrationParams, type SubsurfaceCarryState } from '../subsurface/infiltration';
 import { stepLateralFlow, type LateralFlowParams, type LateralFlowWorkspace } from '../subsurface/lateralFlow';
@@ -104,10 +105,7 @@ export function reconcileEngineMassBalance(
   return storage;
 }
 
-export interface StepWindowPlan {
-  readonly dtCap: number;
-  readonly dryFastForward: boolean;
-}
+export interface StepWindowPlan { readonly dtCap: number; readonly dryFastForward: boolean }
 
 export interface StepWindowInputs {
   readonly arena: SimStateArena; readonly boundaries: CompiledBoundaries; readonly hyetograph: CompiledHyetograph;
@@ -162,14 +160,16 @@ export function applyDirectRainfall(
 ): number {
   const { cellCount, h } = arena;
   const { hCarry, hPrev } = carry;
+  const dm = arena.domain.state?.mask ?? null; // map shape: no rain outside (Session 25.1)
   for (let i = 0; i < cellCount; i++) {
+    if (dm !== null && dm[i] === 0) continue;
     const hCur = h[i] ?? 0;
     const hExact = (hCur === (hPrev[i] ?? 0) ? hCur + (hCarry[i] ?? 0) : hCur) + rainDepthM;
     const hNext = Math.fround(hExact);
     h[i] = hNext; hPrev[i] = hNext; hCarry[i] = hExact - hNext;
   }
   activateAllTiles(arena.activeTiles);
-  const rainM3 = rainDepthM * cellCount * arena.config.dx * arena.config.dx;
+  const rainM3 = rainDepthM * countDomainCells(arena) * arena.config.dx * arena.config.dx;
   recordMassFluxes(ledger, { rainM3 });
   return rainM3;
 }
@@ -237,9 +237,7 @@ export function runSlowFlush(
     let etTempC = meanTempC;
     if (snowParams?.refElevationM !== undefined && arena.cellCount > 0) {
       const sp = resolveSnowParams(snowParams);
-      let zSum = 0;
-      for (let i = 0; i < arena.cellCount; i++) zSum += arena.z[i] ?? 0;
-      etTempC = meanTempC - sp.lapseRateCPerM * (zSum / arena.cellCount - sp.refElevationM);
+      etTempC = meanTempC - sp.lapseRateCPerM * (meanDomainElevation(arena) - sp.refElevationM);
     }
     stepEvapotranspiration(arena, dtSlowSec, etTempC, season, {
       params: etParams, ledger, subsurfaceCarry, canopyCarry, reconcileLedger: false,

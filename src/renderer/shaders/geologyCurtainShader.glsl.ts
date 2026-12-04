@@ -74,6 +74,8 @@ void main() {
 
   int nLayers = max(1, min(MAX_CURTAIN_LAYERS, int(round(uLayerCount))));
   int maxL = nLayers - 1;
+  // Free map shape (Session 25.1): edge columns outside the map carry zero depth -> no curtain there.
+  if (uHasLayerDepths > 0.5 && sampleCumulativeDepth(c0, c1, fx, maxL) < 1e-4) discard;
   int l0 = maxL;
   int l1 = maxL;
   float fy = 1.0;

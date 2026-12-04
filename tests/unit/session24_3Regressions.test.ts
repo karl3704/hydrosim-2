@@ -30,10 +30,10 @@ function elevation(scn: ReturnType<typeof buildBlankScenario>): Float32Array {
 }
 
 describe('Session 24.3 (a): size planning, snapping and RAM / speed hint', () => {
-  it('snaps both sides to whole blocks of 16 cells and clamps to 32..1024 cells', () => {
+  it('snaps both sides to whole blocks of 16 cells and clamps to 32..2048 cells (Session 25.1: device budget, not a fixed cap)', () => {
     expect(snapBlankMapSize(1000, 4)).toBe(1024);
     expect(snapBlankMapSize(1, 4)).toBe(128);
-    expect(snapBlankMapSize(1_000_000, 4)).toBe(4096);
+    expect(snapBlankMapSize(1_000_000, 4)).toBe(8192);
     expect(snapBlankMapSize(Number.NaN, 2)).toBe(64);
     for (const dx of BLANK_CELL_SIZES_M) {
       for (const raw of [37, 250, 777, 3333]) {
@@ -220,7 +220,7 @@ describe('Session 24.3 (e): EN/DE copy and wizard markup', () => {
       expect(en).toHaveProperty(`panel.newMap.terrain.${kind}.hint`);
     }
     for (const c of BLANK_CELL_SIZES_M) expect(de).toHaveProperty(`panel.newMap.cell.${c}`);
-    for (const tier of ['comfortable', 'moderate', 'heavy']) expect(de).toHaveProperty(`panel.newMap.tier.${tier}`);
+    for (const tier of ['smooth', 'ok', 'slow']) expect(de).toHaveProperty(`panel.budget.speed.${tier}`);
   });
 
   it.each(['en', 'de'] as const)('renders a calm wizard with all landscapes and a Pi-5 hint (%s)', (locale: Locale) => {
@@ -228,7 +228,8 @@ describe('Session 24.3 (e): EN/DE copy and wizard markup', () => {
     const html = renderToStaticMarkup(createElement(NewMapDialog, { open: false, locale, t, hasUnsavedEdits: true, onClose: () => undefined, onCreate: () => undefined }));
     for (const kind of BLANK_TERRAIN_KINDS) expect(html).toContain(t(`panel.newMap.terrain.${kind}`));
     expect(html).toContain(t('panel.newMap.unsaved'));
-    expect(html).toContain(t('panel.newMap.tier.comfortable', { mb: html.match(/about (\d+) MB|etwa (\d+) MB/)?.[1] ?? html.match(/etwa (\d+) MB/)![1]! }));
+    expect(html).toMatch(locale === 'de' ? /Braucht etwa \d+ MB/ : /Needs about \d+ MB/);
+    expect(html).toContain(t('panel.outline.mode.freehand'));
     expect(html).toContain('256 × 256');
     expect(html).not.toMatch(/NaN|undefined|\{[a-z]+\}/);
   });

@@ -12,6 +12,16 @@ export interface TerrainOneShotBuffers {
   readonly edgeLayerDepthM: Float32Array;
 }
 
+/** Landuse sentinel for cells outside a free map shape (renderer discards them; Session 25.1). */
+export const OUTSIDE_MAP_LANDUSE = 255;
+
+function packLanduseWithDomain(arena: SimStateArena): Uint8Array {
+  const out = new Uint8Array(arena.landuseId);
+  const mask = arena.domain.state?.mask;
+  if (mask) for (let i = 0; i < out.length; i++) if (mask[i] === 0) out[i] = OUTSIDE_MAP_LANDUSE;
+  return out;
+}
+
 /** Packs one-shot elevation, landuse, topsoil material ID, river channel mask, and edge stratigraphy depths. */
 export function packTerrainOneShotBuffers(
   arena: SimStateArena,
@@ -24,7 +34,7 @@ export function packTerrainOneShotBuffers(
   packEdgeLayerDepths(arena, edgeLayerDepthM);
   return {
     elevation: new Float32Array(arena.z),
-    landuse: new Uint8Array(arena.landuseId),
+    landuse: packLanduseWithDomain(arena),
     topSoilMaterial: new Uint8Array(arena.layerMatId.subarray(0, arena.cellCount)),
     channelMask: packChannelMask(arena, persistedChannelMask, scenarioId),
     edgeLayerDepthM,

@@ -128,6 +128,7 @@ ${OVERLAY_LAYER_GLSL_CHUNK}
 void main() {
   vec3 normal = normalize(vNormal);
   vec4 baseSample = texture(uBaseColorTex, vUv);
+  if (baseSample.a < 0.5) discard; // outside a free map shape (Session 25.1)
   vec3 albedo = baseSample.rgb;
 
   // Procedural world-space micro-noise for organic surface detail at close range

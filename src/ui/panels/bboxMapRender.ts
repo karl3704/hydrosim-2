@@ -70,13 +70,35 @@ export interface RenderBboxMapParams {
   readonly center: readonly [number, number];
   readonly tileZ: number;
   readonly activeBbox: GeoBbox;
+  /** Optional free polygon (Session 25.1) and the corners of a polygon being drawn, both [lon, lat]. */
+  readonly activeShape?: readonly (readonly [number, number])[] | null;
+  readonly draftShape?: readonly (readonly [number, number])[];
   readonly tileCache: Map<string, CachedMapTile>;
   readonly onTileLoaded: () => void;
 }
 
+/** Strokes a polygon (closed & filled) or an open draft with corner dots, in canvas pixels. */
+function drawShapePath(ctx: CanvasRenderingContext2D, pts: readonly (readonly [number, number])[], closed: boolean): void {
+  if (pts.length === 0) return;
+  ctx.save();
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  if (closed) { ctx.closePath(); ctx.fillStyle = 'rgba(22, 96, 136, 0.22)'; ctx.fill(); }
+  else ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = '#166088'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.setLineDash([]);
+  if (!closed) {
+    pts.forEach(([x, y], i) => {
+      ctx.beginPath(); ctx.arc(x, y, i === 0 ? 5 : 3, 0, Math.PI * 2);
+      ctx.fillStyle = i === 0 ? '#ffffff' : '#166088'; ctx.fill(); ctx.strokeStyle = '#0f4c6c'; ctx.lineWidth = 1.5; ctx.stroke();
+    });
+  }
+  ctx.restore();
+}
+
 /** Paints offline Swiss graticule, cached OSM slippy tiles, active BBox frame, and metric scale bar. */
 export function renderBboxMap(params: RenderBboxMapParams): void {
-  const { ctx, center, tileZ, activeBbox, tileCache, onTileLoaded } = params;
+  const { ctx, center, tileZ, activeBbox, activeShape, draftShape, tileCache, onTileLoaded } = params;
   const centerTx = lonToTileX(center[0], tileZ);
   const centerTy = latToTileY(center[1], tileZ);
   drawGraticule(ctx, centerTx, centerTy, tileZ);
@@ -120,11 +142,20 @@ export function renderBboxMap(params: RenderBboxMapParams): void {
   const rw = Math.max(2, rx1 - rx0);
   const rh = Math.max(2, ry1 - ry0);
 
+  const hasShape = !!activeShape && activeShape.length >= 3;
   ctx.fillStyle = 'rgba(22, 96, 136, 0.18)';
-  ctx.fillRect(rx0, ry0, rw, rh);
+  if (!hasShape) ctx.fillRect(rx0, ry0, rw, rh);
   ctx.strokeStyle = '#166088';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = hasShape ? 1 : 2;
+  if (hasShape) ctx.setLineDash([4, 4]);
   ctx.strokeRect(rx0, ry0, rw, rh);
+  ctx.setLineDash([]);
+  const toPx = (p: readonly [number, number]): readonly [number, number] => [
+    (lonToTileX(p[0], tileZ) - centerTx) * MAP_TILE_PX + MAP_LOGICAL_W * 0.5,
+    (latToTileY(p[1], tileZ) - centerTy) * MAP_TILE_PX + MAP_LOGICAL_H * 0.5,
+  ];
+  drawShapePath(ctx, hasShape ? activeShape.map(toPx) : [], true);
+  drawShapePath(ctx, (draftShape ?? []).map(toPx), false);
 
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = '#0f4c6c';

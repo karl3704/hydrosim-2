@@ -77,6 +77,10 @@ Each `(cell, layer)` stores its own editable `thickness dz [m]`, `materialId [u8
   - `CLOSED_WALL` (`'wall'`): reflective zero-flux boundary.
   - `INFLOW_HYDROGRAPH` (`'inflow'`): prescribed discharge `Q(t)` distributed across wet channel cells at boundary, tracked in `cumInflow`.
   - `FIXED_STAGE` (`'fixed_stage'`): prescribed water level `η_bc(t)` (coastal/tidal/lake boundary), net exchange tracked in `cumInflow`/`cumOutflow`.
+- **Map domain mask (free map shapes, Session 25.1, `src/core/state/domainMask.ts`):** a per-cell 0/1 mask on the rectangular grid. Outside cells are inert (`h = q = 0`, canopy/snow 0, every soil layer `θ = 0`, `Ks = 0` → no rain, no storage, no lateral/vertical flow) and their 16×16 tiles are never visited unless they hold map or ring cells (provably dry → bit-identical skip). The outline is either
+  - `'wall'`: faces between inside and outside cells get a sub-grid barrier crest `+∞` → the unchanged Audusse/HLL kernel returns zero mass flux plus the hydrostatic wall pressure `½ g h²` (Lake-at-Rest preserved), or
+  - `'outfall'`: outside cells 4-adjacent to the map ("ring") act like a `free_outfall` ghost along the outline — after each SWE step their water (exact Kahan volume `h + carry`) is removed and booked as `cumOutflow`. The real outside terrain stays in `z`, so water leaves only where the land falls away (Audusse `z_face = max(z_L, z_R)`). Soil water never crosses the outline.
+  Rectangle boundary segments on outside edge cells compile to inert walls (inflow is redistributed over the inside cells of its segment). An all-inside mask installs nothing → physics bit-identical to an unmasked map; with a mask the TypeScript and WebAssembly backends stay bit-identical (no kernel changes).
 - **Virtual Gauging Stations:** User/preset transect of grid faces computing exact instantaneous discharge `Q_gauge(t) = Σ (F_h_face · dx) [m³/s]` for the live **Storm Hydrograph** (Lag Time, Peak Discharge, Rising/Falling Limb).
 
 ---

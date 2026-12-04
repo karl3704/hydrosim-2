@@ -1,3 +1,5 @@
+import { createDomainSlot, type DomainSlot } from './domainTypes';
+
 export const TILE_SIZE = 16 as const;
 export const MIN_SUBSURFACE_LAYERS = 5;
 export const MAX_SUBSURFACE_LAYERS = 10;
@@ -58,6 +60,8 @@ export interface SimStateArena {
   readonly scratchFluxQy: Float32Array;
   /** Allocator that placed the SWE hot fields (e.g. WebAssembly linear memory); absent = plain heap arrays. */
   readonly sweAllocator?: ArenaFieldAllocator;
+  /** Map shape (Session 25.1, `domainMask.ts`): `domain.state === null` = the whole rectangle is the map. */
+  readonly domain: DomainSlot;
 }
 
 /**
@@ -110,13 +114,9 @@ export function createGridConfig(input: GridConfigInput): GridConfig {
   return config;
 }
 
-export function cellIndex(nx: number, x: number, y: number): number {
-  return y * nx + x;
-}
+export function cellIndex(nx: number, x: number, y: number): number { return y * nx + x; }
 
-export function layerIndex(cellCount: number, layer: number, cellIdx: number): number {
-  return layer * cellCount + cellIdx;
-}
+export function layerIndex(cellCount: number, layer: number, cellIdx: number): number { return layer * cellCount + cellIdx; }
 
 export function barrierXIndex(nx: number, faceX: number, y: number): number {
   return y * (nx + 1) + faceX;
@@ -136,13 +136,10 @@ export function createSimStateArena(configInput: GridConfig, allocator?: ArenaFi
 
   const manningN = f32(cellCount);
   manningN.fill(DEFAULT_MANNING_N);
-
   const barrierX = f32((nx + 1) * ny);
   barrierX.fill(NO_BARRIER);
-
   const barrierY = f32(nx * (ny + 1));
   barrierY.fill(NO_BARRIER);
-
   const buildingId = new Int32Array(cellCount);
   buildingId.fill(NO_BUILDING);
 
@@ -174,6 +171,7 @@ export function createSimStateArena(configInput: GridConfig, allocator?: ArenaFi
     scratchFluxQx: f32(cellCount),
     scratchFluxQy: f32(cellCount),
     ...(allocator ? { sweAllocator: allocator } : {}),
+    domain: createDomainSlot(),
   });
 }
 

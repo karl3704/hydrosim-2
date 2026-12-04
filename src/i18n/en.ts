@@ -2,6 +2,7 @@ import { enCore } from './enCore';
 import { enEditor } from './enEditor';
 import { enInspector } from './enInspector';
 import { enMap } from './enMap';
+import { enMapShape } from './enMapShape';
 import { enNewMap } from './enNewMap';
 import { enOpenData } from './enOpenData';
 import { enTutorial } from './enTutorial';
@@ -12,6 +13,7 @@ export const en = {
   ...enEditor,
   ...enInspector,
   ...enMap,
+  ...enMapShape,
   ...enNewMap,
   ...enOpenData,
   ...enV2,

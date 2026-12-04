@@ -17,6 +17,7 @@ import { VEGETATION_SPECS } from '../core/state/vegetationSpecs';
 import { initializeWaterTable, type WaterTableInitResult } from '../core/subsurface/waterTableInit';
 import { syncVegetationSeason } from '../core/vegetation/interception';
 import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from './rasterEncoding';
+import { applyScenarioDomain } from './scenarioDomain';
 import { type ScenarioFileV1 } from './scenarioTypes';
 
 export interface HydratedScenario {
@@ -154,6 +155,8 @@ export function hydrateScenarioToArena(scenario: ScenarioFileV1, options: Hydrat
     });
   }
 
+  // Map shape last: empties & seals outside cells after the initial water table (Session 25.1).
+  applyScenarioDomain(arena, scenario);
   rebuildActiveTiles(arena, { wetEps: 0, halo: 'cardinal' });
   return { arena, waterTableResult };
 }

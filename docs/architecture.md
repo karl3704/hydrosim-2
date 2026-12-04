@@ -20,6 +20,7 @@ Dependencies are strictly acyclic (`ui → worker/renderer/io/i18n`, `worker →
 | | `vegetation/interception.ts`, `vegetation/evapotranspiration.ts` | Canopy interception (`LAI`, season), root macropore multiplier, root water uptake, Hargreaves/Priestley-Taylor ET. |
 | | `hydro/boundaries.ts`, `hydro/gauges.ts`, `hydro/hyetograph.ts`, `hydro/massBalance.ts` | Boundary fluxes, virtual gauging station discharge `Q(t)`, rainfall timeline, `Float64` global mass ledger. |
 | | `v2/buildings.ts`, `v2/damage.ts`, `v2/snow.ts` *(v2)* | Building blockage, virtual cellar storage, `h·v` collapse, EU-JRC damage with uncertainty bands, degree-day/RoS snowmelt. |
+| | `state/domainMask.ts`, `state/domainTypes.ts` *(25.1)* | Free map shapes: per-cell mask on the rectangle, `+∞` sub-grid walls or a draining ring on the outline, inert outside cells, tile filter — zero SWE-kernel changes, so TS/WASM parity is automatic. |
 | | `engine/simEngine.ts`, `engine/computeBackend.ts`, `engine/wasmSweBackend.ts`, `engine/wasm/*` | Orchestrates multi-rate operator splitting via `ComputeBackend`. Session 25: `WasmSweBackend` = the same tiled orchestration as `CpuTsBackend` with the five O(N) SWE kernels (+ wet-tile scan) emitted at runtime as WebAssembly by a ~150-line in-repo encoder (`wasmBinary.ts`, `wasmDsl.ts`; no toolchain, no `.wasm` asset). Bit-identical to TypeScript (proven per preset), default in the Worker with automatic `cpu-ts` fallback. |
 | **`src/worker/`** | `simWorker.ts`, `workerClient.ts`, `framePacker.ts` | Runs `SimEngine` off-main-thread; double-buffered `Transferable` frame swap & typed command RPC. |
 | **`src/renderer/`** *(Replaceable WebGL2)* | `sceneManager.ts`, `cameraRig.ts` | Three.js WebGL2 context, lighting, orbit/pan controls, Pi-5 quality tiers. |
@@ -45,6 +46,8 @@ Dependencies are strictly acyclic (`ui → worker/renderer/io/i18n`, `worker →
 ---
 
 ## 4. Memory Budget (Client Browser + Pi 5 Targets)
+**Session 25.1:** fixed size caps were replaced by a per-device estimate (`src/presets/deviceBudget.ts`, shown by `BudgetHints` in the new-map wizard and the online-map preview): memory from `estimateArenaByteLength` + ~140 B/cell render/transfer buffers + 60 MB app vs. 25 % of `navigator.deviceMemory`; speed ≈ 45× · (65 536 / effective cells)^0.8 · cell-size and CPU-class factors, where effective cells = 0.6 · rectangle + 0.4 · map cells (rain/soil loops still visit the whole rectangle). Honest EN/DE warnings, a suggested cell/grid size, and always an override. The table below remains the reference for the arena itself.
+
 Assumes 6 default subsurface layers (and 10-layer max ceiling) storing `thickness, porosity, ks, theta` (`Float32`) + `materialId` (`Uint8`) = `17 B/cell/layer`:
 
 | Grid Preset | Cells | SWE + Terrain + Barriers + Veg (~56 B/cell) | Subsurface 6 Layers | Subsurface 10 Layers | Render Buffers + WebGL2 Textures | Total Est. (6L / 10L) | Target Hardware |

@@ -45,9 +45,10 @@ function writeEdgeDepthColumn(
 ): void {
   const { nLayers } = arena.config;
   const { cellCount, layerDz } = arena;
+  const outside = arena.domain.state?.mask[cellIdx] === 0; // free map shape: no curtain there (Session 25.1)
   let cumulativeM = 0;
   for (let l = 0; l < nLayers; l++) {
-    const dz = layerDz[layerIndex(cellCount, l, cellIdx)] ?? 0;
+    const dz = outside ? 0 : (layerDz[layerIndex(cellCount, l, cellIdx)] ?? 0);
     cumulativeM += dz > 0 ? dz : 0;
     outDepthsM[l * totalCols + col] = Math.fround(cumulativeM);
   }

@@ -11,7 +11,13 @@ import {
   type BlankMapSpec,
   type BlankTerrainKind,
 } from '../../presets/blankScenario';
+import { generateBlankElevation } from '../../presets/blankTerrain';
+import { estimateDeviceBudget, readDeviceProfile, suggestCellSize } from '../../presets/deviceBudget';
+import { type DomainEdgeMode } from '../../core/state/domainTypes';
+import { polygonArea, type PolygonPoint } from '../../io/polygonMask';
+import { BudgetHints } from './BudgetHints';
 import { NewMapTerrainCards } from './NewMapTerrainCards';
+import { OutlinePad } from './OutlinePad';
 
 export interface NewMapDialogProps {
   readonly open: boolean;
@@ -47,6 +53,9 @@ export function NewMapDialog(props: NewMapDialogProps) {
   const [seed, setSeed] = useState(1);
   const [soil, setSoil] = useState<RegionalSoilProfileId>('alluvialValley');
   const [cover, setCover] = useState<BlankLandCover>('grass');
+  const [outline, setOutline] = useState<readonly PolygonPoint[] | null>(null);
+  const [edge, setEdge] = useState<DomainEdgeMode>('outfall');
+  const device = useMemo(() => readDeviceProfile(typeof navigator !== 'undefined' ? navigator as unknown as { deviceMemory?: number; hardwareConcurrency?: number } : undefined), []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -58,6 +67,19 @@ export function NewMapDialog(props: NewMapDialogProps) {
 
   const plan = useMemo(() => safePlan(width, length, cellSizeM), [width, length, cellSizeM]);
   const snapInputs = (): void => { if (plan) { setWidth(String(plan.widthM)); setLength(String(plan.lengthM)); } };
+  const mapFraction = outline ? Math.min(1, Math.max(0.02, Math.abs(polygonArea(outline)))) : 1;
+  const budget = useMemo(() => (plan ? estimateDeviceBudget(
+    { nx: plan.nx, ny: plan.ny, dx: plan.dx, mapCells: Math.round(plan.cellCount * mapFraction) }, device) : null),
+  [plan, mapFraction, device]);
+  const suggestedCell = useMemo(() => (plan
+    ? suggestCellSize(plan.widthM, plan.lengthM, BLANK_CELL_SIZES_M, device, mapFraction) as BlankCellSizeM : null),
+  [plan, mapFraction, device]);
+  const relief = useMemo(() => {
+    if (!plan) return null;
+    const pnx = 128; const pny = Math.max(8, Math.round((128 * plan.lengthM) / plan.widthM));
+    return { data: generateBlankElevation(terrain, pnx, pny, plan.widthM / pnx, seed), width: pnx, height: pny };
+  }, [plan, terrain, seed]);
+  const overBudget = budget !== null && (budget.warnings.includes('memory_over') || budget.warnings.includes('too_large'));
 
   const handleCreate = (): void => {
     if (!plan) return;
@@ -65,6 +87,7 @@ export function NewMapDialog(props: NewMapDialogProps) {
       name: name.trim() || (locale === 'de' ? 'Meine Karte' : 'My map'),
       widthM: plan.widthM, lengthM: plan.lengthM, cellSizeM, terrain, seed, soil, landCover: cover,
       idSuffix: Date.now().toString(36),
+      ...(outline ? { outline, outlineEdge: edge } : {}),
     });
     onClose();
   };
@@ -113,11 +136,19 @@ export function NewMapDialog(props: NewMapDialogProps) {
               <p className="hs-helper-text">
                 {t('panel.newMap.sizeSnapped', { width: fmt(plan.widthM, locale), length: fmt(plan.lengthM, locale), grid: `${plan.nx} × ${plan.ny}` })}
               </p>
-              <p className={`hs-helper-text hs-newmap-tier is-${plan.tier}`}>
-                {t(`panel.newMap.tier.${plan.tier}`, { mb: fmt(Math.max(1, Math.round(plan.arenaMegabytes)), locale) })}
-              </p>
+              {budget ? (
+                <BudgetHints t={t} locale={locale} estimate={budget} device={device}
+                  suggestion={suggestedCell !== null && suggestedCell !== cellSizeM
+                    ? { label: t('panel.budget.useCell', { m: suggestedCell }), onApply: () => setCellSizeM(suggestedCell) } : null} />
+              ) : null}
             </>
           ) : null}
+        </div>
+
+        <div className="hs-newmap-field" data-tutorial-id="newmap-outline">
+          <span className="hs-newmap-label">{t('panel.outline.label')}</span>
+          <OutlinePad t={t} aspect={plan ? plan.widthM / plan.lengthM : 1} relief={relief}
+            outline={outline} edge={edge} onChange={setOutline} onEdgeChange={setEdge} />
         </div>
 
         <div className="hs-newmap-field">
@@ -140,11 +171,13 @@ export function NewMapDialog(props: NewMapDialogProps) {
           </label>
         </div>
 
-        <p className="hs-helper-text">{t('panel.newMap.note')}</p>
+        <p className="hs-helper-text">{t(outline ? 'panel.newMap.noteOutline' : 'panel.newMap.note')}</p>
 
         <footer className="hs-opendata-foot">
           <button type="button" className="hs-btn" onClick={onClose}>{t('panel.newMap.cancel')}</button>
-          <button type="button" className="hs-btn hs-btn-primary" disabled={!plan} onClick={handleCreate}>{t('panel.newMap.create')}</button>
+          <button type="button" className="hs-btn hs-btn-primary" disabled={!plan} onClick={handleCreate}>
+            {t(overBudget ? 'panel.newMap.createAnyway' : 'panel.newMap.create')}
+          </button>
         </footer>
       </div>
     </dialog>

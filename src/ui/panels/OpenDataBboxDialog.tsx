@@ -23,6 +23,7 @@ import {
 import { type BboxMapMode } from './BboxMapCanvas';
 import { OpenDataMapStage, type OpenDataErrorKey } from './OpenDataMapStage';
 import { OpenDataStagedPreview } from './OpenDataStagedPreview';
+import { useOpenDataShape } from './useOpenDataShape';
 import { useOpenDataSoil } from './useOpenDataSoil';
 
 export interface OpenDataBboxDialogProps {
@@ -33,7 +34,7 @@ export interface OpenDataBboxDialogProps {
   readonly onConfirmImport: (dem: RawDemGrid, options: LidarImportOptions) => void;
 }
 
-const GRID_SIZES = [128, 256, 512] as const;
+const GRID_SIZES = [128, 256, 512, 1024] as const;
 const DEFAULT_PRESET: OpenDataRegionPreset = OPEN_DATA_REGION_PRESETS[0]!;
 const DEFAULT_STORM_HINT = OPEN_DATA_HISTORICAL_STORM_HINTS[DEFAULT_PRESET.id] ?? { startDate: '2021-07-14', endDate: '2021-07-15' };
 
@@ -92,6 +93,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   const [meteoError, setMeteoError] = useState<string | null>(null);
   const soilCenter = useMemo(() => (fetched ? { lat: fetched.metrics.centerLat, lon: fetched.metrics.centerLon } : null), [fetched]);
   const soil = useOpenDataSoil(soilCenter);
+  const shapeState = useOpenDataShape();
 
   const resetEnrichment = (): void => {
     osmAbortRef.current?.abort();
@@ -128,7 +130,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
     const m = computeBboxMetrics(preset.bbox);
     const hint = OPEN_DATA_HISTORICAL_STORM_HINTS[preset.id];
     setBbox(preset.bbox); setCenter([m.centerLon, m.centerLat]); setZoom(zoomForBbox(preset.bbox));
-    setScenarioName(preset.name[locale]); setFetched(null); setFetchError(null);
+    setScenarioName(preset.name[locale]); setFetched(null); setFetchError(null); shapeState.reset();
     if (hint) { setMeteoStartDate(hint.startDate); setMeteoEndDate(hint.endDate); }
     resetEnrichment();
   };
@@ -136,7 +138,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   const updateCoord = (key: keyof GeoBbox, raw: string): void => {
     const num = Number(raw);
     if (!Number.isFinite(num)) return;
-    setBbox((prev) => ({ ...prev, [key]: num })); setFetched(null); setFetchError(null); resetEnrichment();
+    setBbox((prev) => ({ ...prev, [key]: num })); setFetched(null); setFetchError(null); resetEnrichment(); shapeState.reset();
   };
 
   const handleFetch = (): void => {
@@ -182,11 +184,10 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
 
   const handleConfirm = (): void => {
     if (!fetched || !stagedPlan) return;
-    const postProcessScenario = createOpenDataPostProcessor(fetched.dem, fetched.bbox, {
-      osm: osmInclude ? osm : null,
-      meteo: meteoInclude ? meteo : null,
+    const postProcessScenario = shapeState.wrap(createOpenDataPostProcessor(fetched.dem, fetched.bbox, {
+      osm: osmInclude ? osm : null, meteo: meteoInclude ? meteo : null,
       soil: soil.enrichment, soilManuallyEdited: soil.manuallyEdited, demSource: fetched.source,
-    });
+    }), fetched);
     onConfirmImport(fetched.dem, {
       name: scenarioName.trim() || fetched.label, targetSize, resampleMode: 'bilinear',
       provenanceSource: 'open-data', idPrefix: 'opendata', postProcessScenario,
@@ -220,6 +221,8 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
             onChangeMeteoDates={(s, e) => { setMeteoStartDate(s); setMeteoEndDate(e); setMeteoError(null); }}
             onFetchMeteo={handleFetchMeteo} onToggleMeteoInclude={setMeteoInclude}
             onBack={() => { resetEnrichment(); setFetched(null); }} onConfirm={handleConfirm}
+            outline={shapeState.outlineFor(fetched, stagedPlan)} edge={shapeState.edge}
+            onChangeOutline={shapeState.setOutline} onChangeEdge={shapeState.setEdge}
           />
         ) : open ? (
           // Mounted only while open: no OSM base-map tiles are requested for the hidden dialog.
@@ -230,7 +233,8 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
             bboxErrorKey={bboxCheck.errorKey} fetchError={fetchError} onApplyPreset={applyPreset}
             onChangeMapMode={setMapMode} onChangeView={(c, z) => { setCenter(c); setZoom(z); }}
             onFitSelection={() => { setCenter([bboxCheck.metrics.centerLon, bboxCheck.metrics.centerLat]); setZoom(zoomForBbox(bbox)); }}
-            onChangeBbox={(next) => { setBbox(next); setFetchError(null); }} onUpdateCoord={updateCoord}
+            onChangeBbox={(next) => { setBbox(next); setFetchError(null); if (mapMode !== 'shape') shapeState.reset(); }}
+            shape={shapeState.shape} onChangeShape={shapeState.setShape} onUpdateCoord={updateCoord}
             onChangeSource={setSource} onChangeGridSize={setTargetSize} onChangeName={setScenarioName}
             onClose={handleClose} onFetch={handleFetch}
           />

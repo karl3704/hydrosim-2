@@ -1,4 +1,5 @@
 import { TILE_SIZE, type GridConfig, type SimStateArena } from './arena';
+import { restrictTilesToDomain } from './domainMask';
 
 export const TILE_INACTIVE = 0;
 export const TILE_ACTIVE = 1;
@@ -160,15 +161,7 @@ export function markRectActive(
   }
 }
 
-function isTileWet(
-  h: Float32Array,
-  qx: Float32Array,
-  qy: Float32Array,
-  nx: number,
-  tx: number,
-  ty: number,
-  wetEps: number,
-): boolean {
+function isTileWet(h: Float32Array, qx: Float32Array, qy: Float32Array, nx: number, tx: number, ty: number, wetEps: number): boolean {
   const xStart = tx << 4;
   const yStart = ty << 4;
   for (let ly = 0; ly < TILE_SIZE; ly++) {
@@ -244,6 +237,6 @@ export function rebuildActiveTiles(
       }
     }
   }
-
-  return activeCount;
+  // Map shape (Session 25.1): tiles without map/ring cells are provably dry → never visited.
+  return restrictTilesToDomain(arena, activeCount);
 }

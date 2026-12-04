@@ -12,7 +12,7 @@ import {
 } from './instancedPlacement';
 import { createProceduralAssetLibrary, disposeProceduralAssetLibrary, type ProceduralAssetLibrary } from './proceduralAssets';
 import { getQualityPreset, type QualityPresetConfig, type RendererLayerPlugin, type RenderFrameTransfer } from './rendererContracts';
-import { createTerrainGridMetrics, type TerrainGridMetrics } from './terrainMath';
+import { createTerrainGridMetrics, maskVegOutsideMap, type TerrainGridMetrics } from './terrainMath';
 import {
   computeBuildingPlacements, computeRetentionBasinPlacements,
   writeBuildingInstanceMatrices, writeRetentionBasinInstanceMatrices,
@@ -188,7 +188,8 @@ export class InstancedLayers implements RendererLayerPlugin {
 
   private rebuildTrees(): void {
     if (!this.metrics) return;
-    const vegSrc = this.vegTypeOverride && this.vegTypeOverride.length === this.elevation.length ? this.vegTypeOverride : this.landuse;
+    const vegSrc = maskVegOutsideMap(
+      this.vegTypeOverride && this.vegTypeOverride.length === this.elevation.length ? this.vegTypeOverride : this.landuse, this.landuse);
     const trees = computeTreePlacements(this.elevation, vegSrc, this.vegAgeOverride, this.metrics, this.season, this.quality.maxInstancedTrees);
     let trunkN = 0; let decN = 0; let conN = 0; let shrN = 0;
     for (const t of trees) { if (t.hasTrunk) trunkN++; if (t.kind === 'deciduous') decN++; else if (t.kind === 'coniferous') conN++; else shrN++; }

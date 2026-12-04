@@ -7,7 +7,7 @@ import {
   type OpenDataFetchProgress,
   type OpenDataRegionPreset,
 } from '../../io/openData/demFetcher';
-import { BboxMapCanvas, type BboxMapMode } from './BboxMapCanvas';
+import { BboxMapCanvas, type BboxMapMode, type LonLat } from './BboxMapCanvas';
 
 export type OpenDataErrorKey =
   | 'error.openDataInvalidBbox'
@@ -37,6 +37,8 @@ export interface OpenDataMapStageProps {
   readonly onChangeView: (center: readonly [number, number], zoom: number) => void;
   readonly onFitSelection: () => void;
   readonly onChangeBbox: (bbox: GeoBbox) => void;
+  readonly shape: readonly LonLat[] | null;
+  readonly onChangeShape: (shape: readonly LonLat[]) => void;
   readonly onUpdateCoord: (key: keyof GeoBbox, raw: string) => void;
   readonly onChangeSource: (source: OpenDataDemSource) => void;
   readonly onChangeGridSize: (size: number) => void;
@@ -55,7 +57,7 @@ export function OpenDataMapStage(props: OpenDataMapStageProps) {
   const {
     locale, t, bbox, metrics, center, zoom, mapMode, source, targetSize, gridSizes,
     scenarioName, fetching, progress, bboxErrorKey, fetchError,
-    onApplyPreset, onChangeMapMode, onChangeView, onFitSelection, onChangeBbox,
+    onApplyPreset, onChangeMapMode, onChangeView, onFitSelection, onChangeBbox, shape, onChangeShape,
     onUpdateCoord, onChangeSource, onChangeGridSize, onChangeName, onClose, onFetch,
   } = props;
 
@@ -79,6 +81,7 @@ export function OpenDataMapStage(props: OpenDataMapStageProps) {
           <div className="hs-opendata-btn-pair" role="group">
             <button type="button" className={`hs-btn hs-btn-compact ${mapMode === 'pan' ? 'hs-btn-active' : ''}`} aria-pressed={mapMode === 'pan'} onClick={() => onChangeMapMode('pan')}>{t('panel.openData.modePan')}</button>
             <button type="button" className={`hs-btn hs-btn-compact ${mapMode === 'draw' ? 'hs-btn-active' : ''}`} aria-pressed={mapMode === 'draw'} onClick={() => onChangeMapMode('draw')}>{t('panel.openData.modeDraw')}</button>
+            <button type="button" className={`hs-btn hs-btn-compact ${mapMode === 'shape' ? 'hs-btn-active' : ''}`} aria-pressed={mapMode === 'shape'} onClick={() => onChangeMapMode('shape')} data-tutorial-id="opendata-shape">{t('panel.openData.modeShape')}</button>
           </div>
           <div className="hs-opendata-btn-pair">
             <button type="button" className="hs-btn hs-btn-compact" aria-label={t('panel.openData.zoomOut')} onClick={() => onChangeView(center, Math.max(6, zoom - 1))}>−</button>
@@ -88,10 +91,10 @@ export function OpenDataMapStage(props: OpenDataMapStageProps) {
         </div>
         <BboxMapCanvas
           bbox={bbox} center={center} zoom={zoom} mode={mapMode} ariaLabel={t('panel.openData.mapAria')}
-          onChangeView={onChangeView} onChangeBbox={onChangeBbox}
+          onChangeView={onChangeView} onChangeBbox={onChangeBbox} shape={shape} onChangeShape={onChangeShape}
         />
         <div className="hs-lidar-meta-row">
-          <span>{mapMode === 'draw' ? t('panel.openData.mapHintDraw') : t('panel.openData.mapHintPan')}</span>
+          <span>{mapMode === 'draw' ? t('panel.openData.mapHintDraw') : mapMode === 'shape' ? t('panel.openData.mapHintShape') : t('panel.openData.mapHintPan')}</span>
           <span className="hs-field-value">
             {t('panel.openData.areaMeta', {
               wKm: fmtNum(metrics.widthM / 1000, 2, locale),
@@ -115,7 +118,7 @@ export function OpenDataMapStage(props: OpenDataMapStageProps) {
             <span className="hs-group-label">{t('panel.lidar.gridSize')}</span>
             <span className="hs-field-value">{t('panel.openData.estCell', { dx: fmtNum(estDxM, 1, locale) })}</span>
           </span>
-          <div className="hs-grid-3" role="group" aria-label={t('panel.lidar.gridSize')}>
+          <div className="hs-grid-3 hs-grid-sizes" role="group" aria-label={t('panel.lidar.gridSize')}>
             {gridSizes.map((sz) => (
               <button key={sz} type="button" className={`hs-btn hs-btn-compact ${targetSize === sz ? 'hs-btn-active' : ''}`} aria-pressed={targetSize === sz} onClick={() => onChangeGridSize(sz)}>{sz}²</button>
             ))}

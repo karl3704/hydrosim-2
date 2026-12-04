@@ -13,8 +13,10 @@ import {
   type SoilLayerTemplate,
   type SoilMaterialId,
 } from '../core/state/soilProfiles';
+import { isDomainEdgeFace } from '../core/state/domainMask';
 import { type Season } from '../core/state/vegetationSpecs';
 import { encodeFloat32Base64, encodeFloat32Rle, encodeUint8Rle } from './rasterEncoding';
+import { extractScenarioDomain } from './scenarioDomain';
 import {
   SCENARIO_SCHEMA_VERSION,
   type LocalizedText,
@@ -50,8 +52,11 @@ function extractSoilColumns(arena: SimStateArena): {
   const satSums: Float64Array[] = [];
   const counts: number[] = [];
   const cellProfile = new Uint8Array(cellCount);
+  // Outside cells (sealed, empty soil) are not real columns: they reuse the default template (Session 25.1).
+  const dm = arena.domain.state?.mask ?? null;
 
   for (let i = 0; i < cellCount; i++) {
+    if (dm !== null && dm[i] === 0) continue;
     let sig = '';
     for (let l = 0; l < nLayers; l++) {
       const idx = layerIndex(cellCount, l, i);
@@ -113,6 +118,7 @@ function extractSoilColumns(arena: SimStateArena): {
       else if (cellProfile[i] === 0) cellProfile[i] = bestIdx;
     }
   }
+  if (dm !== null) for (let i = 0; i < cellCount; i++) if (dm[i] === 0) cellProfile[i] = 0;
 
   const soilTemplates = profiles[0]!;
   if (profiles.length === 1) {
@@ -136,16 +142,17 @@ export function extractScenarioFromArena(
   for (let y = 0; y < ny; y++) {
     for (let x = 0; x <= nx; x++) {
       const crest = arena.barrierX[barrierXIndex(nx, x, y)]!;
-      if (crest > NO_BARRIER) barriersX.push({ x, y, crestM: crest });
+      if (crest > NO_BARRIER && !isDomainEdgeFace(arena, 'x', x, y)) barriersX.push({ x, y, crestM: crest });
     }
   }
   const barriersY: ScenarioBarrierEntry[] = [];
   for (let y = 0; y <= ny; y++) {
     for (let x = 0; x < nx; x++) {
       const crest = arena.barrierY[barrierYIndex(nx, x, y)]!;
-      if (crest > NO_BARRIER) barriersY.push({ x, y, crestM: crest });
+      if (crest > NO_BARRIER && !isDomainEdgeFace(arena, 'y', x, y)) barriersY.push({ x, y, crestM: crest });
     }
   }
+  const domain = extractScenarioDomain(arena);
   let hasInitialDepth = false;
   for (let i = 0; i < arena.cellCount; i++) {
     if (arena.h[i]! > 0) {
@@ -178,5 +185,6 @@ export function extractScenarioFromArena(
     waterTableInit: meta.waterTableInit,
     ...(meta.v2Data ? { v2Data: meta.v2Data } : {}),
     ...(meta.provenance ? { provenance: meta.provenance } : {}),
+    ...(domain ? { domain } : {}),
   };
 }

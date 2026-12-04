@@ -1,16 +1,5 @@
-import {
-  type BoundarySide,
-  type BoundarySpec,
-  type BoundaryType,
-  type TimeSeriesPoint,
-} from '../engine/computeBackend';
-import {
-  NO_BARRIER,
-  barrierXIndex,
-  barrierYIndex,
-  type GridConfig,
-  type SimStateArena,
-} from '../state/arena';
+import { type BoundarySide, type BoundarySpec, type BoundaryType, type TimeSeriesPoint } from '../engine/computeBackend';
+import { NO_BARRIER, barrierXIndex, barrierYIndex, type GridConfig, type SimStateArena } from '../state/arena';
 import { H_EPS } from '../swe/hllFlux';
 
 export const BC_WALL = 0;
@@ -81,6 +70,8 @@ export function evaluateTimeSeries(
 export function compileBoundaries(
   config: GridConfig,
   specs: readonly BoundarySpec[],
+  /** Map shape (Session 25.1): edge positions whose cell is outside (0) become inert walls. */
+  cellMask?: Uint8Array | null,
 ): CompiledBoundaries {
   const { nx, ny } = config;
   const compiled: CompiledBoundaries = {
@@ -120,8 +111,9 @@ export function compileBoundaries(
     const target = compiled[spec.side];
     const code = BC_CODE[spec.type];
     for (let p = spec.rangeStart; p <= spec.rangeEnd; p++) {
-      target.types[p] = code;
-      target.specIdx[p] = sIdx;
+      const outside = cellMask != null && cellMask[boundaryCellIdx(spec.side, nx, ny, p)] === 0;
+      target.types[p] = outside ? BC_WALL : code;
+      target.specIdx[p] = outside ? -1 : sIdx;
     }
   }
   return compiled;

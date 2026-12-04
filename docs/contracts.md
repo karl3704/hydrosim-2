@@ -49,7 +49,20 @@ export interface SimStateArena {
   readonly scratchFluxH: Float32Array;
   readonly scratchFluxQx: Float32Array;
   readonly scratchFluxQy: Float32Array;
+  readonly domain: DomainSlot;          // Session 25.1: { state: DomainMaskState | null } (null = whole rectangle)
 }
+
+// Session 25.1 — map shape (src/core/state/domainTypes.ts, domainMask.ts)
+export type DomainEdgeMode = 'wall' | 'outfall';
+export interface DomainMaskState {
+  readonly mask: Uint8Array;          // 1 inside, 0 outside [cellCount]
+  readonly edge: DomainEdgeMode;
+  readonly insideCount: number;
+  readonly relevantTiles: Uint8Array; // tiles with inside or ring cells (rebuildActiveTiles clears all others)
+  readonly drainCells: Int32Array;    // 'outfall': ring cells drained after every SWE step (booked as outflow)
+}
+installDomainMask(arena, mask, edge): DomainMaskState | null   // after hydrate + water table; all-inside → null
+compileBoundaries(config, specs, cellMask?)                    // outside edge cells → inert wall
 ```
 
 ### Kernel Read/Write Ownership Matrix (Prevents Hidden Side Effects)
@@ -59,6 +72,7 @@ export interface SimStateArena {
 | `subsurface/*` | `z, layerDz, layerPorosity, layerKs, vegAge` | `h, layerTheta, cumInfil` |
 | `vegetation/*` | `vegType, lai, layerDz, layerPorosity` | `canopyStorage, layerTheta, manningN` |
 | `hydro/boundaries` | `z, h, qx, qy` | `h, qx, qy, MassBalanceLedger` |
+| `state/domainMask` *(25.1)* | `domain.state` | install: `h, qx, qy, canopyStorage, snowSwe, cumInfil, layerTheta, layerKs` (outside), `barrierX/Y` (+∞ on `'wall'` edges); per step: ring `h, qx, qy, hCarry, hPrev` (`'outfall'`), `activeTiles` |
 | `hydro/gauges` | `scratchFluxH` *(face fluxes)* | `GaugeReading[]` |
 | `v2/buildings` | `z, h, qx, qy, buildingId` | `z (collapse pit via faceComposer), h, barrierX/Y (via faceComposer), BuildingState[]` |
 | `v2/defences` | `z, landuseId, vegType, canopyStorage` | `z, barrierX/Y (via faceComposer), landuseId, vegType, vegAge, lai, manningN, h` |
@@ -236,11 +250,13 @@ Used uniformly for **1-click Presets**, **Teacher Save/Load JSON**, and **v3 Ope
 - `v2Data?: { buildings: BuildingRecordV1[]; defences: DefenceRecordV1[]; snowInitMm?: number; snowRefElevationM?: number }`
   - `DefenceRecordV1` supports all 5 v2 defence kinds (`'floodwall' | 'levee' | 'mobile_barrier' | 'retention_basin' | 'afforestation'`, plus legacy `'pump'`): optional per-face `faces?: { axis: 'x' | 'y'; x: number; y: number; crestM?: number }[]`, `heightAboveBedM`, `deployed`, `deploymentCount`, `cells`, `excavationDepthM`, `weirFaces`, `vegType`, `vegAgeYears`, and `capexOverrideEur` / `annualOpexOverrideEur`. On export, baseline pre-excavation elevation and pre-afforestation vegetation are written so re-hydration via `applyDefence` never double-excavates or loses measure state.
   - `V2TelemetrySnapshot` carries Worker-computed `buildings`, `defences`, `defenceLedger`, throttled `damage` (4 Hz during playback, immediate on edits/steps), `roiComparison` (time-/scenario-matched annualized or single-event ROI), and snowpack stats.
+- `domain?: { maskRle: number[]; edge: 'wall' | 'outfall' }` *(Session 25.1)* — free map shape: Uint8 RLE (values 0/1, exact `nx·ny`, ≥ 256 inside cells); validator `validateScenarioDomain`; hydrate installs it last; `extractScenarioFromArena` writes it back, omits mask-edge barrier faces and does not save sealed outside soil as extra columns. Built by `applyScenarioOutline(scenario, outline, edge)` (`src/io/scenarioOutline.ts`, normalized polygon → `rasterizePolygonMask`, cell centre rule; gauges completely outside are dropped) — used by the new-map wizard (`BlankMapSpec.outline/outlineEdge`, default `'outfall'`) and the online-map polygon cut-out (lon/lat shape → effective-bbox grid coordinates). Renderer: the Worker packs `landuse = 255` for outside cells (terrain discard, no trees, no picking) and zero edge-curtain depth there.
+- **Device budget** *(Session 25.1, `src/presets/deviceBudget.ts`)*: `estimateDeviceBudget({ nx, ny, dx, mapCells? }, readDeviceProfile(navigator))` → memory MB vs. 25 % of `navigator.deviceMemory` (4 GB if unknown), rough speed (calibrated on Session 25/25.1 Chrome runs), warnings `memory_over | memory_tight | slow | coarse_streams | too_large`; `suggestCellSize` picks the finest cell size under 60 % memory and ≥ 20× real time. Fixed caps are gone; only the technical ceiling of 2048 cells per side remains. Wizard cell sizes 1/2/4/8/16/32 m, online grids 128²–1024²; the user may always override ("Create anyway").
 - `provenance?: { source: 'procedural' | 'open-data' | 'local-lidar'; crs?: string; manualEditsApplied: boolean; layerSources?: ScenarioLayerSourcesV1 }`
   - `ScenarioLayerSourcesV1 = { elevation?, landuse?, soil?, rainfall? }`, each an `ImportedLayerSource`: `'terrarium' | 'copernicus-glo30' | 'local-lidar' | 'osm' | 'slope-default' | 'soilgrids' | 'regional' | 'manual' | 'open-meteo' | 'default-storm'` (validator rejects unknown keys/values). Written by the v3 Open-Data import (Session 24); `soil: 'manual'` means the user overrode soil layers in the staging dialog. Preserved on editor export; later brush edits are signalled by `manualEditsApplied`.
   - Open-Data DEM (`src/io/openData/copernicusCogFetcher.ts`): `'copernicus-glo30'` reads 1°×1° COGs `COP30_hh/Copernicus_DSM_10_<N|S>yy_00_<E|W>xxx_00_DEM.tif` from the key-less OpenTopography S3 mirror via HTTP `206` Range requests (ocean tiles → `404` → skipped); the custom `geotiff` client must call `fetch` as a plain function (browser `Illegal invocation` otherwise).
   - Open-Data soil (`src/io/openData/soilGridsFetcher.ts`): single best-effort ISRIC SoilGrids v2.0 point query (`sand`/`silt`/`clay`/`soc`, 6 depths to 2 m, `value=mean`, no retry loop, 12 s timeout) → USDA texture → hydraulic `SoilMaterialId` overlaid on a regional 6-layer column (`regionalSoilProfiles.ts`); every failure (`unavailable` 5xx/timeout, `rate_limited` 429, `network`/CORS, `no_data` null mask, `decode`) resolves to the editable regional column with a typed `fallbackReason`. The column is resized to `grid.nLayers` and applied **before** OSM so the urban-sealed profile derives from it.
-  - New-map wizard (`src/presets/blankScenario.ts`): `buildBlankScenario(spec)` returns a validated `ScenarioFileV1` with `provenance.source: 'procedural'`, no `layerSources`, sides snapped to multiples of 16 cells (32..1024 cells), `dx ∈ {1, 2, 4, 8}` m, east edge `free_outfall` + N/S/W `wall`, and one outlet gauge; the id is `custom-<name>-<terrain>-<nx>x<ny>[-<suffix>]`.
+  - New-map wizard (`src/presets/blankScenario.ts`): `buildBlankScenario(spec)` returns a validated `ScenarioFileV1` with `provenance.source: 'procedural'`, no `layerSources`, sides snapped to multiples of 16 cells (32..2048 cells, Session 25.1), `dx ∈ {1, 2, 4, 8, 16, 32}` m, east edge `free_outfall` + N/S/W `wall`, and one outlet gauge; the id is `custom-<name>-<terrain>-<nx>x<ny>[-<suffix>]`.
 
 ---
 

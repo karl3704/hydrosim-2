@@ -6,7 +6,12 @@ import {
   type OpenMeteoResult,
   type OsmFeatureCollection,
 } from '../../io/openData/demFetcher';
-import { LidarPreviewCanvas } from './LidarPreviewCanvas';
+import { useMemo } from 'react';
+import { type DomainEdgeMode } from '../../core/state/domainTypes';
+import { polygonArea, type PolygonPoint } from '../../io/polygonMask';
+import { estimateDeviceBudget, readDeviceProfile, type DeviceProfile } from '../../presets/deviceBudget';
+import { BudgetHints } from './BudgetHints';
+import { OutlinePad } from './OutlinePad';
 import { OpenDataEnrichmentPanel } from './OpenDataEnrichmentPanel';
 import { OpenDataSoilPanel } from './OpenDataSoilPanel';
 import { type OpenDataSoilState } from './useOpenDataSoil';
@@ -41,6 +46,24 @@ export interface OpenDataStagedPreviewProps {
   readonly onToggleMeteoInclude: (include: boolean) => void;
   readonly onBack: () => void;
   readonly onConfirm: () => void;
+  /** Polygon cut-out on the resampled grid (Session 25.1). */
+  readonly outline: readonly PolygonPoint[] | null;
+  readonly edge: DomainEdgeMode;
+  readonly onChangeOutline: (outline: readonly PolygonPoint[] | null) => void;
+  readonly onChangeEdge: (edge: DomainEdgeMode) => void;
+}
+
+/** Finest grid size that stays under 60 % of the memory budget and still runs at ≥ 20× real time. */
+function suggestGridSize(widthM: number, heightM: number, sizes: readonly number[], device: DeviceProfile, fraction: number): number {
+  const span = Math.max(widthM, heightM, 1);
+  let best = sizes[0]!;
+  for (const n of [...sizes].sort((a, b) => a - b)) {
+    const nx = Math.max(16, Math.round(((n * widthM) / span) / 16) * 16);
+    const ny = Math.max(16, Math.round(((n * heightM) / span) / 16) * 16);
+    const est = estimateDeviceBudget({ nx, ny, dx: span / n, mapCells: Math.round(nx * ny * fraction) }, device);
+    if (est.memoryMb <= 0.6 * est.budgetMb && est.approxSpeed >= 20) best = n;
+  }
+  return best;
 }
 
 function fmtNum(val: number, digits: number, locale: Locale): string {
@@ -56,18 +79,28 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
     meteoMode, meteoStartDate, meteoEndDate, meteo, meteoInclude, meteoLoading, meteoError, soil,
     onChangeName, onChangeGridSize, onFetchOsm, onToggleOsmInclude,
     onChangeMeteoMode, onChangeMeteoDates, onFetchMeteo, onToggleMeteoInclude,
-    onBack, onConfirm,
+    onBack, onConfirm, outline, edge, onChangeOutline, onChangeEdge,
   } = props;
+  const device = useMemo(() => readDeviceProfile(typeof navigator !== 'undefined'
+    ? navigator as unknown as { deviceMemory?: number; hardwareConcurrency?: number } : undefined), []);
+  const fraction = outline ? Math.min(1, Math.max(0.02, Math.abs(polygonArea(outline)))) : 1;
+  const budget = stagedPlan ? estimateDeviceBudget(
+    { nx: stagedPlan.nx, ny: stagedPlan.ny, dx: stagedPlan.dx, mapCells: Math.round(stagedPlan.nx * stagedPlan.ny * fraction) }, device) : null;
+  const suggested = suggestGridSize(fetched.metrics.widthM, fetched.metrics.heightM, gridSizes, device, fraction);
+  const relief = useMemo(() => ({
+    data: fetched.dem.data, width: fetched.dem.width, height: fetched.dem.height, noDataValue: fetched.dem.noDataValue,
+    ...(stagedPlan ? { crop: stagedPlan.sourceCropPx } : {}),
+  }), [fetched, stagedPlan]);
+  const crop = stagedPlan?.sourceCropPx ?? [0, 0, fetched.dem.width, fetched.dem.height];
+  const aspect = ((crop[2] - crop[0]) * fetched.dem.cellSizeX) / Math.max(1e-9, (crop[3] - crop[1]) * fetched.dem.cellSizeY);
 
   return (
     <div className="hs-opendata-staged">
-      <LidarPreviewCanvas
-        dem={fetched.dem}
-        minElevationM={fetched.summary.minElevationM}
-        maxElevationM={fetched.summary.maxElevationM}
-        sourceCropPx={stagedPlan?.sourceCropPx ?? [0, 0, fetched.dem.width, fetched.dem.height]}
-        ariaLabel={t('panel.lidar.previewAria')}
-      />
+      <div data-tutorial-id="opendata-outline">
+        <span className="hs-group-label">{t('panel.outline.label')}</span>
+        <OutlinePad t={t} aspect={aspect} relief={relief} outline={outline} edge={edge}
+          onChange={onChangeOutline} onEdgeChange={onChangeEdge} />
+      </div>
       <div className="hs-lidar-meta-row">
         <span>
           {t('panel.lidar.elevationRange', {
@@ -104,7 +137,7 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
         </label>
         <div className="hs-lidar-group">
           <span className="hs-group-label">{t('panel.lidar.gridSize')}</span>
-          <div className="hs-grid-3" role="group" aria-label={t('panel.lidar.gridSize')}>
+          <div className="hs-grid-3 hs-grid-sizes" role="group" aria-label={t('panel.lidar.gridSize')}>
             {gridSizes.map((sz) => (
               <button
                 key={sz}
@@ -113,12 +146,17 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
                 aria-pressed={targetSize === sz}
                 onClick={() => onChangeGridSize(sz)}
               >
-                {sz}²
+                {sz}²{sz === suggested ? <span className="hs-grid-suggested">{t('panel.budget.suggested')}</span> : null}
               </button>
             ))}
           </div>
         </div>
+
       </div>
+      {budget ? (
+        <BudgetHints t={t} locale={locale} estimate={budget} device={device}
+          suggestion={suggested !== targetSize ? { label: t('panel.budget.useGrid', { n: `${suggested}²` }), onApply: () => onChangeGridSize(suggested) } : null} />
+      ) : null}
       <OpenDataEnrichmentPanel
         locale={locale} t={t} areaKm2={fetched.metrics.areaKm2}
         osm={osm} osmInclude={osmInclude} osmLoading={osmLoading} osmError={osmError}

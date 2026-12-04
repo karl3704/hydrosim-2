@@ -6,8 +6,9 @@ import {
   computeBoundaryMaxWaveSpeed,
   type CompiledBoundaries,
 } from '../hydro/boundaries';
-import { type MassBalanceLedger } from '../hydro/massBalance';
+import { recordMassFluxes, type MassBalanceLedger } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
+import { drainDomainOutfall } from '../state/domainMask';
 import { countActiveTiles, rebuildActiveTiles, type WetTileScanner } from '../state/tileMask';
 import { finalizeCflTimestep, type CflScanOut } from './friction';
 import { createFaceFluxOut, type FaceFluxOut } from './hllFlux';
@@ -83,9 +84,13 @@ export function stepSwe(
   const massFlux = applyBoundaryFluxes(arena, boundaries, simTimeSec, dt, fluxOut, options.ledger);
   const clampedNegativeDepthM3 = kernels.conservativeUpdate(arena, dt, options.hCarry, options.hPrev);
   const maxVel = kernels.friction(arena, dt);
+  // Map shape with an open outline (Session 25.1): water that crossed the outline leaves the model here.
+  const edgeOutM3 = drainDomainOutfall(arena, options.hCarry, options.hPrev);
+  if (edgeOutM3 > 0 && options.ledger) recordMassFluxes(options.ledger, { outflowM3: edgeOutM3 });
 
   return {
-    dtUsed: dt, maxVel, inflowM3: massFlux.inflowM3, outflowM3: massFlux.outflowM3, activeTileCount, clampedNegativeDepthM3,
+    dtUsed: dt, maxVel, inflowM3: massFlux.inflowM3, outflowM3: massFlux.outflowM3 + edgeOutM3, activeTileCount,
+    clampedNegativeDepthM3,
   };
 }
 
@@ -120,7 +125,7 @@ export class TiledSweBackend implements ComputeBackend {
   }
 
   init(arena: SimStateArena, boundaries: readonly BoundarySpec[]): void {
-    this.compiledBoundaries = compileBoundaries(arena.config, boundaries);
+    this.compiledBoundaries = compileBoundaries(arena.config, boundaries, arena.domain.state?.mask);
     if (this.ownsCarry || !this.hCarry || !this.hPrev || this.hCarry.length !== arena.cellCount) {
       this.ownsCarry = true;
       if (!this.hCarry || this.hCarry.length !== arena.cellCount) {

@@ -189,9 +189,11 @@ export function stepInterceptionAndRainfall(
   const sPrev = sCarry?.canopyPrev ?? null; const sBuf = sCarry?.canopyCarry ?? null;
   const hPrev = subCarry?.hPrev ?? null; const hBuf = subCarry?.hCarry ?? null;
   let totalRainDepth = 0; let interceptedDepth = 0; let throughfallDepth = 0; let wettedCellCount = 0;
+  const dm = arena.domain.state?.mask ?? null; // map shape: no rain outside (Session 25.1)
 
   if (useCarry) {
     for (let i = 0; i < cellCount; i++) {
+      if (dm !== null && dm[i] === 0) continue;
       const laiVal = lai[i]!;
       let intercepted = 0;
       let throughfall = rainDepthM;
@@ -220,6 +222,7 @@ export function stepInterceptionAndRainfall(
     }
   } else {
     for (let i = 0; i < cellCount; i++) {
+      if (dm !== null && dm[i] === 0) continue;
       const laiVal = lai[i]!;
       let intercepted = 0;
       let throughfall = rainDepthM;
@@ -243,7 +246,7 @@ export function stepInterceptionAndRainfall(
   }
 
   if ((options.activateTilesOnThroughfall ?? true) && wettedCellCount > 0) {
-    if (wettedCellCount === cellCount) activateAllTiles(arena.activeTiles);
+    if (wettedCellCount === (arena.domain.state?.insideCount ?? cellCount)) activateAllTiles(arena.activeTiles);
     else for (let i = 0; i < cellCount; i++) if ((h[i] ?? 0) > 0) markCellActive(arena, i % nx, (i / nx) | 0, 'cardinal');
   }
 

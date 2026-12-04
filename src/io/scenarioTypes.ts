@@ -2,6 +2,7 @@ import { type BoundarySpec } from '../core/engine/computeBackend';
 import { type GaugeStationSpec } from '../core/hydro/gauges';
 import { type StormHyetograph } from '../core/hydro/hyetograph';
 import { type GridConfig } from '../core/state/arena';
+import { type DomainEdgeMode } from '../core/state/domainTypes';
 import { type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { type Season } from '../core/state/vegetationSpecs';
 import { type WaterTableInitSpec } from '../core/subsurface/waterTableInit';
@@ -122,6 +123,16 @@ export interface ScenarioProvenance {
   readonly layerSources?: ScenarioLayerSourcesV1;
 }
 
+/**
+ * Optional map shape (Session 25.1): which cells of the rectangle belong to the map.
+ * Absent = the whole rectangle. `edge: 'wall'` closes the outline, `'outfall'` lets surface water leave across it.
+ */
+export interface ScenarioDomainV1 {
+  /** RLE [val, count, ...] Uint8Array[nx * ny]: 1 = inside the map, 0 = outside. */
+  readonly maskRle: readonly number[];
+  readonly edge: DomainEdgeMode;
+}
+
 /** Versioned ScenarioFileV1 used uniformly for presets, Save/Load JSON, and v3 Open-Data imports. */
 export interface ScenarioFileV1 {
   readonly schemaVersion: 1;
@@ -141,4 +152,6 @@ export interface ScenarioFileV1 {
   readonly waterTableInit: ScenarioWaterTableInit;
   readonly v2Data?: ScenarioV2Data;
   readonly provenance?: ScenarioProvenance;
+  /** Optional free map shape (Session 25.1). */
+  readonly domain?: ScenarioDomainV1;
 }

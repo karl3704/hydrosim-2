@@ -175,7 +175,24 @@ export function applySurfaceMoistureDarkening(
   ];
 }
 
-/** Bakes per-cell landuse + slope-rock RGBA texture bytes (called only when terrainRevision changes). */
+/** Landuse sentinel the Worker writes for cells outside a free map shape (Session 25.1). */
+export const OUTSIDE_MAP_LANDUSE = 255;
+
+/** Returns `veg` with every cell outside the map shape set to bare (0), so no trees float over the void. */
+export function maskVegOutsideMap(veg: Uint8Array, landuse: Uint8Array): Uint8Array {
+  let out: Uint8Array | null = null;
+  for (let i = 0; i < landuse.length; i++) {
+    if (landuse[i] !== OUTSIDE_MAP_LANDUSE) continue;
+    out ??= new Uint8Array(veg);
+    out[i] = 0;
+  }
+  return out ?? veg;
+}
+
+/**
+ * Bakes per-cell landuse + slope-rock RGBA texture bytes (called only when terrainRevision changes).
+ * Alpha = map coverage: 255 inside, 0 outside the map shape (the shader discards below 0.5 → bilinear cut at the cell edge).
+ */
 export function bakeTerrainBaseColorRgba(
   elevation: Float32Array,
   landuse: Uint8Array,
@@ -187,6 +204,7 @@ export function bakeTerrainBaseColorRgba(
   let minZ = Infinity;
   let maxZ = -Infinity;
   for (let i = 0; i < cellCount; i++) {
+    if (landuse[i] === OUTSIDE_MAP_LANDUSE) continue;
     const z = elevation[i] ?? 0;
     if (z < minZ) minZ = z;
     if (z > maxZ) maxZ = z;
@@ -211,7 +229,7 @@ export function bakeTerrainBaseColorRgba(
       outRgba[off] = Math.round(r * 255);
       outRgba[off + 1] = Math.round(g * 255);
       outRgba[off + 2] = Math.round(b * 255);
-      outRgba[off + 3] = Math.round(clamp01(normalY) * 255);
+      outRgba[off + 3] = landuse[idx] === OUTSIDE_MAP_LANDUSE ? 0 : 255;
     }
   }
   return { minZ, maxZ };

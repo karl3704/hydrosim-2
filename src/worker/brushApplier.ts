@@ -1,5 +1,6 @@
 import { type SimEngine } from '../core/engine/simEngine';
 import { barrierXIndex, barrierYIndex, cellIndex, type SimStateArena } from '../core/state/arena';
+import { isDomainEdgeFace } from '../core/state/domainMask';
 import { applySoilProfileToCell, SOIL_MATERIAL_IDS, SOIL_MATERIALS } from '../core/state/soilProfiles';
 import { markCellActive } from '../core/state/tileMask';
 import { VEG_TYPES } from '../core/state/vegetationSpecs';
@@ -65,7 +66,11 @@ function iterateBrushDisk(
   radius: number,
   fn: (x: number, y: number, idx: number, falloff: number) => void,
 ): void {
-  iterateBrushDiskCells(arena.config.nx, arena.config.ny, cx, cy, radius, fn);
+  // Map shape (Session 25.1): brushes never touch cells outside the map (they stay empty & sealed).
+  const dm = arena.domain.state?.mask ?? null;
+  iterateBrushDiskCells(arena.config.nx, arena.config.ny, cx, cy, radius, (x, y, idx, falloff) => {
+    if (dm === null || dm[idx] === 1) fn(x, y, idx, falloff);
+  });
 }
 
 /** Applies a typed EditorBrushCommand directly onto the Worker's SimStateArena. */
@@ -150,6 +155,7 @@ export function applyEditorBrush(
       return { terrainChanged: true, massResetNeeded: soilChanged };
     }
     case 'draw_barrier': {
+      if (isDomainEdgeFace(arena, brush.axis, brush.x, brush.y)) return { terrainChanged: false, massResetNeeded: false };
       if (brush.axis === 'x') {
         if (brush.x >= 0 && brush.x <= nx && brush.y >= 0 && brush.y < ny) {
           setBaseBarrierFace(arena, 'x', barrierXIndex(nx, brush.x, brush.y), Math.fround(brush.crestM));

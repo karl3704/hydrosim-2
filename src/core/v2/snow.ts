@@ -212,12 +212,14 @@ export function stepSnow(
   let throughfallDepth = 0; let meltDepth = 0; let ledgerPrecipDepth = 0;
   let wettedCellCount = 0; let snowedCellCount = 0; let meltedCellCount = 0;
   let lastWokenTile = -1;
+  const dm = arena.domain.state?.mask ?? null; // map shape: no precipitation outside (Session 25.1)
 
   for (let y = 0; y < ny; y++) {
     const rowStart = y * nx;
     const ty = y >> 4;
     for (let x = 0; x < nx; x++) {
       const i = rowStart + x;
+      if (dm !== null && dm[i] === 0) continue;
       const sweCur = snowSwe[i]!;
       const sweExact0 = wPrev !== null && sweCur === wPrev[i]! ? sweCur + wBuf![i]! : sweCur;
       if (precipDepthM === 0 && sweExact0 <= 0) continue;

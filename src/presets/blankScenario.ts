@@ -13,20 +13,25 @@ import {
   getRegionalSoilColumn,
   type RegionalSoilProfileId,
 } from '../io/openData/regionalSoilProfiles';
+import { type DomainEdgeMode } from '../core/state/domainTypes';
+import { type PolygonPoint } from '../io/polygonMask';
 import { validateScenarioFileV1 } from '../io/scenarioCodec';
+import { applyScenarioOutline } from '../io/scenarioOutline';
 import { SCENARIO_SCHEMA_VERSION, type ScenarioFileV1 } from '../io/scenarioTypes';
 import { SCENARIO_LIMITS } from '../io/scenarioValidators';
 import { generateBlankElevation, type BlankTerrainKind } from './blankTerrain';
+import { BUDGET_MAX_CELLS_PER_SIDE } from './deviceBudget';
 import { packScenarioRasters } from './proceduralHelpers';
 
 export { BLANK_TERRAIN_KINDS, type BlankTerrainKind } from './blankTerrain';
 
 /** Selectable cell sizes [m]. 4 m with 1024 m x 1024 m gives the Raspberry Pi 5 default of 256 x 256 cells. */
-export const BLANK_CELL_SIZES_M = [1, 2, 4, 8] as const;
+export const BLANK_CELL_SIZES_M = [1, 2, 4, 8, 16, 32] as const;
 export type BlankCellSizeM = (typeof BLANK_CELL_SIZES_M)[number];
 
 export const BLANK_MIN_CELLS_PER_SIDE = 32;
-export const BLANK_MAX_CELLS_PER_SIDE = 1024;
+/** Technical ceiling only — what fits THIS device is judged by `deviceBudget.ts` (Session 25.1). */
+export const BLANK_MAX_CELLS_PER_SIDE = BUDGET_MAX_CELLS_PER_SIDE;
 
 export const BLANK_LAND_COVERS = ['grass', 'cropland', 'shrub', 'deciduous_forest', 'coniferous_forest', 'bare'] as const;
 export type BlankLandCover = (typeof BLANK_LAND_COVERS)[number];
@@ -55,6 +60,10 @@ export interface BlankMapSpec {
   readonly nLayers?: number;
   /** Optional suffix that makes the scenario id unique (e.g. a timestamp supplied by the UI). */
   readonly idSuffix?: string;
+  /** Optional drawn map shape in normalized coordinates ([0..1]², y = north→south); absent = whole rectangle. */
+  readonly outline?: readonly PolygonPoint[];
+  /** What happens at the drawn outline: closed wall or open edge where water can flow out (default open). */
+  readonly outlineEdge?: DomainEdgeMode;
 }
 
 export type BlankMapSpeedTier = 'comfortable' | 'moderate' | 'heavy';
@@ -203,6 +212,7 @@ export function buildBlankScenario(spec: BlankMapSpec): ScenarioFileV1 {
     },
     provenance: { source: 'procedural', manualEditsApplied: false },
   };
-  validateScenarioFileV1(scenario);
-  return scenario;
+  const shaped = spec.outline && spec.outline.length >= 3 ? applyScenarioOutline(scenario, spec.outline, spec.outlineEdge ?? 'outfall') : scenario;
+  validateScenarioFileV1(shaped);
+  return shaped;
 }

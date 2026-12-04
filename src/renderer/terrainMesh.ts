@@ -14,7 +14,7 @@ import {
   applyTerrainSelectionRectUniform, makeTerrainDataTex, type TerrainLightingConfig,
 } from './terrainMaterialBindings';
 import {
-  bakeTerrainBaseColorRgba, clamp01, createTerrainGridMetrics, type TerrainGridMetrics,
+  OUTSIDE_MAP_LANDUSE, bakeTerrainBaseColorRgba, clamp01, createTerrainGridMetrics, type TerrainGridMetrics,
 } from './terrainMath';
 import { raycastHeightfieldCell } from './terrainRaycast';
 import { buildChunkSkirtGeometry, encodeSnowSweByte, syncSkirtGeometryVolumes } from './terrainSkirts';
@@ -173,7 +173,9 @@ export class TerrainMesh {
       [origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z],
       this.flowField.getElevationData(), this.metrics, this.chunks.map((c) => c.bounds),
     );
-    return hit ? hit.cell : null;
+    if (!hit) return null;
+    const [cx, cy] = hit.cell; // outside a free map shape → nothing to pick (Session 25.1)
+    return this.landuse[cy * this.metrics.nx + cx] === OUTSIDE_MAP_LANDUSE ? null : hit.cell;
   }
 
   private rebuildGrid(nx: number, ny: number, dx: number): void {
