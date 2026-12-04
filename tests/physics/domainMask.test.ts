@@ -11,6 +11,8 @@ import { encodeUint8Rle } from '../../src/io/rasterEncoding';
 import { encodeScenarioDomain } from '../../src/io/scenarioDomain';
 import { hydrateScenarioToArena } from '../../src/io/scenarioHydrate';
 import { type ScenarioFileV1 } from '../../src/io/scenarioTypes';
+import { buildFlowGrid, upstreamMask } from '../../src/io/openData/catchmentDelineation';
+import { applyCatchmentToScenario, computeCatchmentOutlet } from '../../src/io/openData/catchmentOutlet';
 import { normalizedToCellPolygon, rasterizePolygonMask } from '../../src/io/polygonMask';
 import { buildBlankScenario } from '../../src/presets/blankScenario';
 import { createPresetScenario } from '../../src/presets/presetRegistry';
@@ -181,4 +183,29 @@ describe('Session 25.1 — map domain mask', () => {
     expect(computeThroughputMassError(mixed.mb)).toBeLessThan(1e-6);
     expect(outsideStaysEmpty(mixed.arena)).toBe(true);
   });
+
+  it.each(['pi5-valley-256', 'floodplain-levee'] as const)(
+    'Session 25.2 — computed catchment of %s (wall divide + open outlet cells): TypeScript and WebAssembly stay bit-identical',
+    (id) => {
+      const base = createPresetScenario(id, { nx: 48, ny: 48, dx: 5 });
+      const z = hydrateScenarioToArena(base).arena.z;
+      const grid = buildFlowGrid(z, 48, 48);
+      let outlet = -1;
+      for (let y = 3; y < 45; y++) for (let x = 3; x < 45; x++) {
+        const i = y * 48 + x;
+        if (outlet < 0 || grid.acc[i]! > grid.acc[outlet]!) outlet = i;
+      }
+      const mask = upstreamMask(grid, outlet);
+      const out = computeCatchmentOutlet(grid, mask);
+      expect(out.outletCells.length).toBeGreaterThan(0);
+      const s = applyCatchmentToScenario(base, mask, out);
+      expect(s.domain?.outletCells?.length).toBe(out.outletCells.length);
+      const { cpu, wasm, ta, wa, steps } = runPair(s, 600);
+      expect(steps).toBeGreaterThan(20);
+      expect(bitDiffs(ta, wa)).toBe(0);
+      const lc = cpu.getHydroDiagnostics().massBalance; const lw = wasm.getHydroDiagnostics().massBalance;
+      expect(lw.cumOutflowM3).toBe(lc.cumOutflowM3);
+      expect(computeThroughputMassError(lc)).toBeLessThan(1e-6);
+      expect(outsideStaysEmpty(ta)).toBe(true);
+    }, 90_000);
 });
