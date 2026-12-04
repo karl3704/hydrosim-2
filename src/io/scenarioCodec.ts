@@ -4,7 +4,7 @@ import { validateHyetograph } from '../core/hydro/hyetograph';
 import { validateGridConfig, type GridConfig } from '../core/state/arena';
 import { VEGETATION_SPECS, type Season } from '../core/state/vegetationSpecs';
 import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from './rasterEncoding';
-import { validateScenarioDomain } from './scenarioDomain';
+import { decodeScenarioDomainMask, validateScenarioDomain } from './scenarioDomain';
 import { extractScenarioFromArena, type ScenarioExtractMetadata } from './scenarioExtract';
 import { hydrateScenarioToArena, type HydratedScenario } from './scenarioHydrate';
 import {
@@ -143,7 +143,11 @@ export function validateScenarioFileV1(raw: unknown): ScenarioFileV1 {
 
   validateRasters(raw.rasters, grid, altSoilCount);
   validateBoundariesStructure(raw.boundaries);
-  compileBoundaries(grid, raw.boundaries as ScenarioFileV1['boundaries']);
+  // The map shape first: inflows through its wall (Session 25.3) are checked against the mask.
+  validateScenarioDomain(raw.domain, grid);
+  const domainMask = raw.domain === undefined ? null
+    : decodeScenarioDomainMask(raw.domain as ScenarioFileV1['domain'] & object, grid.nx * grid.ny);
+  compileBoundaries(grid, raw.boundaries as ScenarioFileV1['boundaries'], domainMask);
   validateGaugesStructure(raw.gauges);
   compileGauges(grid, raw.gauges as ScenarioFileV1['gauges']);
   validateHyetographBounds(raw.hyetograph);
@@ -151,7 +155,6 @@ export function validateScenarioFileV1(raw: unknown): ScenarioFileV1 {
   validateWaterTableInit(raw.waterTableInit);
   validateV2Data(raw.v2Data, grid);
   validateProvenance(raw.provenance);
-  validateScenarioDomain(raw.domain, grid);
 
   return raw as unknown as ScenarioFileV1;
 }

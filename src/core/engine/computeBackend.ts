@@ -21,6 +21,11 @@ export interface BoundarySpec {
   readonly type: BoundaryType;
   /** Discharge Q [m^3/s] for 'inflow' or stage eta [m] for 'fixed_stage'. */
   readonly series?: ReadonlyArray<TimeSeriesPoint>;
+  /**
+   * Optional (Session 25.3, `'inflow'` only, needs a map shape): map cells `y * nx + x` whose `side` face is the map
+   * wall; the river then enters there instead of on the rectangle edge (`rangeStart`/`rangeEnd` are ignored).
+   */
+  readonly wallCells?: readonly number[];
 }
 
 export interface SweStepResult {

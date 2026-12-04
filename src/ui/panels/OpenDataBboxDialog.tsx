@@ -9,7 +9,6 @@ import {
   fetchOsmFeatures,
   OPEN_DATA_HISTORICAL_STORM_HINTS,
   OPEN_DATA_REGION_PRESETS,
-  OpenDataDemError,
   validateGeoBbox,
   type GeoBbox,
   type OpenDataDemFetchResult,
@@ -23,9 +22,12 @@ import {
 import { type BboxMapMode } from './BboxMapCanvas';
 import { OpenDataMapStage, type OpenDataErrorKey } from './OpenDataMapStage';
 import { OpenDataStagedPreview, type OpenDataShapeMode } from './OpenDataStagedPreview';
+import { errorKeyForOpenData, zoomForBbox } from './openDataDialogHelpers';
 import { useOpenDataCatchment } from './useOpenDataCatchment';
 import { useOpenDataShape } from './useOpenDataShape';
 import { useOpenDataSoil } from './useOpenDataSoil';
+import { useRiverInflow } from './useRiverInflow';
+import { DEFAULT_LIDAR_STORM } from '../../io/lidarScenario';
 
 export interface OpenDataBboxDialogProps {
   readonly open: boolean;
@@ -40,25 +42,6 @@ export interface OpenDataBboxDialogProps {
 const GRID_SIZES = [128, 256, 512, 1024] as const;
 const DEFAULT_PRESET: OpenDataRegionPreset = OPEN_DATA_REGION_PRESETS[0]!;
 const DEFAULT_STORM_HINT = OPEN_DATA_HISTORICAL_STORM_HINTS[DEFAULT_PRESET.id] ?? { startDate: '2021-07-14', endDate: '2021-07-15' };
-
-function zoomForBbox(bbox: GeoBbox): number {
-  const m = computeBboxMetrics(bbox);
-  const maxSpan = Math.max(m.widthM, m.heightM);
-  if (maxSpan <= 1_800) return 14;
-  if (maxSpan <= 4_500) return 13;
-  if (maxSpan <= 10_000) return 12;
-  return 11;
-}
-
-function errorKeyForOpenData(err: unknown): OpenDataErrorKey {
-  if (err instanceof OpenDataDemError) {
-    if (err.code === 'open_data_invalid_bbox') return 'error.openDataInvalidBbox';
-    if (err.code === 'open_data_bbox_too_large') return 'error.openDataTooLarge';
-    if (err.code === 'open_data_empty') return 'error.openDataEmpty';
-    if (err.code === 'open_data_decode_error') return 'error.openDataDecode';
-  }
-  return 'error.openDataNetwork';
-}
 
 export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   const { open, locale, t, onClose, onConfirmImport, initialShapeMode = 'shape' } = props;
@@ -131,6 +114,12 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
     catch { return null; }
   }, [fetched, targetSize]);
   const catchment = useOpenDataCatchment(fetched, stagedPlan, targetSize, shapeMode === 'catchment');
+  const inCatchment = shapeMode === 'catchment';
+  const rivers = useRiverInflow({
+    fetched, plan: stagedPlan, flow: catchment.flow, mask: inCatchment ? catchment.mask : null,
+    catchmentMainExit: inCatchment ? (catchment.outlet?.mainExit ?? null) : null,
+    storm: meteoInclude && meteo ? meteo.hyetograph : DEFAULT_LIDAR_STORM,
+  });
 
   const applyPreset = (preset: OpenDataRegionPreset): void => {
     const m = computeBboxMetrics(preset.bbox);
@@ -188,8 +177,9 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
       osm: osmInclude ? osm : null, meteo: meteoInclude ? meteo : null,
       soil: soil.enrichment, soilManuallyEdited: soil.manuallyEdited, demSource: fetched.source,
     });
-    const postProcessScenario = shapeMode === 'catchment'
+    const shaped = inCatchment
       ? catchment.wrap((sc, plan) => (enrich ? enrich(sc, plan) : sc)) : shapeState.wrap(enrich, fetched);
+    const postProcessScenario = rivers.wrap(shaped);
     onConfirmImport(fetched.dem, {
       name: scenarioName.trim() || fetched.label, targetSize, resampleMode: 'bilinear',
       provenanceSource: 'open-data', idPrefix: 'opendata', postProcessScenario,
@@ -225,7 +215,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
             onBack={() => { resetEnrichment(); setFetched(null); }} onConfirm={handleConfirm}
             outline={shapeState.outlineFor(fetched, stagedPlan)} edge={shapeState.edge}
             onChangeOutline={shapeState.setOutline} onChangeEdge={shapeState.setEdge}
-            shapeMode={shapeMode} onChangeShapeMode={setShapeMode} catchment={catchment}
+            shapeMode={shapeMode} onChangeShapeMode={setShapeMode} catchment={catchment} rivers={rivers}
           />
         ) : open ? (
           // Mounted only while open: no OSM base-map tiles are requested for the hidden dialog.

@@ -1,6 +1,7 @@
 import { type BoundarySide, type BoundarySpec, type BoundaryType, type TimeSeriesPoint } from '../engine/computeBackend';
 import { NO_BARRIER, barrierXIndex, barrierYIndex, type GridConfig, type SimStateArena } from '../state/arena';
 import { H_EPS } from '../swe/hllFlux';
+import { compileWallInflow, type CompiledWallInflow } from './boundaryWallInflow';
 
 export const BC_WALL = 0;
 export const BC_OPEN = 1;
@@ -29,6 +30,8 @@ export interface CompiledBoundaries {
   readonly N: CompiledSide;
   readonly S: CompiledSide;
   readonly inflowScratch: Float64Array;
+  /** Inflows through map-shape walls (Session 25.3), in spec order. */
+  readonly wallInflows: readonly CompiledWallInflow[];
 }
 
 export interface BoundaryMassFlux {
@@ -83,7 +86,9 @@ export function compileBoundaries(
     N: makeSide(nx),
     S: makeSide(nx),
     inflowScratch: new Float64Array(Math.max(nx, ny)),
+    wallInflows: [],
   };
+  const wallInflows: CompiledWallInflow[] = [];
 
   for (let sIdx = 0; sIdx < specs.length; sIdx++) {
     const spec = specs[sIdx]!;
@@ -95,7 +100,8 @@ export function compileBoundaries(
       throw new RangeError(`Unknown boundary type "${String((spec as { type?: unknown }).type)}" on ${spec.side}.`);
     }
     const sideLen = spec.side === 'N' || spec.side === 'S' ? nx : ny;
-    if (!Number.isInteger(spec.rangeStart) || !Number.isInteger(spec.rangeEnd) || spec.rangeStart < 0 || spec.rangeEnd >= sideLen || spec.rangeStart > spec.rangeEnd) {
+    const isWall = spec.wallCells !== undefined;
+    if (!isWall && (!Number.isInteger(spec.rangeStart) || !Number.isInteger(spec.rangeEnd) || spec.rangeStart < 0 || spec.rangeEnd >= sideLen || spec.rangeStart > spec.rangeEnd)) {
       throw new RangeError(`Invalid boundary range [${spec.rangeStart}, ${spec.rangeEnd}] on ${spec.side}.`);
     }
     let prevT = Number.NEGATIVE_INFINITY;
@@ -108,6 +114,7 @@ export function compileBoundaries(
       }
       prevT = pt.tSec;
     }
+    if (isWall) { wallInflows.push(compileWallInflow(config, spec, sIdx, cellMask)); continue; }
     const target = compiled[spec.side];
     const code = BC_CODE[spec.type];
     for (let p = spec.rangeStart; p <= spec.rangeEnd; p++) {
@@ -116,7 +123,7 @@ export function compileBoundaries(
       target.specIdx[p] = outside ? -1 : sIdx;
     }
   }
-  return compiled;
+  return wallInflows.length > 0 ? { ...compiled, wallInflows } : compiled;
 }
 
 export function boundaryCellIdx(side: BoundarySide, nx: number, ny: number, p: number): number {

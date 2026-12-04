@@ -1,0 +1,17 @@
+/* Session 25.3 — rivers flowing in from outside (online-map preview) */
+.hs-river { display: flex; flex-direction: column; gap: 10px; padding: 10px 0 4px; border-top: 1px solid var(--hs-border); }
+.hs-river .hs-helper-text { margin: 2px 0; }
+.hs-river-list { list-style: none; margin: 6px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hs-river-row { padding: 8px 10px; border: 1px solid var(--hs-border); border-radius: 6px; background: var(--hs-surface-raised); }
+.hs-river-detail { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 0 22px; }
+.hs-river-warn { margin: 2px 0; font-size: 0.84rem; line-height: 1.4; color: var(--hs-warn); }
+.hs-river-manual { display: flex; align-items: center; gap: 8px; font-size: 0.84rem; }
+.hs-river-manual .hs-text-input { width: 7.5em; }
+.hs-river-manual .hs-text-input[aria-invalid='true'] { border-color: var(--hs-warn); }
+.hs-river-precise > summary { cursor: pointer; font-size: 0.86rem; color: var(--hs-accent); }
+.hs-river-precise-body { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px 2px; }
+.hs-river-select { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.84rem; max-width: 460px; }
+.hs-river-out { display: flex; flex-direction: column; gap: 4px; }
+.hs-river-out-modes { display: flex; flex-direction: column; gap: 4px; }
+.hs-river-stage { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; }
+.hs-river-stage .hs-text-input { width: 4.5em; }

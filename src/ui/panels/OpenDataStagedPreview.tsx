@@ -15,8 +15,10 @@ import { CatchmentPad } from './CatchmentPad';
 import { OutlinePad } from './OutlinePad';
 import { OpenDataEnrichmentPanel } from './OpenDataEnrichmentPanel';
 import { OpenDataSoilPanel } from './OpenDataSoilPanel';
+import { RiverInflowPanel } from './RiverInflowPanel';
 import { type OpenDataCatchmentState } from './useOpenDataCatchment';
 import { type OpenDataSoilState } from './useOpenDataSoil';
+import { type RiverInflowState } from './useRiverInflow';
 
 export type OpenDataShapeMode = 'shape' | 'catchment';
 
@@ -59,6 +61,8 @@ export interface OpenDataStagedPreviewProps {
   readonly shapeMode: OpenDataShapeMode;
   readonly onChangeShapeMode: (mode: OpenDataShapeMode) => void;
   readonly catchment: OpenDataCatchmentState;
+  /** Rivers entering from outside + downstream water level (Session 25.3). */
+  readonly rivers: RiverInflowState;
 }
 
 /** Finest grid size that stays under 60 % of the memory budget and still runs at ≥ 20× real time. */
@@ -87,7 +91,7 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
     meteoMode, meteoStartDate, meteoEndDate, meteo, meteoInclude, meteoLoading, meteoError, soil,
     onChangeName, onChangeGridSize, onFetchOsm, onToggleOsmInclude,
     onChangeMeteoMode, onChangeMeteoDates, onFetchMeteo, onToggleMeteoInclude,
-    onBack, onConfirm, outline, edge, onChangeOutline, onChangeEdge, shapeMode, onChangeShapeMode, catchment,
+    onBack, onConfirm, outline, edge, onChangeOutline, onChangeEdge, shapeMode, onChangeShapeMode, catchment, rivers,
   } = props;
   const device = useMemo(() => readDeviceProfile(typeof navigator !== 'undefined'
     ? navigator as unknown as { deviceMemory?: number; hardwareConcurrency?: number } : undefined), []);
@@ -124,6 +128,7 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
             onChange={onChangeOutline} onEdgeChange={onChangeEdge} />
         )}
       </div>
+      <RiverInflowPanel t={t} locale={locale} state={rivers} />
       <div className="hs-lidar-meta-row">
         <span>
           {t('panel.lidar.elevationRange', {

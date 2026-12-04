@@ -25,6 +25,8 @@ export const HELP_ENTRIES: readonly HelpEntry[] = [
   { id: 'newMap', group: 'map', tab: 'scenarios', selector: '[data-find="newMap"]', labelKey: 'help.item.newMap' },
   { id: 'onlineMap', group: 'map', tab: 'scenarios', selector: '[data-find="onlineMap"]', labelKey: 'help.item.onlineMap' },
   { id: 'catchment', group: 'map', tab: 'scenarios', selector: '[data-find="catchment"]', labelKey: 'help.item.catchment' },
+  // Session 25.3: the river panel lives in the real-place preview, so "Show me" points at the row that opens it.
+  { id: 'riverInflow', group: 'map', tab: 'scenarios', selector: '[data-find="onlineMap"]', labelKey: 'help.item.riverInflow' },
   { id: 'openFile', group: 'map', tab: 'scenarios', selector: '[data-find="openFile"]', labelKey: 'help.item.openFile' },
   { id: 'saveFile', group: 'map', tab: 'scenarios', selector: '[data-find="saveFile"]', labelKey: 'help.item.saveFile' },
   { id: 'season', group: 'map', tab: 'scenarios', selector: '[data-find="season"]', labelKey: 'help.item.season' },

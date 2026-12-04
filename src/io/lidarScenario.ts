@@ -39,7 +39,7 @@ export interface LidarImportResult {
   readonly summary: LidarImportSummary;
 }
 
-const DEFAULT_LIDAR_STORM: StormHyetograph = Object.freeze({
+export const DEFAULT_LIDAR_STORM: StormHyetograph = Object.freeze({
   segments: [
     { durationSec: 1800, intensityMmPerHr: 45, tempC: 15 },
     { durationSec: 5400, intensityMmPerHr: 0, tempC: 15 },

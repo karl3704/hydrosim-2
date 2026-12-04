@@ -20,6 +20,7 @@ import {
   type BoundaryMassFlux,
   type CompiledBoundaries,
 } from './boundaryInflow';
+import { activateWallInflowTiles, applyWallInflowFluxes, distributeWallInflow, wallInflowWaveSpeed } from './boundaryWallInflow';
 import { recordMassFluxes, type MassBalanceLedger } from './massBalance';
 
 export {
@@ -39,7 +40,11 @@ export function activateBoundaryTiles(
   simTimeSec: number,
 ): void {
   const { nx, ny } = arena.config;
+  for (const w of compiled.wallInflows) {
+    if (evaluateTimeSeries(compiled.specs[w.specIdx]!.series, simTimeSec) > 0) activateWallInflowTiles(arena, w);
+  }
   for (const spec of compiled.specs) {
+    if (spec.wallCells !== undefined) continue;
     if (spec.type === 'inflow' && evaluateTimeSeries(spec.series, simTimeSec) > 0) {
       if (spec.side === 'W') markRectActive(arena, 0, spec.rangeStart, 0, spec.rangeEnd, 'cardinal');
       else if (spec.side === 'E') markRectActive(arena, nx - 1, spec.rangeStart, nx - 1, spec.rangeEnd, 'cardinal');
@@ -88,6 +93,10 @@ export function computeBoundaryMaxWaveSpeed(
         }
       }
     }
+  }
+  for (const w of compiled.wallInflows) {
+    distributeWallInflow(arena, w, evaluateTimeSeries(compiled.specs[w.specIdx]!.series, simTimeSec));
+    maxSpeed = Math.max(maxSpeed, wallInflowWaveSpeed(arena, w));
   }
   return maxSpeed;
 }
@@ -183,6 +192,11 @@ export function applyBoundaryFluxes(
         else if (netOutVol < 0) inflowM3 += -netOutVol;
       }
     }
+  }
+
+  for (const w of compiled.wallInflows) {
+    distributeWallInflow(arena, w, evaluateTimeSeries(compiled.specs[w.specIdx]!.series, simTimeSec));
+    inflowM3 += applyWallInflowFluxes(arena, w, dt);
   }
 
   if (ledger && (inflowM3 > 0 || outflowM3 > 0)) recordMassFluxes(ledger, { inflowM3, outflowM3 });

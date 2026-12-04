@@ -50,7 +50,8 @@ export function useOpenDataCatchment(
   const [thresholdKm2, setThresholdKm2] = useState(0);
 
   useEffect(() => {
-    if (!enabled || !fetched || !plan) { setFlow(null); return undefined; }
+    // Also needed outside catchment mode: rivers entering / leaving the rectangle (Session 25.3).
+    if (!fetched || !plan) { setFlow(null); return undefined; }
     setComputing(true);
     // Deferred so the "calculating…" note paints before the (≤ ~1 s at 1024²) delineation runs.
     const id = window.setTimeout(() => {
@@ -59,7 +60,7 @@ export function useOpenDataCatchment(
       setComputing(false);
     }, 30);
     return () => window.clearTimeout(id);
-  }, [enabled, fetched, plan, targetSize]);
+  }, [fetched, plan, targetSize]);
 
   useEffect(() => { setStored(null); setSubOn(false); setThresholdKm2(0); setTool('outlet'); }, [fetched]);
 

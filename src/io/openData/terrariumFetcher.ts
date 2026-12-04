@@ -1,6 +1,7 @@
 import { type RawDemGrid } from '../lidarDem';
 import {
   chooseTerrariumZoom,
+  computeBboxMetrics,
   latToTileY,
   listTerrariumTiles,
   lonToTileX,
@@ -27,6 +28,11 @@ export interface TerrariumFetchOptions {
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: OpenDataFetchProgress) => void;
   readonly decodePng?: PngDecoderFn;
+  /**
+   * Coarse overview mosaics only (Session 25.3, upstream areas of cut rivers): skip the 20 km / 100 km² limit of
+   * the simulation area. The tile count limit (`maxTiles`, ≤ 36) still applies.
+   */
+  readonly allowLargeBbox?: boolean;
 }
 
 export interface TerrariumFetchResult {
@@ -38,6 +44,16 @@ export interface TerrariumFetchResult {
 export const AWS_TERRARIUM_BASE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 const TILE_PX = 256;
 const MAX_CONCURRENCY = 4;
+
+/** Coordinate checks of `validateGeoBbox` without the simulation-area size limits. */
+function validateCoarseBbox(bbox: GeoBbox): ReturnType<typeof computeBboxMetrics> {
+  const { west, south, east, north } = bbox;
+  if (![west, south, east, north].every(Number.isFinite) || west < -180 || east > 180 || south < -85 || north > 85 ||
+    east <= west || north <= south) {
+    throw new OpenDataDemError('open_data_invalid_bbox', 'Invalid overview bounding box.');
+  }
+  return computeBboxMetrics(bbox);
+}
 
 export function buildTerrariumTileUrl(tile: TileCoord, baseUrl = AWS_TERRARIUM_BASE_URL): string {
   const cleanBase = baseUrl.replace(/\/+$/, '');
@@ -70,7 +86,7 @@ export async function fetchTerrariumDem(
   bbox: GeoBbox,
   options: TerrariumFetchOptions = {},
 ): Promise<TerrariumFetchResult> {
-  const metrics = validateGeoBbox(bbox);
+  const metrics = options.allowLargeBbox ? validateCoarseBbox(bbox) : validateGeoBbox(bbox);
   const fetchFn: FetchLike = options.fetchFn ?? globalThis.fetch;
   if (typeof fetchFn !== 'function') {
     throw new OpenDataDemError('open_data_network_error', 'Fetch API is unavailable in this runtime.');

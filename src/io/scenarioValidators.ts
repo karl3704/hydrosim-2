@@ -94,6 +94,9 @@ export function validateBoundariesStructure(raw: unknown): void {
         if (!isRecord(b.series[j])) throw new TypeError(`boundaries[${i}].series[${j}] must be an object.`);
       }
     }
+    if (b.wallCells !== undefined && (!Array.isArray(b.wallCells) || b.wallCells.length > 64)) {
+      throw new RangeError(`boundaries[${i}].wallCells must be an array of at most 64 cells.`);
+    }
   }
 }
 

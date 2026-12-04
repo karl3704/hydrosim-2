@@ -7,12 +7,14 @@ import { enMapShape } from './enMapShape';
 import { enNav } from './enNav';
 import { enNewMap } from './enNewMap';
 import { enOpenData } from './enOpenData';
+import { enRiver } from './enRiver';
 import { enTutorial } from './enTutorial';
 import { enV2 } from './enV2';
 
 export const en = {
   ...enCore,
   ...enCatchment,
+  ...enRiver,
   ...enEditor,
   ...enInspector,
   ...enMap,

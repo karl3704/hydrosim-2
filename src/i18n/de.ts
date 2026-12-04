@@ -7,6 +7,7 @@ import { deMapShape } from './deMapShape';
 import { deNav } from './deNav';
 import { deNewMap } from './deNewMap';
 import { deOpenData } from './deOpenData';
+import { deRiver } from './deRiver';
 import { deTutorial } from './deTutorial';
 import { deV2 } from './deV2';
 import type { TranslationMap } from './en';
@@ -14,6 +15,7 @@ import type { TranslationMap } from './en';
 export const de: TranslationMap = {
   ...deCore,
   ...deCatchment,
+  ...deRiver,
   ...deEditor,
   ...deInspector,
   ...deMap,
