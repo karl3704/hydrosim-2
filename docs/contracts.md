@@ -92,6 +92,7 @@ export interface ComputeBackend {
   attachMassLedger?(ledger: MassBalanceLedger | null): void;  // boundary in/outflow booked in Float64
   markTilesPrebuilt?(): void;                                  // planner already rebuilt activeTiles
   getWetTileScanner?(): WetTileScanner | undefined;            // accelerated, logic-identical tile scan
+  getHydroKernels?(): HydroKernels | undefined;                // Session 27: { rainInterception?, snowPresence? }, bit-identical to the TS loops
   dispose?(): void;
 }
 
@@ -110,7 +111,7 @@ export interface SweKernels {
 
 // Zero-copy placement of the SWE hot fields (z, h, qx, qy, manningN, barrierX/Y, activeTiles, scratch×3)
 // and the engine's hCarry/hPrev in one fixed-size WebAssembly.Memory (never grown → views never detach).
-export interface ArenaFieldAllocator { float32(length: number): Float32Array; uint8(length: number): Uint8Array }
+export interface ArenaFieldAllocator { float32(length: number): Float32Array; uint8(length: number): Uint8Array; readonly placesCanopyFields?: boolean } // Session 27: true = lai, vegType, canopyStorage, snowSwe (+ carries) also live here
 createSimStateArena(config, allocator?)          // arena.sweAllocator records it; carries use it too
 hydrateScenarioToArena(scenario, { allocator? })
 createWasmSweRuntime(grid): WasmSweRuntime | null // null → caller keeps CpuTsBackend

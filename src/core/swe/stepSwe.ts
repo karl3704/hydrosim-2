@@ -10,6 +10,7 @@ import { recordMassFluxes, type MassBalanceLedger } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
 import { drainDomainOutfall } from '../state/domainMask';
 import { countActiveTiles, rebuildActiveTiles, type WetTileScanner } from '../state/tileMask';
+import { type HydroKernels } from '../engine/hydroKernels';
 import { finalizeCflTimestep, type CflScanOut } from './friction';
 import { createFaceFluxOut, type FaceFluxOut } from './hllFlux';
 import { JS_SWE_KERNELS, type SweKernels } from './sweKernelsJs';
@@ -203,6 +204,7 @@ export class TiledSweBackend implements ComputeBackend {
 
   /** Accelerated wet-tile scan of this backend's kernels (used by SimEngine's step planner). */
   getWetTileScanner(): WetTileScanner | undefined { return this.kernels.wetScanner; }
+  getHydroKernels(): HydroKernels | undefined { return this.kernels.hydro; }
 
   dispose(): void {
     this.compiledBoundaries = null;

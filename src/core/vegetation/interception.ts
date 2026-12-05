@@ -1,6 +1,6 @@
 import { reconcileArenaMassBalance, recordMassFluxes, type MassBalanceLedger } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
-import { activateAllTiles, markCellActive } from '../state/tileMask';
+import { activateAllTiles } from '../state/tileMask';
 import {
   VEGETATION_SPECS,
   VEG_TYPES,
@@ -14,6 +14,10 @@ import {
   DEFAULT_INFILTRATION_PARAMS, computeRootMacroporeFactor, validateCarryState,
   type InfiltrationParams, type SubsurfaceCarryState,
 } from '../subsurface/infiltration';
+import {
+  DEFAULT_FALLBACK_K_INT_M, VEG_CANOPY_K_INT_M, activateTilesWithWetCells, canopyFieldF32, rainInterceptionCarryJs,
+  type RainInterceptionKernel, type RainKernelSums,
+} from './rainKernel';
 
 export {
   VEGETATION_SPECS,
@@ -25,12 +29,8 @@ export {
   type VegetationSpec,
 };
 
-const DEFAULT_FALLBACK_K_INT_M = 0.00045;
 const MIN_VEG_MATURITY = 0.15;
-const VEG_K_INT_M = Float64Array.from(
-  VEGETATION_SPECS,
-  (s) => (s.kIntPerLaiM > 0 ? s.kIntPerLaiM : DEFAULT_FALLBACK_K_INT_M),
-);
+const VEG_K_INT_M = VEG_CANOPY_K_INT_M;
 const VEG_K_INT_LEN = VEG_K_INT_M.length;
 
 /** Optional Kahan carry buffer eliminating Float32 trickle drift in canopyStorage. */
@@ -46,6 +46,8 @@ export interface StepInterceptionOptions {
   readonly canopyCarry?: CanopyCarryState | null;
   readonly activateTilesOnThroughfall?: boolean;
   readonly reconcileLedger?: boolean;
+  /** Accelerated carry-path loop (Session 27, e.g. WebAssembly); must be bit-identical to the TS loop. */
+  readonly kernel?: RainInterceptionKernel | null;
 }
 
 export interface InterceptionStepResult {
@@ -60,8 +62,8 @@ const EMPTY_RESULT: InterceptionStepResult = {
 };
 
 export function createCanopyCarryState(arena: SimStateArena): CanopyCarryState {
-  const canopyPrev = new Float32Array(arena.cellCount); canopyPrev.set(arena.canopyStorage);
-  return { cellCount: arena.cellCount, canopyCarry: new Float32Array(arena.cellCount), canopyPrev };
+  const canopyPrev = canopyFieldF32(arena, arena.cellCount); canopyPrev.set(arena.canopyStorage);
+  return { cellCount: arena.cellCount, canopyCarry: canopyFieldF32(arena, arena.cellCount), canopyPrev };
 }
 
 export function resetCanopyCarryState(carry: CanopyCarryState, arena: SimStateArena): void {
@@ -183,7 +185,7 @@ export function stepInterceptionAndRainfall(
   const rainDepthM = rainRateMs * dtSec;
   if (rainDepthM <= 0) return EMPTY_RESULT;
 
-  const { nx, dx } = arena.config;
+  const { dx } = arena.config;
   const { cellCount, vegType, lai, canopyStorage, h } = arena;
   const useCarry = sCarry !== null && subCarry !== null;
   const sPrev = sCarry?.canopyPrev ?? null; const sBuf = sCarry?.canopyCarry ?? null;
@@ -192,34 +194,12 @@ export function stepInterceptionAndRainfall(
   const dm = arena.domain.state?.mask ?? null; // map shape: no rain outside (Session 25.1)
 
   if (useCarry) {
-    for (let i = 0; i < cellCount; i++) {
-      if (dm !== null && dm[i] === 0) continue;
-      const laiVal = lai[i]!;
-      let intercepted = 0;
-      let throughfall = rainDepthM;
-      if (laiVal > 0) {
-        const vt = vegType[i]!;
-        const sMax = VEG_K_INT_M[vt < VEG_K_INT_LEN ? vt : 0]! * laiVal;
-        const sCur = canopyStorage[i]!;
-        const sExact = sCur === sPrev![i]! ? sCur + sBuf![i]! : sCur;
-        const space = sMax > sExact ? sMax - sExact : 0;
-        intercepted = rainDepthM <= space ? rainDepthM : space;
-        throughfall = rainDepthM - intercepted;
-        if (intercepted > 0) {
-          const ex = sExact + intercepted;
-          const nxt = Math.fround(ex);
-          canopyStorage[i] = nxt; sPrev![i] = nxt; sBuf![i] = ex - nxt;
-        }
-      }
-      if (throughfall > 0) {
-        const hCur = h[i]!;
-        const hEx = (hCur === hPrev![i]! ? hCur + hBuf![i]! : hCur) + throughfall;
-        const hNxt = Math.fround(hEx);
-        h[i] = hNxt; hPrev![i] = hNxt; hBuf![i] = hEx - hNxt;
-        wettedCellCount++;
-      }
-      interceptedDepth += intercepted; throughfallDepth += throughfall; totalRainDepth += rainDepthM;
+    const sums: RainKernelSums = { totalRainDepth: 0, interceptedDepth: 0, throughfallDepth: 0, wettedCellCount: 0 };
+    if (!options.kernel?.(arena, rainDepthM, sPrev!, sBuf!, hPrev!, hBuf!, sums)) {
+      rainInterceptionCarryJs(arena, rainDepthM, sPrev!, sBuf!, hPrev!, hBuf!, sums);
     }
+    totalRainDepth = sums.totalRainDepth; interceptedDepth = sums.interceptedDepth;
+    throughfallDepth = sums.throughfallDepth; wettedCellCount = sums.wettedCellCount;
   } else {
     for (let i = 0; i < cellCount; i++) {
       if (dm !== null && dm[i] === 0) continue;
@@ -247,7 +227,7 @@ export function stepInterceptionAndRainfall(
 
   if ((options.activateTilesOnThroughfall ?? true) && wettedCellCount > 0) {
     if (wettedCellCount === (arena.domain.state?.insideCount ?? cellCount)) activateAllTiles(arena.activeTiles);
-    else for (let i = 0; i < cellCount; i++) if ((h[i] ?? 0) > 0) markCellActive(arena, i % nx, (i / nx) | 0, 'cardinal');
+    else activateTilesWithWetCells(arena); // same tile flags as markCellActive per wet cell, one scan per tile
   }
 
   const cellArea = dx * dx;

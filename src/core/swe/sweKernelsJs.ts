@@ -1,5 +1,6 @@
 import { TILE_SIZE, barrierXIndex, barrierYIndex, type SimStateArena } from '../state/arena';
 import { TILE_INACTIVE, type WetTileScanner } from '../state/tileMask';
+import { type HydroKernels } from '../engine/hydroKernels';
 import { applyManningFrictionActiveTiles, scanCflActiveTiles, type CflScanOut } from './friction';
 import { computeAudusseHllFaceFlux, type FaceFluxOut } from './hllFlux';
 
@@ -23,6 +24,8 @@ export interface SweKernels {
   friction(arena: SimStateArena, dt: number): number;
   /** Optional accelerated wet-tile scan for `rebuildActiveTiles` (absent = TypeScript scan). */
   readonly wetScanner?: WetTileScanner;
+  /** Optional accelerated hydrology loops (Session 27: rain/interception, snow pre-scan; absent = TypeScript). */
+  readonly hydro?: HydroKernels;
 }
 
 export function clearActiveTileScratch(arena: SimStateArena): void {

@@ -21,6 +21,7 @@ import { getTotalCellarVolumeM3, type BuildingSpec, type BuildingSystem } from '
 import { hasActiveSnowMelt, resolveSnowParams, stepSnow, type SnowCarryState, type SnowParams } from '../v2/snow';
 import { stepEvapotranspiration, type EvapotranspirationParams } from '../vegetation/evapotranspiration';
 import { stepInterceptionAndRainfall, type CanopyCarryState, type Season } from '../vegetation/interception';
+import { type HydroKernels } from './hydroKernels';
 
 export const TRANSITION_TIME_EPS_SEC = 1e-12;
 
@@ -179,6 +180,7 @@ export interface RainfallIntervalInputs {
   readonly dtUsed: number; readonly meanTempC: number; readonly enableVegetation: boolean;
   readonly enableSnow: boolean; readonly snowParams?: Partial<SnowParams>; readonly ledger: MassBalanceLedger;
   readonly subsurfaceCarry: SubsurfaceCarryState; readonly canopyCarry: CanopyCarryState; readonly snowCarry: SnowCarryState;
+  readonly hydroKernels?: HydroKernels; // Session 27: backend's accelerated rain loop + snow pre-scan (bit-identical)
 }
 
 export interface RainfallIntervalResult {
@@ -191,7 +193,7 @@ export function applyRainfallInterval(input: RainfallIntervalInputs): RainfallIn
     const res = stepSnow(input.arena, input.meanRainRateMs, input.dtUsed, input.meanTempC, {
       params: input.snowParams, enableVegetationInterception: input.enableVegetation,
       ledger: input.ledger, subsurfaceCarry: input.subsurfaceCarry, canopyCarry: input.canopyCarry,
-      snowCarry: input.snowCarry, activateTilesOnSurfaceInput: true, reconcileLedger: false,
+      snowCarry: input.snowCarry, activateTilesOnSurfaceInput: true, reconcileLedger: false, hydroKernels: input.hydroKernels,
     });
     return {
       interceptedM3: res.interceptedVolumeM3, throughfallM3: res.throughfallVolumeM3,
@@ -202,7 +204,7 @@ export function applyRainfallInterval(input: RainfallIntervalInputs): RainfallIn
   if (input.enableVegetation) {
     const res = stepInterceptionAndRainfall(input.arena, input.meanRainRateMs, input.dtUsed, {
       ledger: input.ledger, subsurfaceCarry: input.subsurfaceCarry, canopyCarry: input.canopyCarry,
-      activateTilesOnThroughfall: true, reconcileLedger: false,
+      activateTilesOnThroughfall: true, reconcileLedger: false, kernel: input.hydroKernels?.rainInterception,
     });
     return { interceptedM3: res.interceptedVolumeM3, throughfallM3: res.throughfallVolumeM3, snowfallM3: 0, snowmeltM3: 0 };
   }

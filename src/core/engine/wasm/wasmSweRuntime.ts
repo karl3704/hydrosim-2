@@ -1,27 +1,33 @@
-import { TILE_CORE_MARKER, TILE_INACTIVE } from '../../state/tileMask';
-import { TILE_SIZE, type ArenaFieldAllocator, type GridConfig, type SimStateArena } from '../../state/arena';
+import { type ArenaFieldAllocator, type GridConfig, type SimStateArena } from '../../state/arena';
+import { type HydroKernels } from '../hydroKernels';
 import { type CflScanOut } from '../../swe/friction';
 import { GRAVITY, type FaceFluxOut } from '../../swe/hllFlux';
 import { JS_SWE_KERNELS, type SweKernels } from '../../swe/sweKernelsJs';
 import { assembleWasmModule } from './wasmBinary';
+import { buildCbrtCorrectlyRounded, buildCbrtMidSign } from './cbrtCorrectlyRounded';
 import { buildCbrt, buildCflScan, buildClearScratch, buildConservativeUpdate, buildFriction } from './sweCellKernels';
 import { buildFluxAccumulate } from './sweFluxKernel';
 import { buildWetTileScan } from './sweTileKernel';
+import { buildRainInterception, buildSnowPresence } from './rainKernelWasm';
+import {
+  BumpAllocator, PAGE_BYTES, RESULT_PTR, estimateWasmSweBytes, scanWetTilesJs, type WasmMemoryTier,
+} from './wasmMemoryLayout';
+import { checkCbrtParity } from './wasmParityProbe';
+import { createWasmRainKernel, createWasmSnowScanner, type RainWasmExports } from './wasmRainAdapter';
+
+export { estimateWasmSweBytes, type WasmMemoryTier };
 
 /**
  * WebAssembly SWE runtime: one fixed-size linear memory per loaded grid that holds the arena's SWE
- * hot fields (zero-copy — TypeScript code keeps using the same Float32Array views), plus the compiled
- * bit-exact kernels. Memory never grows, so views are never detached.
+ * hot fields — and, since Session 27, the rain/canopy fields (zero-copy — TypeScript code keeps using the
+ * same Float32Array views) — plus the compiled bit-exact kernels. Memory never grows, so views are never
+ * detached. Layout and allocator: `wasmMemoryLayout.ts`.
  */
 
-const PAGE_BYTES = 65_536;
-const ALIGN = 16;
-/** Byte offset of the f64 result slot (CFL max |u|^2); the bump allocator starts after it. */
-const RESULT_PTR = 0;
-const HEADER_BYTES = 64;
-
-interface SweWasmExports {
+interface SweWasmExports extends RainWasmExports {
   cbrt(x: number): number;
+  cbrtFdlibm(x: number): number;
+  cbrtCr(x: number): number;
   cflScan(nx: number, tx: number, ty: number, pAct: number, pH: number, pQx: number, pQy: number, pRes: number, init: number): number;
   clearScratch(nx: number, tx: number, ty: number, pAct: number, pA: number, pB: number, pC: number): void;
   fluxAccumulate(
@@ -36,35 +42,27 @@ interface SweWasmExports {
   wetTileScan(nx: number, tx: number, ty: number, pAct: number, pH: number, pQx: number, pQy: number, wetEps: number): void;
 }
 
-/** TypeScript fallback for foreign arenas: same marking as rebuildActiveTiles' built-in scan. */
-function scanWetTilesJs(arena: SimStateArena, wetEps: number): void {
-  const { nx, ny } = arena.config;
-  const { h, qx, qy, activeTiles } = arena;
-  const tilesX = nx >> 4;
-  for (let ty = 0; ty < ny >> 4; ty++) {
-    for (let tx = 0; tx < tilesX; tx++) {
-      let wet = false;
-      for (let ly = 0; ly < TILE_SIZE && !wet; ly++) {
-        const row = ((ty << 4) + ly) * nx + (tx << 4);
-        for (let lx = 0; lx < TILE_SIZE; lx++) {
-          const i = row + lx;
-          if (h[i]! > wetEps || qx[i]! !== 0 || qy[i]! !== 0) { wet = true; break; }
-        }
-      }
-      activeTiles[ty * tilesX + tx] = wet ? TILE_CORE_MARKER : TILE_INACTIVE;
-    }
-  }
-}
+/**
+ * Which cube root the module's `cbrt` (function 0, used by the friction kernel) is: fdlibm (older V8, Node 24)
+ * or correctly rounded (newer V8 = llvm-libc, e.g. Chrome 158). The runtime picks the one that matches this
+ * engine's `Math.cbrt` bit for bit (Session 27); if neither does, the TypeScript backend is used.
+ */
+export type WasmCbrtVariant = 'fdlibm' | 'correctly-rounded';
+const CBRT_VARIANTS: readonly WasmCbrtVariant[] = ['fdlibm', 'correctly-rounded'];
 
 let cachedModule: WebAssembly.Module | null = null;
+let cachedVariant: WasmCbrtVariant | null = null;
 let cachedModuleError: string | null = null;
 
 /** Builds the kernel module bytes (deterministic; exposed for size/validity tests). */
-export function buildSweWasmBytes(): Uint8Array {
+export function buildSweWasmBytes(variant: WasmCbrtVariant = 'fdlibm'): Uint8Array {
   return assembleWasmModule(
     [
-      buildCbrt(), buildCflScan(), buildClearScratch(), buildFluxAccumulate(), buildConservativeUpdate(), buildFriction(),
-      buildWetTileScan(),
+      // 0: active cbrt · 1: fdlibm helper · 2: exact midpoint sign · 3: correctly rounded cbrt
+      variant === 'fdlibm' ? buildCbrt('cbrt') : buildCbrtCorrectlyRounded('cbrt', 1, 2),
+      buildCbrt('cbrtFdlibm'), buildCbrtMidSign(), buildCbrtCorrectlyRounded('cbrtCr', 1, 2),
+      buildCflScan(), buildClearScratch(), buildFluxAccumulate(), buildConservativeUpdate(), buildFriction(),
+      buildWetTileScan(), buildRainInterception(), buildSnowPresence(),
     ],
     { module: 'env', name: 'memory', minPages: 1 },
   );
@@ -72,45 +70,37 @@ export function buildSweWasmBytes(): Uint8Array {
 
 function getModule(): WebAssembly.Module | null {
   if (cachedModule || cachedModuleError) return cachedModule;
+  const reasons: string[] = [];
   try {
     if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') throw new Error('WebAssembly unavailable');
-    cachedModule = new WebAssembly.Module(buildSweWasmBytes() as BufferSource);
+    for (const variant of CBRT_VARIANTS) {
+      const module = new WebAssembly.Module(buildSweWasmBytes(variant) as BufferSource);
+      const probe = new WebAssembly.Instance(module, { env: { memory: new WebAssembly.Memory({ initial: 1, maximum: 1 }) } });
+      const reason = checkCbrtParity((probe.exports as unknown as SweWasmExports).cbrt);
+      if (reason === null) { cachedModule = module; cachedVariant = variant; return module; }
+      reasons.push(`${variant}: ${reason}`);
+    }
+    throw new Error(`No WebAssembly cube root matches Math.cbrt here (${reasons.join('; ')})`);
   } catch (err) {
     cachedModuleError = err instanceof Error ? err.message : String(err);
   }
   return cachedModule;
 }
 
-/** True when this JS engine can compile and run the SWE kernels (WebAssembly + bulk memory). */
+/** True when this JS engine can compile and run the SWE kernels (WebAssembly + bulk memory) and its Math.cbrt matches a port. */
 export function isWasmSweSupported(): boolean { return getModule() !== null; }
 export function getWasmSweUnsupportedReason(): string | null { getModule(); return cachedModuleError; }
-
-/** Bytes of SWE fields an arena (+ one engine depth-carry pair) needs for `config`. */
-export function estimateWasmSweBytes(config: GridConfig): number {
-  const cells = config.nx * config.ny;
-  const tiles = (config.nx / TILE_SIZE) * (config.ny / TILE_SIZE);
-  const f32Arrays = 10 * cells + (config.nx + 1) * config.ny + config.nx * (config.ny + 1);
-  return HEADER_BYTES + f32Arrays * 4 + tiles + 16 * ALIGN;
-}
-
-class BumpAllocator implements ArenaFieldAllocator {
-  private next = HEADER_BYTES;
-  constructor(private readonly buffer: ArrayBuffer) {}
-  private take(bytes: number): number {
-    const at = Math.ceil(this.next / ALIGN) * ALIGN;
-    if (at + bytes > this.buffer.byteLength) throw new RangeError('WASM SWE memory exhausted');
-    this.next = at + bytes;
-    return at;
-  }
-  float32(length: number): Float32Array { return new Float32Array(this.buffer, this.take(length * 4), length); }
-  uint8(length: number): Uint8Array { return new Uint8Array(this.buffer, this.take(length), length); }
-}
+/** The cube-root variant chosen for this engine (null when WebAssembly is not used). */
+export function getWasmCbrtVariant(): WasmCbrtVariant | null { getModule(); return cachedVariant; }
 
 /** Kernel adapter: passes byte offsets of the arena views; falls back to the JS reference if a view is foreign. */
 class WasmSweKernels implements SweKernels {
   readonly id = 'wasm';
   private readonly result: Float64Array;
-  constructor(private readonly ex: SweWasmExports, private readonly buffer: ArrayBuffer) {
+  constructor(
+    private readonly ex: SweWasmExports, private readonly buffer: ArrayBuffer,
+    readonly hydro?: HydroKernels,
+  ) {
     this.result = new Float64Array(buffer, RESULT_PTR, 1);
   }
 
@@ -184,27 +174,64 @@ class WasmSweKernels implements SweKernels {
 }
 
 export interface WasmSweRuntime {
-  /** Pass to `createSimStateArena` / `hydrateScenarioToArena` so the SWE fields live in WASM memory. */
+  /** Pass to `createSimStateArena` / `hydrateScenarioToArena` so the SWE (+ canopy) fields live in WASM memory. */
   readonly allocator: ArenaFieldAllocator;
   readonly kernels: SweKernels & { owns(arena: SimStateArena): boolean };
   readonly memoryBytes: number;
-  /** The WebAssembly fdlibm cbrt port (exposed so tests can prove bit parity with Math.cbrt). */
+  /** Which arena fields the memory holds; `'swe+canopy'` also runs rain/interception + the snow pre-scan in WebAssembly. */
+  readonly tier: WasmMemoryTier;
+  /** The active WebAssembly cbrt (exposed so tests can prove bit parity with Math.cbrt). */
   readonly cbrt: (x: number) => number;
+  /** Which cube root the friction kernel uses on this engine (Session 27). */
+  readonly cbrtVariant: WasmCbrtVariant;
+  /** Both ports, for tests: fdlibm and correctly rounded. */
+  readonly cbrtFdlibm: (x: number) => number;
+  readonly cbrtCorrectlyRounded: (x: number) => number;
 }
 
-/** Creates a runtime sized for `config`; returns null when WebAssembly is unavailable (caller keeps cpu-ts). */
-export function createWasmSweRuntime(config: GridConfig): WasmSweRuntime | null {
+export interface WasmSweRuntimeOptions {
+  /** Also host the rain/canopy fields and the rain kernel (default true). */
+  readonly canopy?: boolean;
+}
+
+function allocateMemory(config: GridConfig, tier: WasmMemoryTier): WebAssembly.Memory {
+  const pages = Math.ceil(estimateWasmSweBytes(config, tier) / PAGE_BYTES);
+  return new WebAssembly.Memory({ initial: pages, maximum: pages });
+}
+
+/**
+ * Creates a runtime sized for `config`; returns null when WebAssembly is unavailable (caller keeps cpu-ts).
+ * If the larger SWE + canopy memory cannot be reserved, it quietly falls back to SWE-only memory (rain then
+ * runs in TypeScript — same results, only slower).
+ */
+export function createWasmSweRuntime(config: GridConfig, options: WasmSweRuntimeOptions = {}): WasmSweRuntime | null {
   const module = getModule();
   if (!module) return null;
-  const pages = Math.ceil(estimateWasmSweBytes(config) / PAGE_BYTES);
-  const memory = new WebAssembly.Memory({ initial: pages, maximum: pages });
+  let tier: WasmMemoryTier = options.canopy === false ? 'swe' : 'swe+canopy';
+  let memory: WebAssembly.Memory;
+  try {
+    memory = allocateMemory(config, tier);
+  } catch (err) {
+    if (tier === 'swe') throw err;
+    tier = 'swe';
+    memory = allocateMemory(config, tier);
+  }
   const instance = new WebAssembly.Instance(module, { env: { memory } });
   const buffer = memory.buffer;
   const ex = instance.exports as unknown as SweWasmExports;
+  const allocator = new BumpAllocator(buffer, tier);
+  const cells = config.nx * config.ny;
+  const hydro: HydroKernels | undefined = tier === 'swe+canopy'
+    ? { rainInterception: createWasmRainKernel(ex, buffer, allocator.take(cells), cells), snowPresence: createWasmSnowScanner(ex, buffer) }
+    : undefined;
   return {
     cbrt: (x: number): number => ex.cbrt(x),
-    allocator: new BumpAllocator(buffer),
-    kernels: new WasmSweKernels(ex, buffer),
+    cbrtVariant: cachedVariant ?? 'fdlibm',
+    cbrtFdlibm: (x: number): number => ex.cbrtFdlibm(x),
+    cbrtCorrectlyRounded: (x: number): number => ex.cbrtCr(x),
+    allocator,
+    kernels: new WasmSweKernels(ex, buffer, hydro),
     memoryBytes: buffer.byteLength,
+    tier,
   };
 }

@@ -50,9 +50,12 @@ function cellLoop(fb: WasmFnBuilder, nx: Local, t: TileLoopLocals, idx: Local, b
   ]);
 }
 
-/** Bit-exact port of V8's fdlibm `ieee754::cbrt` (verified against Math.cbrt on 6 M samples). */
-export function buildCbrt(): WasmFunctionDef {
-  const fb = new WasmFnBuilder('cbrt', [F64], true);
+/**
+ * Bit-exact port of fdlibm `cbrt` (= `Math.cbrt` of older V8, e.g. Node 24; verified on 6 M samples).
+ * `name` lets the module export it as the active `cbrt` or as the `cbrtFdlibm` helper (Session 27).
+ */
+export function buildCbrt(name = 'cbrt'): WasmFunctionDef {
+  const fb = new WasmFnBuilder(name, [F64], true);
   const x = fb.param('x', F64);
   const hi = fb.local('hi', I32); const lo = fb.local('lo', I32); const sign = fb.local('sign', I32);
   const hx = fb.local('hx', I32); const high = fb.local('high', I32);

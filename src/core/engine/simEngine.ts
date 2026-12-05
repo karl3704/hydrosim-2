@@ -222,7 +222,7 @@ export class SimEngine {
       arena: this.arena, rainDepthM: integral.rainDepthM, meanRainRateMs: integral.meanRainRateMs, dtUsed,
       meanTempC: integral.meanTempC, enableVegetation: this.cfg.enableVegetation ?? true, enableSnow,
       snowParams: this.cfg.snowParams, ledger: this.ledger, subsurfaceCarry: this.subsurfaceCarry,
-      canopyCarry: this.canopyCarry, snowCarry: this.snowCarry,
+      canopyCarry: this.canopyCarry, snowCarry: this.snowCarry, hydroKernels: this.cfg.backend?.getHydroKernels?.(),
     });
     this.cumInterceptionM3 += rainRes.interceptedM3; this.cumThroughfallM3 += rainRes.throughfallM3;
     this.cumSnowfallM3 += rainRes.snowfallM3; this.cumSnowmeltM3 += rainRes.snowmeltM3;

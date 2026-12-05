@@ -1,6 +1,7 @@
 import { type MassBalanceLedger } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
 import { type WetTileScanner } from '../state/tileMask';
+import { type HydroKernels } from './hydroKernels';
 
 /** 'wasm' = bit-exact scalar WebAssembly kernels (Session 25); 'wasm-simd'/'webgpu-swe' remain reserved. */
 export type ComputeBackendId = 'cpu-ts' | 'wasm' | 'wasm-simd' | 'webgpu-swe';
@@ -64,6 +65,8 @@ export interface ComputeBackend {
   markTilesPrebuilt?(): void;
   /** Optional accelerated wet-tile scan the engine's step planner may use (must match the TS scan exactly). */
   getWetTileScanner?(): WetTileScanner | undefined;
+  /** Optional accelerated rain/interception + snow pre-scan loops (Session 27; must match the TS loops exactly). */
+  getHydroKernels?(): HydroKernels | undefined;
   dispose?(): void;
 }
 

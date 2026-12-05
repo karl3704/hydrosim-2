@@ -69,6 +69,7 @@ export const ltU = bin({ [I32]: 0x49 }, I32);
 export const geU = bin({ [I32]: 0x4f }, I32);
 export const sqrt = un(0x9f, F64, F64);
 export const neg = un(0x9a, F64, F64);
+export const fabs = un(0x99, F64, F64);
 export const eqz = un(0x45, I32, I32);
 export const wrapI64 = un(0xa7, I32, I64);
 export const extendI32U = un(0xad, I64, I32);
@@ -87,6 +88,9 @@ export const storeF32 = (base: Expr, idx: Expr, v: Expr): Stmt => (c) => {
   if (v.t !== F64) throw new TypeError('storeF32 expects f64 value');
   addr4(base, idx).emit(c); v.emit(c); c.out.push(0xb6, 0x38, 0x02, 0x00);
 };
+/** Float64Array element read (8-byte elements), e.g. a constant table copied into linear memory. */
+export const loadF64 = (base: Expr, idx: Expr): Expr =>
+  op(F64, (c) => { add(base, shl(idx, i32(3))).emit(c); c.out.push(0x2b, 0x03, 0x00); });
 export const loadU8 = (base: Expr, idx: Expr): Expr =>
   op(I32, (c) => { add(base, idx).emit(c); c.out.push(0x2d, 0x00, 0x00); });
 export const storeF64At = (address: Expr, v: Expr): Stmt => (c) => {

@@ -72,6 +72,8 @@ export interface SimStateArena {
 export interface ArenaFieldAllocator {
   float32(length: number): Float32Array;
   uint8(length: number): Uint8Array;
+  /** Session 27: also place the rain/canopy/snow fields (`lai`, `vegType`, `canopyStorage`, `snowSwe` + carries) here. */
+  readonly placesCanopyFields?: boolean;
 }
 
 export function validateGridConfig(config: GridConfig): void {
@@ -133,6 +135,7 @@ export function createSimStateArena(configInput: GridConfig, allocator?: ArenaFi
   const layerCells = nLayers * cellCount;
   const tileCount = (nx / TILE_SIZE) * (ny / TILE_SIZE);
   const f32 = (n: number): Float32Array => (allocator ? allocator.float32(n) : new Float32Array(n));
+  const canopyAlloc = allocator?.placesCanopyFields === true ? allocator : null; // Session 27: rain kernel fields
 
   const manningN = f32(cellCount);
   manningN.fill(DEFAULT_MANNING_N);
@@ -160,13 +163,13 @@ export function createSimStateArena(configInput: GridConfig, allocator?: ArenaFi
     layerMatId: new Uint8Array(layerCells),
     cumInfil: new Float32Array(cellCount),
     landuseId: new Uint8Array(cellCount),
-    vegType: new Uint8Array(cellCount),
+    vegType: canopyAlloc ? canopyAlloc.uint8(cellCount) : new Uint8Array(cellCount),
     vegAge: new Float32Array(cellCount),
-    lai: new Float32Array(cellCount),
-    canopyStorage: new Float32Array(cellCount),
+    lai: canopyAlloc ? canopyAlloc.float32(cellCount) : new Float32Array(cellCount),
+    canopyStorage: canopyAlloc ? canopyAlloc.float32(cellCount) : new Float32Array(cellCount),
     activeTiles: allocator ? allocator.uint8(tileCount) : new Uint8Array(tileCount),
     buildingId,
-    snowSwe: new Float32Array(cellCount),
+    snowSwe: canopyAlloc ? canopyAlloc.float32(cellCount) : new Float32Array(cellCount),
     scratchFluxH: f32(cellCount),
     scratchFluxQx: f32(cellCount),
     scratchFluxQy: f32(cellCount),

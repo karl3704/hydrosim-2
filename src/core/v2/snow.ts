@@ -1,15 +1,16 @@
 import { reconcileArenaMassBalance, recordMassFluxes, type MassBalanceLedger } from '../hydro/massBalance';
 import { type SimStateArena } from '../state/arena';
-import { VEGETATION_SPECS } from '../state/vegetationSpecs';
 import { markTileActive } from '../state/tileMask';
 import { validateCarryState, type SubsurfaceCarryState } from '../subsurface/infiltration';
 import { stepInterceptionAndRainfall, validateCanopyCarryState, type CanopyCarryState } from '../vegetation/interception';
+import { type HydroKernels } from '../engine/hydroKernels';
+import { VEG_CANOPY_K_INT_M } from '../vegetation/rainKernel';
+import { validateSnowCarryState, type SnowCarryState } from './snowCarry';
+import { snowPresenceJs } from './snowPresence';
 
-const DEFAULT_FALLBACK_K_INT_M = 0.00045;
-const VEG_K_INT_M = Float64Array.from(
-  VEGETATION_SPECS,
-  (s) => (s.kIntPerLaiM > 0 ? s.kIntPerLaiM : DEFAULT_FALLBACK_K_INT_M),
-);
+export { createSnowCarryState, resetSnowCarryState, validateSnowCarryState, type SnowCarryState } from './snowCarry';
+
+const VEG_K_INT_M = VEG_CANOPY_K_INT_M; // same k_int table as the rain loop
 const VEG_K_INT_LEN = VEG_K_INT_M.length;
 
 const SECONDS_PER_DAY = 86_400;
@@ -40,16 +41,13 @@ export const DEFAULT_SNOW_PARAMS: SnowParams = Object.freeze({
   rosTurbulentDdfMPerSecC: ddfMmPerDayToMPerSec(DEFAULT_ROS_TURBULENT_DDF_MM_PER_DAY_C),
 });
 
-/** Self-invalidating Kahan carry buffer eliminating Float32 trickle drift in arena.snowSwe. */
-export interface SnowCarryState {
-  readonly cellCount: number; readonly snowCarry: Float32Array; readonly snowPrev: Float32Array;
-}
-
 export interface StepSnowOptions {
   readonly params?: Partial<SnowParams>; readonly enableVegetationInterception?: boolean;
   readonly ledger?: MassBalanceLedger | null; readonly subsurfaceCarry?: SubsurfaceCarryState | null;
   readonly canopyCarry?: CanopyCarryState | null; readonly snowCarry?: SnowCarryState | null;
   readonly activateTilesOnSurfaceInput?: boolean; readonly reconcileLedger?: boolean;
+  /** Accelerated snow pre-scan + rain loop (Session 27, bit-identical); absent = TypeScript loops. */
+  readonly hydroKernels?: HydroKernels | null;
 }
 
 export interface SnowStepResult {
@@ -63,22 +61,6 @@ const EMPTY_SNOW_RESULT: SnowStepResult = Object.freeze({
   interceptedVolumeM3: 0, throughfallVolumeM3: 0, snowmeltVolumeM3: 0,
   wettedCellCount: 0, snowedCellCount: 0, meltedCellCount: 0,
 });
-
-export function createSnowCarryState(arena: SimStateArena): SnowCarryState {
-  const snowPrev = new Float32Array(arena.cellCount); snowPrev.set(arena.snowSwe);
-  return { cellCount: arena.cellCount, snowCarry: new Float32Array(arena.cellCount), snowPrev };
-}
-
-export function resetSnowCarryState(carry: SnowCarryState, arena: SimStateArena): void {
-  validateSnowCarryState(carry, arena);
-  carry.snowCarry.fill(0); carry.snowPrev.set(arena.snowSwe);
-}
-
-export function validateSnowCarryState(carry: SnowCarryState, arena: SimStateArena): void {
-  if (carry.cellCount !== arena.cellCount || carry.snowCarry.length !== arena.cellCount || carry.snowPrev.length !== arena.cellCount) {
-    throw new RangeError('SnowCarryState dimensions do not match SimStateArena.');
-  }
-}
 
 export function resolveSnowParams(override?: Partial<SnowParams>): SnowParams {
   if (!override) return DEFAULT_SNOW_PARAMS;
@@ -165,30 +147,25 @@ export function stepSnow(
   const activateTiles = options.activateTilesOnSurfaceInput ?? true;
   const { nx, ny, dx } = arena.config;
   const tilesX = nx >> 4; const tilesY = ny >> 4;
-  const { z, h, snowSwe, canopyStorage, vegType, lai, activeTiles, cellCount } = arena;
+  const { z, h, snowSwe, canopyStorage, vegType, lai, activeTiles } = arena;
   const hPrev = subCarry?.hPrev ?? null; const hBuf = subCarry?.hCarry ?? null;
   const sPrev = canCarry?.canopyPrev ?? null; const sBuf = canCarry?.canopyCarry ?? null;
   const wPrev = snCarry?.snowPrev ?? null; const wBuf = snCarry?.snowCarry ?? null;
   const fullCarry = hPrev !== null && wPrev !== null && (!enableVeg || sPrev !== null);
 
+  // Pre-scans (pure comparisons): any stored snow? — and with rain: any cell cold enough to snow?
+  const scan = options.hydroKernels?.snowPresence;
+  const snowPresent = (coldZ: number | null): boolean => scan?.(arena, wBuf, coldZ) ?? snowPresenceJs(arena, wBuf, coldZ);
   if (precipDepthM === 0) {
-    let anySnow = false;
-    for (let i = 0; i < cellCount; i++) {
-      if (snowSwe[i]! > 0 || (wPrev !== null && wBuf![i]! > 0)) { anySnow = true; break; }
-    }
-    if (!anySnow) return EMPTY_SNOW_RESULT;
+    if (!snowPresent(null)) return EMPTY_SNOW_RESULT;
   } else if (enableVeg) {
-    let needsSnowLogic = false;
     const maxColdZ = p.lapseRateCPerM > 0
       ? p.refElevationM + (refTempC - p.snowTempThresholdC) / p.lapseRateCPerM
       : (refTempC <= p.snowTempThresholdC ? -Infinity : Infinity);
-    for (let i = 0; i < cellCount; i++) {
-      if (snowSwe[i]! > 0 || (wPrev !== null && wBuf![i]! > 0) || z[i]! >= maxColdZ) { needsSnowLogic = true; break; }
-    }
-    if (!needsSnowLogic) {
+    if (!snowPresent(maxColdZ)) {
       const res = stepInterceptionAndRainfall(arena, precipRateMs, dtSec, {
         ledger: options.ledger, subsurfaceCarry: subCarry, canopyCarry: canCarry,
-        activateTilesOnThroughfall: activateTiles, reconcileLedger: options.reconcileLedger,
+        activateTilesOnThroughfall: activateTiles, reconcileLedger: options.reconcileLedger, kernel: options.hydroKernels?.rainInterception,
       });
       return {
         totalPrecipVolumeM3: res.totalRainVolumeM3, snowfallVolumeM3: 0,
