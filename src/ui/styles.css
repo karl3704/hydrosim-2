@@ -191,6 +191,7 @@ html, body, #root {
 }
 
 .hs-btn-compact { height: 28px; padding: 0 8px; font-size: 12px; }
+.hs-btn.hs-btn-wrap { white-space: normal; height: auto; min-height: 28px; padding: 4px 6px; line-height: 1.2; }
 .hs-btn-icon { width: 26px; height: 26px; padding: 0; font-size: 14px; }
 
 .hs-select {
@@ -697,6 +698,9 @@ html, body, #root {
 .hs-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 12px; font-size: 11.5px; }
 .hs-kv-row { display: flex; justify-content: space-between; gap: 6px; }
 .hs-kv-row span:first-child { color: var(--hs-ink-muted); }
+.hs-kv-grid-stack .hs-kv-row { flex-direction: column; justify-content: flex-start; gap: 1px; min-width: 0; white-space: nowrap; }
+.hs-kv-grid-stack .hs-kv-row span:first-child { font-size: 11px; }
+.hs-kv-grid-stack .hs-kv-row strong, .hs-kv-grid-stack .hs-kv-row span:last-child { font-size: 13px; }
 
 .hs-gauge-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 .hs-gauge-table th {

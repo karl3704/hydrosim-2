@@ -9,7 +9,7 @@ export const deInspector: Record<keyof typeof enInspector, string> = {
   'inspect.expand': 'Aufklappen',
   'inspect.selectArea': 'Fläche wählen',
   'inspect.selectAreaActive': 'Auf Karte ziehen…',
-  'inspect.selectAreaHint': 'Rechteck auf der Karte aufziehen (oder Shift + Ziehen) für Flächenmittel',
+  'inspect.selectAreaHint': 'Rechteck auf der Karte aufziehen (oder Shift + Ziehen) und den Durchschnitt der Fläche sehen',
   'inspect.details': 'Details',
   'inspect.loading': 'Bodensäule wird gelesen…',
   'inspect.svgAria': '3D-Bodensäule von der Oberfläche bis zum Fels',

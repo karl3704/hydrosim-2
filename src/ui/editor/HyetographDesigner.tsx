@@ -85,7 +85,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
         />
         <p className="hs-helper-text">{t('storm.timeline.hint')}</p>
 
-        <div className="hs-kv-grid">
+        <div className="hs-kv-grid hs-kv-grid-stack">
           <div className="hs-kv-row">
             <span>{t('storm.summary.total')}</span>
             <strong>{formatFixedLocale(summary.totalDepthMm, 1, locale)} mm</strong>

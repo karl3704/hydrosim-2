@@ -3,7 +3,7 @@ import { type enClarity } from './enClarity';
 /** DE-Texte des Klarheits-Durchgangs Teil 2 (Session 26.1): nummerierte Schritte, Aktionsleisten, Gründe für graue Knöpfe. */
 export const deClarity: Record<keyof typeof enClarity, string> = {
   'step.map.start': 'Karte beginnen',
-  'step.map.example': 'Oder mit einem Beispiel starten',
+  'step.map.example': 'Oder ein Beispiel wählen',
   'step.newMap.size': 'Name und Größe',
   'step.newMap.sizeHint': 'Wie groß soll die Karte werden und wie fein soll gerechnet werden?',
   'step.newMap.shape': 'Form der Karte',

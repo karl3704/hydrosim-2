@@ -116,7 +116,7 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
         <div className="hs-panel-head">
           <span>{t('hud.diagnostics.engineTitle')}</span>
         </div>
-        <div className="hs-kv-grid">
+        <div className="hs-kv-grid hs-kv-grid-stack">
           <div className="hs-kv-row">
             <span>{t('hud.dtSwe')}</span>
             <span>{formatDtSec(telemetry?.dtSweSec ?? 0, locale)}</span>
