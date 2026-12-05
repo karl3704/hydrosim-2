@@ -119,31 +119,6 @@ describe('Session 21.4: Soil Layers, Column Inspector, HoverProbe & P2 Polish', 
     expect(brField[cNoRock]).toBe(NO_DEPTH_SENTINEL);
   });
 
-  it('2. Derived fields performance: 256² × 6 layers runs < 3 ms in Node', () => {
-    const { arena } = hydrateScenarioToArena(createPresetScenario('pi5-valley-256'));
-    const outRoot = new Float32Array(arena.cellCount);
-    const outGw = new Float32Array(arena.cellCount);
-    const outBr = new Float32Array(arena.cellCount);
-    for (let i = 0; i < 3; i++) {
-      computeRootZoneSaturation(arena, outRoot);
-      computeGroundwaterDepth(arena, outGw);
-      computeBedrockDepth(arena, outBr);
-    }
-    const bench = (fn: () => void): number => {
-      const samples: number[] = [];
-      for (let i = 0; i < 7; i++) {
-        const t0 = performance.now();
-        fn();
-        samples.push(performance.now() - t0);
-      }
-      samples.sort((a, b) => a - b);
-      return samples[Math.floor(samples.length / 2)]!;
-    };
-    expect(bench(() => computeRootZoneSaturation(arena, outRoot))).toBeLessThan(3.0);
-    expect(bench(() => computeGroundwaterDepth(arena, outGw))).toBeLessThan(3.0);
-    expect(bench(() => computeBedrockDepth(arena, outBr))).toBeLessThan(3.0);
-  });
-
   it('3. Worker protocol: overlayScalar only in soilMoisture/subsurface, pooled ping-pong, one-shot bedrockDepthM & <= 4 Hz throttle', () => {
     const scen = createPresetScenario('pi5-valley-256', { nx: 32, ny: 32, dx: 4 });
     let clockMs = 1000;

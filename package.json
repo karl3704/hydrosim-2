@@ -18,7 +18,7 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "test:unit": "vitest run tests/unit",
     "test:physics": "vitest run tests/physics",
-    "test:perf": "vitest run tests/perf"
+    "test:perf": "vitest run tests/perf --no-file-parallelism"
   },
   "dependencies": {
     "geotiff": "^3.0.5",
