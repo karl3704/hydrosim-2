@@ -110,4 +110,10 @@ export const enV2 = {
   'hud.v2.damageRange': 'Damage range',
   'hud.v2.buildings': 'Buildings',
   'hud.v2.snowPeak': 'Peak snow',
+  'step.impact.drainage': 'Town drainage',
+  'v2.drainage.hint': 'Rain on streets, squares and roofs runs into the sewer up to this rate. Heavier rain stays on the streets and can flood cellars.',
+  'v2.drainage.label': 'Sewer takes up to',
+  'v2.drainage.value': '{value} mm per hour',
+  'v2.drainage.off': 'No sewer',
+  'v2.drainage.typical': 'Towns are typically built for 20–30 mm per hour. Real towns from the map start at 25.',
 } as const;

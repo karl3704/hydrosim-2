@@ -160,6 +160,7 @@ export const enCore = {
   'hud.mass.inflow': 'River inflow',
   'hud.mass.outflow': 'Outflow',
   'hud.mass.et': 'Evaporation',
+  'hud.mass.drainage': 'Into the sewer',
 
   'hud.gauges.title': 'Measuring stations',
   'hud.gauges.station': 'Station',

@@ -127,6 +127,7 @@ export interface SimUiState {
   readonly roiReturnPeriodMode: RoiReturnPeriodMode;
   readonly budgetCapEur: number | null;
   readonly snowInitMm: number;
+  readonly drainageMmPerHr: number;
   readonly gaugePeaks: Readonly<Record<string, GaugePeakRecord>>;
   readonly hydrograph: HydrographBufferState;
   readonly terrainRevision: number;
@@ -179,7 +180,7 @@ export function createInitialUiState(initialQuality: QualityPresetId): SimUiStat
     speedMultiplier: DEFAULT_UI_SPEED_MULTIPLIER, achievedSpeedMultiplier: null, speedLimited: false,
     season: 'summer', quality: initialQuality, mapLayer: 'realistic', curtainExaggeration: DEFAULT_CURTAIN_EXAGGERATION,
     telemetry: null, v2: null, baselineDamageEur: null, baselineRecord: null,
-    roiReturnPeriodMode: 100, budgetCapEur: null, snowInitMm: 0, gaugePeaks: {},
+    roiReturnPeriodMode: 100, budgetCapEur: null, snowInitMm: 0, drainageMmPerHr: 0, gaugePeaks: {},
     hydrograph: createHydrographBuffer(), terrainRevision: 0, frameCount: 0, hoveredCell: null,
     inspectionRect: null, inspection: null, hasShallowBedrock: false,
     editor: createDefaultEditorConfig(6), hyetograph: { segments: [] },

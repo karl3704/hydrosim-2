@@ -99,6 +99,8 @@ export interface ScenarioV2Data {
   readonly snowInitMm?: number;
   /** Reference elevation [m] at which hyetograph air temperature is defined (defaults to 0 m). */
   readonly snowRefElevationM?: number;
+  /** Session 28.1: urban sewer over sealed town cells and roofs; absent or 0 mm/h = no sewer. */
+  readonly drainage?: { readonly capacityMmPerHr: number };
 }
 
 /** Where an imported layer came from (v3 Open-Data honesty; brushes may later override any layer). */

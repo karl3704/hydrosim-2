@@ -18,7 +18,7 @@ function makeTelemetry(t: number, rain: number, gauges: ReadonlyArray<{ id: stri
     totalOutflowM3s: 0,
     gauges: gauges.map((g) => ({ id: g.id, dischargeM3s: g.q, maxDepthM: g.q * 0.1 })),
     massBalance: {
-      initialStorageM3: 1, currentStorageM3: 1, cumRainM3: 0, cumInflowM3: 0, cumOutflowM3: 0, cumEtM3: 0, relativeError: 0,
+      initialStorageM3: 1, currentStorageM3: 1, cumRainM3: 0, cumInflowM3: 0, cumOutflowM3: 0, cumEtM3: 0, cumDrainageM3: 0, relativeError: 0,
     },
   };
 }

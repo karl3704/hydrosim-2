@@ -11,6 +11,7 @@ import {
   computeArenaStorage, createMassBalanceLedger, recordMassFluxes, updateMassBalance,
   type MassBalanceLedger, type StorageBreakdown,
 } from '../hydro/massBalance';
+import { type UrbanDrainageSpec } from '../hydro/urbanDrainage';
 import { type SimStateArena } from '../state/arena';
 import { countDomainCells, meanDomainElevation } from '../state/domainMask';
 import { activateAllTiles, countActiveTiles, rebuildActiveTiles, type WetTileScanner } from '../state/tileMask';
@@ -44,6 +45,7 @@ export interface SimEngineConfig {
   readonly enableBuildings?: boolean;
   readonly enableSnow?: boolean;
   readonly buildings?: readonly BuildingSpec[];
+  readonly drainage?: UrbanDrainageSpec; // Session 28.1: urban sewer sink (absent = no sewer)
   readonly syncVegetationOnInit?: boolean;
   readonly infiltrationParams?: Partial<InfiltrationParams>;
   readonly percolationParams?: Partial<PercolationParams>;

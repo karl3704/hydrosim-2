@@ -34,6 +34,7 @@ export const HELP_ENTRIES: readonly HelpEntry[] = [
   { id: 'rain', group: 'edit', tab: 'storm', selector: '[data-find="rain"]', labelKey: 'help.item.rain' },
   { id: 'damage', group: 'results', tab: 'impact', selector: '[data-find="damage"]', labelKey: 'help.item.damage' },
   { id: 'budget', group: 'results', tab: 'impact', selector: '[data-find="budget"]', labelKey: 'help.item.budget' },
+  { id: 'drainage', group: 'results', tab: 'impact', selector: '[data-find="drainage"]', labelKey: 'help.item.drainage' },
   { id: 'snow', group: 'results', tab: 'impact', selector: '[data-find="snow"]', labelKey: 'help.item.snow' },
   { id: 'layers', group: 'view', selector: '[data-tutorial-id="map-layer-switcher"]', labelKey: 'help.item.layers' },
   { id: 'underground', group: 'view', selector: '[data-find="underground"]', labelKey: 'help.item.underground' },

@@ -22,7 +22,7 @@ import { EditorSessionCoordinator } from './editor/editorController';
 import { type EditorBrushConfig, type EditorToolId, type SoilPresetId } from './editor/editorTypes';
 import { materializeScenarioFromBuffer } from './editor/scenarioExport';
 import { buildInstancedOverlayFromBuffer, createEditableScenarioBuffer, type EditableScenarioBuffer } from './editor/scenarioSync';
-import { MAX_UI_SNOW_INIT_MM, clampUiSpeedMultiplier } from './formatters';
+import { MAX_UI_DRAINAGE_MM_PER_HR, MAX_UI_SNOW_INIT_MM, clampUiSpeedMultiplier } from './formatters';
 import {
   buildLidarImportedNotice, buildScenarioLoadPatch, buildScenarioResetPatch,
   classifyJsonImportError, classifyLidarImportError, dispatchWorkerEvent, safeReturnFrame,
@@ -260,6 +260,12 @@ export class SimController {
     if (this.disposed) return;
     const valid = budgetCapEur !== null && Number.isFinite(budgetCapEur) && budgetCapEur >= 0 ? budgetCapEur : null;
     this.updateState({ budgetCapEur: valid }); if (this.state.activeScenario) this.worker.setBudgetCap(valid);
+  }
+  setDrainageMmPerHr(mmPerHr: number): void {
+    if (this.disposed || !this.state.activeScenario || !this.scenarioBuf) return;
+    const v = Number.isFinite(mmPerHr) ? Math.max(0, Math.min(MAX_UI_DRAINAGE_MM_PER_HR, Math.round(mmPerHr))) : 0;
+    this.scenarioBuf.drainageMmPerHr = v; this.scenarioBuf.manualEditsApplied = true;
+    this.updateState({ drainageMmPerHr: v, hasManualEdits: true }); this.worker.setDrainage(v);
   }
   setSnowInitMm(snowInitMm: number): void {
     if (this.disposed || !this.state.activeScenario || !this.scenarioBuf) return;

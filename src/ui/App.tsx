@@ -158,7 +158,7 @@ export function App() {
           hasManualEdits={simState.hasManualEdits} v2={simState.v2}
           baselineRecord={simState.baselineRecord} roiReturnPeriodMode={simState.roiReturnPeriodMode}
           budgetCapEur={simState.budgetCapEur}
-          snowInitMm={simState.snowInitMm} activeTab={activeTab} roiDetailsOpen={roiDetailsOpen}
+          snowInitMm={simState.snowInitMm} drainageMmPerHr={simState.drainageMmPerHr} activeTab={activeTab} roiDetailsOpen={roiDetailsOpen}
           onChangeTab={handleChangeTab} onToggleRoiDetails={setRoiDetailsOpen}
           onSelectPreset={presetSwitch.select}
           onSelectQuality={(q) => controllerRef.current?.setQuality(q)}
@@ -174,6 +174,7 @@ export function App() {
           onChangeHyetograph={(h) => controllerRef.current?.setHyetograph(h)}
           onChangeBudgetCap={(cap) => controllerRef.current?.setBudgetCap(cap)}
           onChangeSnowInitMm={(mm) => controllerRef.current?.setSnowInitMm(mm)}
+          onChangeDrainageMmPerHr={(mm) => controllerRef.current?.setDrainageMmPerHr(mm)}
           onToggleMobileBarrier={(id, dep) => controllerRef.current?.toggleMobileBarrier(id, dep)}
           onRemoveDefence={(id) => controllerRef.current?.removeDefence(id)}
           onRemoveBuilding={(id) => controllerRef.current?.removeBuilding(id)}

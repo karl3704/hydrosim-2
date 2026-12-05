@@ -40,6 +40,7 @@ export interface ControlSidebarProps {
   readonly roiReturnPeriodMode: RoiReturnPeriodMode;
   readonly budgetCapEur: number | null;
   readonly snowInitMm: number;
+  readonly drainageMmPerHr: number;
   readonly activeTab?: SidebarTabId;
   readonly roiDetailsOpen?: boolean;
   readonly onChangeTab?: (tab: SidebarTabId) => void;
@@ -59,6 +60,7 @@ export interface ControlSidebarProps {
   readonly onChangeHyetograph: (hyetograph: StormHyetograph) => void;
   readonly onChangeBudgetCap: (capEur: number | null) => void;
   readonly onChangeSnowInitMm: (snowInitMm: number) => void;
+  readonly onChangeDrainageMmPerHr: (mmPerHr: number) => void;
   readonly onToggleMobileBarrier: (defenceId: string, deployed: boolean) => void;
   readonly onRemoveDefence: (defenceId: string) => void;
   readonly onRemoveBuilding: (buildingId: number) => void;
@@ -149,6 +151,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
           locale={locale} t={t} v2={v2} baselineRecord={baselineRecord}
           roiReturnPeriodMode={roiReturnPeriodMode} budgetCapEur={budgetCapEur}
           snowInitMm={snowInitMm} running={running} disabled={!activeScenario}
+          drainageMmPerHr={props.drainageMmPerHr} onChangeDrainageMmPerHr={props.onChangeDrainageMmPerHr}
           importedTown={activeScenario?.provenance?.layerSources?.landuse === 'osm'}
           roiDetailsOpen={roiDetailsOpen} onToggleRoiDetails={onToggleRoiDetails}
           onChangeBudgetCap={onChangeBudgetCap} onChangeSnowInitMm={onChangeSnowInitMm}

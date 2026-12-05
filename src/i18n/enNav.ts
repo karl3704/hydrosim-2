@@ -42,6 +42,7 @@ export const enNav = {
   'help.item.damage': 'Flood damage estimate',
   'help.item.budget': 'Protection budget and benefit-cost',
   'help.item.snow': 'Snowpack and rain-on-snow',
+  'help.item.drainage': 'How much rain the sewer takes',
   'help.item.layers': 'Map layers: water, soil moisture, groundwater',
   'help.item.underground': 'Look underground (soil column)',
   'help.item.details': 'Live numbers and technical details',

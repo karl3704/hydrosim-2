@@ -46,12 +46,14 @@ function buildExportV2Data(buf: EditableScenarioBuffer, baseV2?: ScenarioV2Data)
   const hasBuildings = buf.buildings.length > 0;
   const hasSnow = buf.snowInitMm > 0;
   const hasRefElev = baseV2?.snowRefElevationM !== undefined;
-  if (!baseV2 && nextDefences.length === 0 && !hasBuildings && !hasSnow) return undefined;
+  const hasDrainage = buf.drainageMmPerHr > 0 || baseV2?.drainage !== undefined;
+  if (!baseV2 && nextDefences.length === 0 && !hasBuildings && !hasSnow && !hasDrainage) return undefined;
   return {
     buildings: buf.buildings.map((b) => ({ ...b, footprintCells: b.footprintCells.map(([x, y]) => [x, y] as const) })),
     defences: nextDefences,
     ...(hasSnow ? { snowInitMm: buf.snowInitMm } : baseV2?.snowInitMm !== undefined ? { snowInitMm: buf.snowInitMm } : {}),
     ...(hasRefElev ? { snowRefElevationM: baseV2.snowRefElevationM } : {}),
+    ...(hasDrainage ? { drainage: { capacityMmPerHr: buf.drainageMmPerHr } } : {}),
   };
 }
 

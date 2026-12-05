@@ -162,6 +162,7 @@ export const deCore: Record<keyof typeof enCore, string> = {
   'hud.mass.inflow': 'Zufluss',
   'hud.mass.outflow': 'Abfluss',
   'hud.mass.et': 'Verdunstung',
+  'hud.mass.drainage': 'In die Kanalisation',
 
   'hud.gauges.title': 'Pegelstationen',
   'hud.gauges.station': 'Station',

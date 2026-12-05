@@ -8,6 +8,7 @@ import {
   type CompiledHyetograph, type StormHyetograph,
 } from '../hydro/hyetograph';
 import { cloneMassBalanceLedger, type MassBalanceLedger } from '../hydro/massBalance';
+import { UrbanDrainage } from '../hydro/urbanDrainage';
 import { type SimStateArena } from '../state/arena';
 import { createSubsurfaceCarryState, resetSubsurfaceCarryState, type SubsurfaceCarryState } from '../subsurface/infiltration';
 import { createLateralFlowWorkspace, type LateralFlowWorkspace } from '../subsurface/lateralFlow';
@@ -49,6 +50,7 @@ export class SimEngine {
   private lastGaugeReadings: GaugeReading[] = [];
   private compiledHyetograph: CompiledHyetograph;
   private buildingSystem: BuildingSystem | null = null;
+  private drainage: UrbanDrainage | null = null;
   private ledger: MassBalanceLedger;
   private season: Season;
   private simTimeSec = 0; private subAccumSec = 0; private slowAccumSec = 0; private slowTempWeightedSum = 0;
@@ -68,6 +70,7 @@ export class SimEngine {
       syncVegetationSeason(this.arena, this.season, { subsurfaceCarry: this.subsurfaceCarry, canopyCarry: this.canopyCarry });
     }
     if (config.buildings && config.buildings.length > 0) this.buildingSystem = createBuildingSystem(this.arena, config.buildings);
+    if (config.drainage) this.drainage = new UrbanDrainage(config.drainage);
     this.ledger = createEngineMassLedger(this.arena, this.buildingSystem);
     this.compiledBoundaries = compileBoundaries(this.arena.config, config.boundaries ?? [], this.arena.domain.state?.mask);
     if (config.backend) this.initBackend(config.backend, config.boundaries ?? []);
@@ -104,12 +107,14 @@ export class SimEngine {
     }
     if (this.buildingSystem) clearBuildingSystem(this.arena, this.buildingSystem);
     this.buildingSystem = specs.length > 0 ? createBuildingSystem(this.arena, specs) : null;
+    this.drainage?.markCellsDirty();
   }
 
   /** Incrementally adds one building without disturbing existing buildings or cellar volumes (P0-1/P0-2). */
   addBuilding(spec: BuildingSpec): BuildingState {
     if (!this.buildingSystem) this.buildingSystem = createBuildingSystem(this.arena, []);
     const state = addBuildingToSystem(this.arena, this.buildingSystem, spec);
+    this.drainage?.markCellsDirty();
     if (state.initialCellarVolumeM3 > 0) this.resetMassLedger();
     else reconcileEngineMassBalance(this.ledger, this.arena, this.buildingSystem);
     return state;
@@ -122,9 +127,23 @@ export class SimEngine {
       hCarry: this.subsurfaceCarry.hCarry, hPrev: this.subsurfaceCarry.hPrev,
     });
     if (!res.removed) return false;
+    this.drainage?.markCellsDirty();
     this.cumCellarReleaseM3 += res.releasedCellarM3;
     reconcileEngineMassBalance(this.ledger, this.arena, this.buildingSystem);
     return true;
+  }
+
+  /** Urban sewer capacity [mm/h] over sealed town cells and roofs; 0 switches it off (Session 28.1). */
+  setDrainageCapacity(capacityMmPerHr: number): void {
+    if (this.drainage) this.drainage.setCapacityMmPerHr(capacityMmPerHr);
+    else if (capacityMmPerHr > 0) this.drainage = new UrbanDrainage({ capacityMmPerHr });
+  }
+  /** Call after land-cover edits so the sewer collects its connected cells again. */
+  markDrainageCellsDirty(): void { this.drainage?.markCellsDirty(); }
+  getDrainageState(): { readonly capacityMmPerHr: number; readonly connectedCells: number; readonly cumDrainedM3: number } {
+    const d = this.drainage;
+    return d ? { capacityMmPerHr: d.getCapacityMmPerHr(), connectedCells: d.getConnectedCellCount(this.arena), cumDrainedM3: d.getCumDrainedM3() }
+      : { capacityMmPerHr: 0, connectedCells: 0, cumDrainedM3: 0 };
   }
 
   setHyetograph(hyetograph: StormHyetograph): void {
@@ -206,6 +225,7 @@ export class SimEngine {
         });
         dtUsed = res.dtUsed; maxVel = res.maxVel; outflowM3 = res.outflowM3;
       }
+      this.drainage?.step(this.arena, dtUsed, this.subsurfaceCarry, this.ledger); // roofs drain before gutter routing
       if (this.buildingSystem && (this.cfg.enableBuildings ?? true)) {
         const bRes = stepBuildings(this.arena, this.buildingSystem, dtUsed, {
           simTimeSec: t0 + dtUsed, hCarry: this.subsurfaceCarry.hCarry, hPrev: this.subsurfaceCarry.hPrev,

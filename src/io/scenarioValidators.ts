@@ -1,4 +1,5 @@
 import { type GridConfig } from '../core/state/arena';
+import { MAX_DRAINAGE_CAPACITY_MM_PER_HR } from '../core/hydro/urbanDrainage';
 import { getSoilMaterial, type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { validateBoundaryEstimate } from './boundaryEstimate';
 
@@ -250,6 +251,10 @@ export function validateV2Data(raw: unknown, grid: GridConfig): void {
   for (let i = 0; i < raw.defences.length; i++) validateDefenceRecord(raw.defences[i], i, grid);
   if (raw.snowInitMm !== undefined) assertFiniteRange(raw.snowInitMm, 0, SCENARIO_LIMITS.maxSnowInitMm, 'v2Data.snowInitMm');
   if (raw.snowRefElevationM !== undefined) assertFiniteRange(raw.snowRefElevationM, -500, 10_000, 'v2Data.snowRefElevationM');
+  if (raw.drainage !== undefined) {
+    if (!isRecord(raw.drainage)) throw new TypeError('v2Data.drainage must be an object.');
+    assertFiniteRange(raw.drainage.capacityMmPerHr, 0, MAX_DRAINAGE_CAPACITY_MM_PER_HR, 'v2Data.drainage.capacityMmPerHr');
+  }
 }
 
 export function validateProvenance(raw: unknown): void {

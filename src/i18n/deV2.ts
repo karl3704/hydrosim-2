@@ -112,4 +112,10 @@ export const deV2: Record<keyof typeof enV2, string> = {
   'hud.v2.damageRange': 'Schadensspanne',
   'hud.v2.buildings': 'Gebäude',
   'hud.v2.snowPeak': 'Max. Schnee',
+  'step.impact.drainage': 'Kanalisation',
+  'v2.drainage.hint': 'Regen auf Straßen, Plätzen und Dächern fließt bis zu dieser Menge in den Kanal. Stärkerer Regen bleibt auf der Straße stehen und kann Keller fluten.',
+  'v2.drainage.label': 'Kanal schluckt bis zu',
+  'v2.drainage.value': '{value} mm pro Stunde',
+  'v2.drainage.off': 'Keine Kanalisation',
+  'v2.drainage.typical': 'Orte sind meist für 20–30 mm pro Stunde gebaut. Echte Orte von der Karte starten mit 25.',
 };

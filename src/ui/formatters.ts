@@ -8,6 +8,8 @@ export const MIN_UI_SPEED_MULTIPLIER = 1;
 export const MAX_UI_SPEED_MULTIPLIER = 3600;
 /** Shared upper limit [mm] for the UI snowpack slider and SimController clamp (P2-5). */
 export const MAX_UI_SNOW_INIT_MM = 500;
+/** Session 28.1: editor range of the town sewer capacity [mm/h]. */
+export const MAX_UI_DRAINAGE_MM_PER_HR = 60;
 
 export const SPEED_PRESETS: readonly number[] = [1, 5, 10, 60, 300, 900, 3600] as const;
 export const QUALITY_PRESET_IDS: readonly QualityPresetId[] = ['pi5', 'balanced', 'high'] as const;

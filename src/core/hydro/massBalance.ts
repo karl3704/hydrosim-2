@@ -10,6 +10,8 @@ export interface MassBalanceLedger {
   cumInflowM3: number;
   cumOutflowM3: number;
   cumEtM3: number;
+  /** Session 28.1: water taken by the urban sewer (leaves the map, own outflow term). */
+  cumDrainageM3: number;
   relativeError: number;
 }
 
@@ -26,6 +28,7 @@ export interface MassFluxDelta {
   readonly inflowM3?: number;
   readonly outflowM3?: number;
   readonly etM3?: number;
+  readonly drainageM3?: number;
 }
 
 function assertNonNegativeFinite(value: number, label: string): void {
@@ -93,6 +96,7 @@ export function createMassBalanceLedger(initialStorageM3: number): MassBalanceLe
     cumInflowM3: 0,
     cumOutflowM3: 0,
     cumEtM3: 0,
+    cumDrainageM3: 0,
     relativeError: 0,
   };
 }
@@ -107,7 +111,8 @@ export function getExpectedStorageM3(ledger: MassBalanceLedger): number {
     ledger.cumRainM3 +
     ledger.cumInflowM3 -
     ledger.cumOutflowM3 -
-    ledger.cumEtM3
+    ledger.cumEtM3 -
+    ledger.cumDrainageM3
   );
 }
 
@@ -124,10 +129,10 @@ export function computeRelativeMassError(ledger: MassBalanceLedger): number {
   return absResidual / Math.max(totalInputs, 1e-3);
 }
 
-/** Stricter throughput-normalized mass error: |Error| / max(V_rain + V_in + V_out + V_ET, 1e-3). */
+/** Stricter throughput-normalized mass error: |Error| / max(V_rain + V_in + V_out + V_ET + V_sewer, 1e-3). */
 export function computeThroughputMassError(ledger: MassBalanceLedger): number {
   const absResidual = Math.abs(getMassBalanceErrorM3(ledger));
-  const throughput = ledger.cumRainM3 + ledger.cumInflowM3 + ledger.cumOutflowM3 + ledger.cumEtM3;
+  const throughput = ledger.cumRainM3 + ledger.cumInflowM3 + ledger.cumOutflowM3 + ledger.cumEtM3 + ledger.cumDrainageM3;
   if (throughput === 0) {
     return computeRelativeMassError(ledger);
   }
@@ -150,6 +155,10 @@ export function recordMassFluxes(ledger: MassBalanceLedger, delta: MassFluxDelta
   if (delta.etM3 !== undefined) {
     assertNonNegativeFinite(delta.etM3, 'etM3');
     ledger.cumEtM3 += delta.etM3;
+  }
+  if (delta.drainageM3 !== undefined) {
+    assertNonNegativeFinite(delta.drainageM3, 'drainageM3');
+    ledger.cumDrainageM3 += delta.drainageM3;
   }
   ledger.relativeError = computeRelativeMassError(ledger);
 }
@@ -185,6 +194,7 @@ export function cloneMassBalanceLedger(ledger: MassBalanceLedger): MassBalanceLe
     cumInflowM3: ledger.cumInflowM3,
     cumOutflowM3: ledger.cumOutflowM3,
     cumEtM3: ledger.cumEtM3,
+    cumDrainageM3: ledger.cumDrainageM3,
     relativeError: ledger.relativeError,
   };
 }

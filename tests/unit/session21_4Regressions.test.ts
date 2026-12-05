@@ -278,7 +278,7 @@ describe('Session 21.4: Soil Layers, Column Inspector, HoverProbe & P2 Polish', 
       hBuf = recordHydrographTelemetry(hBuf, {
         simTimeSec: tSec, dtSweSec: 0.2, rainMmPerHr: 10, totalOutflowM3s: qR, stepMs: 4,
         gauges: [{ id: 'river', dischargeM3s: qR, maxDepthM: 1.5 }, { id: 'polder', dischargeM3s: qP, maxDepthM: 0.1 }],
-        massBalance: { initialStorageM3: 100, currentStorageM3: 100, cumRainM3: 0, cumInflowM3: 0, cumOutflowM3: 0, cumEtM3: 0, relativeError: 0 },
+        massBalance: { initialStorageM3: 100, currentStorageM3: 100, cumRainM3: 0, cumInflowM3: 0, cumOutflowM3: 0, cumEtM3: 0, cumDrainageM3: 0, relativeError: 0 },
       });
     }
     const geom = buildHydrographGeometry(hBuf, specs, 'polder', null);

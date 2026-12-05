@@ -132,11 +132,13 @@ export class SimWorkerRuntime {
 
     const v2 = new V2WorkerState(arena, scenario);
     const snowRefElev = scenario.v2Data?.snowRefElevationM;
+    const drainageMmPerHr = scenario.v2Data?.drainage?.capacityMmPerHr ?? 0;
     this.engine = new SimEngine({
       arena, boundaries: this.boundaries, gauges: this.gauges,
       hyetograph: scenario.hyetograph, season: scenario.season,
       buildings: v2.getBuildingSpecs(),
       ...(snowRefElev !== undefined ? { snowParams: { refElevationM: snowRefElev } } : {}),
+      ...(drainageMmPerHr > 0 ? { drainage: { capacityMmPerHr: drainageMmPerHr } } : {}),
       backend: compute.backend, syncVegetationOnInit: false,
     });
     this.activeScenario = scenario;

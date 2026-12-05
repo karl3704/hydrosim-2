@@ -41,6 +41,7 @@ function makeTelemetry(
       cumInflowM3: 0,
       cumOutflowM3: 0,
       cumEtM3: 0,
+      cumDrainageM3: 0,
       relativeError: 0,
     },
   };

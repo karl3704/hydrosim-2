@@ -101,6 +101,12 @@ export function DiagnosticsDrawer(props: DiagnosticsDrawerProps) {
             <span>{t('hud.mass.outflow')}</span>
             <span>{mass ? formatVolumeM3(mass.cumOutflowM3, locale) : '—'}</span>
           </div>
+          {mass && mass.cumDrainageM3 > 0 ? (
+            <div className="hs-kv-row">
+              <span>{t('hud.mass.drainage')}</span>
+              <span>{formatVolumeM3(mass.cumDrainageM3, locale)}</span>
+            </div>
+          ) : null}
           <div className="hs-kv-row">
             <span>{t('hud.mass.et')}</span>
             <span>{mass ? formatVolumeM3(mass.cumEtM3, locale) : '—'}</span>

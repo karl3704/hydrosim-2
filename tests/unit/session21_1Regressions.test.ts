@@ -67,7 +67,7 @@ function makeTel(simTimeSec: number, rainMmPerHr: number, gauges: ReadonlyArray<
     gauges: gauges.map((g) => ({ id: g.id, dischargeM3s: g.q, maxDepthM: g.q * 0.05 })),
     massBalance: {
       initialStorageM3: 100, currentStorageM3: 100, cumRainM3: 0,
-      cumInflowM3: 0, cumOutflowM3: 0, cumEtM3: 0, relativeError: 0,
+      cumInflowM3: 0, cumOutflowM3: 0, cumEtM3: 0, cumDrainageM3: 0, relativeError: 0,
     },
   };
 }

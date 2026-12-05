@@ -7,7 +7,7 @@ import {
   DAMAGED_MIN_DAMAGE_RATIO, DAMAGED_MULTIPLIER, EU_JRC_BUILDING_CURVES,
   FLOOD_HAZARD_THRESHOLD_M, MAX_UNCERTAINTY_HALF_WIDTH, ZERO_BAND,
   addUncertaintyBands, assertNonNegativeFinite, buildUncertaintyBand,
-  computeDurationDamageModifier, computeVelocityDamageModifier, computeVelocityUncertaintyBoost,
+  computeDamagingCellarFraction, computeDurationDamageModifier, computeVelocityDamageModifier, computeVelocityUncertaintyBoost,
   evaluateLanduseDamage, interpolateDamageCurve,
   type BuildingDamageEstimate, type BuildingDamageInput, type UncertaintyBand,
 } from './damageCurves';
@@ -148,12 +148,13 @@ export function assessFloodDamage(
   for (const b of unwrapBuildings(buildings)) {
     const haz = resolveBuildingPeakHazard(arena, b, tracker ?? null);
     const durationSec = tracker ? (tracker.buildingInundationSec.get(b.id) ?? defaultDurationSec) : defaultDurationSec;
-    const cellarFrac = b.cellarCapacityM3 > 0 ? Math.min(1, b.cellarVolumeM3 / b.cellarCapacityM3) : 0;
+    const footprintAreaM2 = b.footprintIndices.length * cellArea;
+    const cellarFrac = computeDamagingCellarFraction(b.cellarVolumeM3, b.cellarCapacityM3, footprintAreaM2);
     const meetsHazard = haz.depthM >= FLOOD_HAZARD_THRESHOLD_M || cellarFrac > 0 || b.structuralState !== 'intact';
     const effectiveDepthM = meetsHazard ? haz.depthM : 0;
     const baseMax = options.buildingMaxDamageOverridesEur?.[b.occupancy] ?? EU_JRC_BUILDING_CURVES[b.occupancy].maxDamagePerM2Eur;
     const est = evaluateBuildingDamage({
-      id: b.id, occupancy: b.occupancy, footprintAreaM2: b.footprintIndices.length * cellArea,
+      id: b.id, occupancy: b.occupancy, footprintAreaM2,
       stories: b.stories, maxDepthM: effectiveDepthM, maxSpeedMs: meetsHazard ? haz.speedMs : 0,
       inundationDurationSec: meetsHazard ? durationSec : 0,
       structuralState: b.structuralState, cellarFillFraction: cellarFrac,

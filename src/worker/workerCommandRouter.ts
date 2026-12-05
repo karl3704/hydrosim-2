@@ -60,6 +60,7 @@ function routeBrushCommand(host: WorkerCommandRouterHost, brush: EditorBrushComm
   }
   const v2 = host.requireV2();
   const res = applyEditorBrush(engine, brush, v2.defenceSystem);
+  engine.markDrainageCellsDirty(); // land-cover edits change which cells drain into the sewer
   const mask = host.getChannelMask();
   if (brush.kind === 'carve_river' && mask) {
     markCarvedChannelCells(mask, engine.arena.config.nx, engine.arena.config.ny, brush.centerX, brush.centerY, brush.radiusCells);
@@ -105,6 +106,10 @@ export function routeWorkerCommand(host: WorkerCommandRouterHost, cmd: WorkerCom
       break;
     case 'SET_BUDGET_CAP':
       host.requireV2().setBudgetCap(cmd.budgetCapEur);
+      host.emitFrameOrTelemetry(0, true);
+      break;
+    case 'SET_DRAINAGE':
+      host.requireEngine().setDrainageCapacity(cmd.capacityMmPerHr);
       host.emitFrameOrTelemetry(0, true);
       break;
     case 'SET_SNOW_INIT':

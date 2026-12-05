@@ -137,6 +137,7 @@ export type WorkerCommand =
   | { readonly type: 'SET_HYETOGRAPH'; readonly hyetograph: StormHyetograph; readonly boundaries?: readonly BoundarySpec[] }
   | { readonly type: 'SET_BUDGET_CAP'; readonly budgetCapEur: number | null }
   | { readonly type: 'SET_SNOW_INIT'; readonly snowInitMm: number }
+  | { readonly type: 'SET_DRAINAGE'; readonly capacityMmPerHr: number }
   | {
       readonly type: 'SET_ROI_CONFIG';
       readonly baseline: DamageBaselineRecord | null;

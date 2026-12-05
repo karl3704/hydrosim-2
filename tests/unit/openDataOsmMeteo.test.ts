@@ -183,6 +183,10 @@ describe('OSM rasterization into ScenarioFileV1 (stream-burning, buildings, urba
     expect(sealedCells).toBeGreaterThan(0);
     expect(applied.scenario.v2Data?.buildings.length).toBe(2);
     expect(applied.scenario.v2Data?.defences.length).toBe(2);
+    // Session 28.1: sealed town cells and roofs get a sewer with the default capacity; the validator guards the range.
+    expect(applied.scenario.v2Data?.drainage).toEqual({ capacityMmPerHr: 25 });
+    const badDrainage = { ...applied.scenario, v2Data: { ...applied.scenario.v2Data!, drainage: { capacityMmPerHr: -1 } } };
+    expect(() => validateScenarioFileV1(badDrainage)).toThrow(/drainage/);
     expect(applied.scenario.v2Data?.defences[0]!.faces!.length).toBeGreaterThan(3);
   });
 });

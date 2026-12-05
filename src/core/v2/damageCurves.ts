@@ -129,6 +129,18 @@ export const DAMAGED_MIN_DAMAGE_RATIO = 0.35;
 export const DAMAGED_MULTIPLIER = 1.15;
 export const CELLAR_DAMAGE_BONUS = 0.08;
 export const WET_DAMAGE_THRESHOLD_M = 1e-4;
+/**
+ * Session 28.1: water in a cellar counts as building damage only once it stands at least
+ * 10 cm deep on the cellar floor (a damp floor or a few litres through a light well do not).
+ */
+export const CELLAR_DAMAGE_THRESHOLD_M = 0.1;
+
+/** Cellar fill fraction that counts as damage: 0 below 10 cm standing water, else volume / capacity. */
+export function computeDamagingCellarFraction(cellarVolumeM3: number, cellarCapacityM3: number, footprintAreaM2: number): number {
+  if (!(cellarCapacityM3 > 0) || !(footprintAreaM2 > 0) || !(cellarVolumeM3 > 0)) return 0;
+  if (cellarVolumeM3 / footprintAreaM2 < CELLAR_DAMAGE_THRESHOLD_M) return 0;
+  return Math.min(1, cellarVolumeM3 / cellarCapacityM3);
+}
 /** Standard flood-hazard threshold (10 cm) for flooded area, affected buildings, and duration (P1-4). */
 export const FLOOD_HAZARD_THRESHOLD_M = 0.1;
 export const ZERO_BAND: UncertaintyBandEur = Object.freeze({ low: 0, median: 0, high: 0 });

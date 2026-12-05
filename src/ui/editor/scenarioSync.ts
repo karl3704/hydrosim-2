@@ -43,6 +43,7 @@ export interface EditableScenarioBuffer {
   readonly defences: DefenceRecordV1[];
   readonly preAfforestationVeg: Map<number, PreDefenceVegCell>;
   snowInitMm: number;
+  drainageMmPerHr: number;
   hyetograph: StormHyetograph;
   manualEditsApplied: boolean;
   terrainDirty: boolean;
@@ -117,6 +118,7 @@ export function createEditableScenarioBuffer(scenario: ScenarioFileV1): Editable
     buildings: (scenario.v2Data?.buildings ?? []).map((b) => ({ ...b, footprintCells: b.footprintCells.map(([x, y]) => [x, y] as const) })),
     defences, preAfforestationVeg: new Map(),
     snowInitMm: scenario.v2Data?.snowInitMm ?? 0,
+    drainageMmPerHr: scenario.v2Data?.drainage?.capacityMmPerHr ?? 0,
     hyetograph: { segments: scenario.hyetograph.segments.map((s) => ({ ...s })) },
     manualEditsApplied: scenario.provenance?.manualEditsApplied ?? false,
     terrainDirty: false, landuseDirty: false, soilDirty: false,

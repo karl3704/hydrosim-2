@@ -1,4 +1,5 @@
 import { SOIL_MATERIAL_IDS, type SoilLayerTemplate } from '../../core/state/soilProfiles';
+import { DEFAULT_DRAINAGE_CAPACITY_MM_PER_HR } from '../../core/hydro/urbanDrainage';
 import { VEG_TYPES } from '../../core/state/vegetationSpecs';
 import {
   decodeFloat32Base64,
@@ -187,7 +188,12 @@ export function applyOsmFeaturesToScenario(
       vegAgeRle: encodeFloat32Rle(vegAge),
       ...(hasUrban ? { soilProfileIndexRle: encodeUint8Rle(soilProfileIndex) } : {}),
     },
-    v2Data: { ...(scenario.v2Data ?? {}), buildings, defences },
+    v2Data: {
+      ...(scenario.v2Data ?? {}), buildings, defences,
+      // 6. Sealed town cells and roofs drain into a sewer (Session 28.1; capacity editable in the Edit tab).
+      ...(hasUrban || buildings.length > 0
+        ? { drainage: scenario.v2Data?.drainage ?? { capacityMmPerHr: DEFAULT_DRAINAGE_CAPACITY_MM_PER_HR } } : {}),
+    },
   };
   validateScenarioFileV1(enriched);
   return { scenario: enriched, stats: { burnedChannelCells, landuseCellsUpdated, ...buildingStats, defencesAdded } };

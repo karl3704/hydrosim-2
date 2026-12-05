@@ -72,7 +72,7 @@ export function buildScenarioLoadPatch(
   const nextBaseline = sameScenario ? prev.baselineRecord : null;
   return {
     activeScenario: scenario, activePresetId: presetId, loading: true, running: false,
-    achievedSpeedMultiplier: null, speedLimited: false, season: scenario.season, gaugePeaks: {}, snowInitMm: buf.snowInitMm,
+    achievedSpeedMultiplier: null, speedLimited: false, season: scenario.season, gaugePeaks: {}, snowInitMm: buf.snowInitMm, drainageMmPerHr: buf.drainageMmPerHr,
     baselineRecord: nextBaseline, baselineDamageEur: nextBaseline ? nextBaseline.damageEur : null,
     hydrograph: createHydrographBuffer(DEFAULT_HYDROGRAPH_MAX_SAMPLES, buf.hyetograph), hoveredCell: null,
     inspectionRect: sameScenario ? prev.inspectionRect : null,

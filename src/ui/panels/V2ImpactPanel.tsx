@@ -6,6 +6,7 @@ import { formatBcrBand, formatEurBand, formatEurCompact, formatSimTime } from '.
 import { DisabledReason, gatedButtonProps } from '../DisabledReason';
 import { StepTitle } from './TabParts';
 import { V2DamageSection } from './V2DamageSection';
+import { V2DrainageSection } from './V2DrainageSection';
 import { V2SnowSection } from './V2SnowSection';
 
 export interface V2ImpactPanelProps {
@@ -20,10 +21,10 @@ export interface V2ImpactPanelProps {
   readonly disabled: boolean;
   /** Buildings come from OpenStreetMap (whole real towns) → show the no-drainage caveat at the damage figure. */
   readonly importedTown?: boolean;
-  readonly roiDetailsOpen?: boolean;
-  readonly onToggleRoiDetails?: (open: boolean) => void;
+  readonly roiDetailsOpen?: boolean; readonly onToggleRoiDetails?: (open: boolean) => void;
   readonly onChangeBudgetCap: (capEur: number | null) => void;
   readonly onChangeSnowInitMm: (snowInitMm: number) => void;
+  readonly drainageMmPerHr: number; readonly onChangeDrainageMmPerHr: (mmPerHr: number) => void; // Session 28.1 sewer
   readonly onToggleMobileBarrier: (defenceId: string, deployed: boolean) => void;
   readonly onRemoveDefence: (defenceId: string) => void;
   readonly onRemoveBuilding: (buildingId: number) => void;
@@ -240,6 +241,7 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
         </details>
       </section>
 
+      <V2DrainageSection t={t} drainageMmPerHr={props.drainageMmPerHr} disabled={disabled} onChangeDrainageMmPerHr={props.onChangeDrainageMmPerHr} />
       <V2SnowSection locale={locale} t={t} v2={v2} snowInitMm={snowInitMm} disabled={disabled} onChangeSnowInitMm={onChangeSnowInitMm} />
     </div>
   );

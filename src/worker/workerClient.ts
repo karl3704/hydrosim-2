@@ -96,6 +96,10 @@ export class SimWorkerClient {
     this.send({ type: 'SET_BUDGET_CAP', budgetCapEur });
   }
 
+  setDrainage(capacityMmPerHr: number): void {
+    this.send({ type: 'SET_DRAINAGE', capacityMmPerHr });
+  }
+
   setSnowInit(snowInitMm: number): void {
     this.send({ type: 'SET_SNOW_INIT', snowInitMm });
   }

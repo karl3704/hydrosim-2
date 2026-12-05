@@ -42,6 +42,7 @@ export const deNav = {
   'help.item.damage': 'Schadensschätzung',
   'help.item.budget': 'Schutz-Budget und Nutzen-Kosten',
   'help.item.snow': 'Schneedecke und Regen auf Schnee',
+  'help.item.drainage': 'Wie viel Regen der Kanal schluckt',
   'help.item.layers': 'Kartenebenen: Wasser, Bodenfeuchte, Grundwasser',
   'help.item.underground': 'Unter die Erde schauen (Bodensäule)',
   'help.item.details': 'Live-Zahlen und technische Details',
