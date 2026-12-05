@@ -201,7 +201,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
         <header className="hs-opendata-head">
           <div>
             <h2 id="hs-opendata-title" className="hs-opendata-title">{t(shapeMode === 'catchment' ? 'panel.catchment.dialogTitle' : 'panel.openData.dialogTitle')}</h2>
-            <p className="hs-helper-text">{t(shapeMode !== 'catchment' ? 'panel.openData.dialogSubtitle' : fetched ? 'panel.catchment.dialogStep2' : 'panel.catchment.dialogStep1')}</p>
+            {fetched ? null : <p className="hs-helper-text">{t(shapeMode === 'catchment' ? 'panel.catchment.dialogIntro' : 'panel.openData.dialogSubtitle')}</p>}
           </div>
           <button type="button" className="hs-btn hs-btn-icon hs-btn-ghost" aria-label={t('action.dismiss')} onClick={handleClose}>×</button>
         </header>
@@ -228,7 +228,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
           <OpenDataMapStage
             locale={locale} t={t} bbox={bbox} metrics={bboxCheck.metrics} center={center} zoom={zoom}
             mapMode={mapMode} source={source} targetSize={targetSize} gridSizes={GRID_SIZES}
-            scenarioName={scenarioName} fetching={fetching} progress={progress}
+            scenarioName={scenarioName} fetching={fetching} progress={progress} catchmentMode={shapeMode === 'catchment'}
             bboxErrorKey={bboxCheck.errorKey} fetchError={fetchError} onApplyPreset={applyPreset}
             onChangeMapMode={setMapMode} onChangeView={(c, z) => { setCenter(c); setZoom(z); }}
             onFitSelection={() => { setCenter([bboxCheck.metrics.centerLon, bboxCheck.metrics.centerLat]); setZoom(zoomForBbox(bbox)); }}

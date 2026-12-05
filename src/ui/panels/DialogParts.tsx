@@ -6,7 +6,13 @@ import { DisabledReason } from '../DisabledReason';
  * order of work is obvious, and an action bar that stays visible at the bottom of the scrolling sheet,
  * with the "why is this greyed out?" line right next to the main button.
  */
-export function DialogSection(props: { readonly n: number; readonly title: string; readonly children: ReactNode; readonly hint?: string }) {
+export function DialogSection(props: {
+  /** A number, or a letter for steps inside a card that already sits in a numbered tab step. */
+  readonly n: number | string;
+  readonly title: string;
+  readonly children: ReactNode;
+  readonly hint?: string;
+}) {
   return (
     <section className="hs-dlg-step">
       <h3 className="hs-dlg-step-title">
@@ -19,9 +25,9 @@ export function DialogSection(props: { readonly n: number; readonly title: strin
   );
 }
 
-export function DialogActionBar(props: { readonly reasonId: string; readonly reason: string | null; readonly children: ReactNode }) {
+export function DialogActionBar(props: { readonly reasonId: string; readonly reason: string | null; readonly sidebar?: boolean; readonly children: ReactNode }) {
   return (
-    <div className="hs-dlg-actions">
+    <div className={`hs-dlg-actions ${props.sidebar ? 'is-sidebar' : ''}`}>
       <DisabledReason id={props.reasonId} reason={props.reason} />
       <div className="hs-opendata-btn-pair">{props.children}</div>
     </div>

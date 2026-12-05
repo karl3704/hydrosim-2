@@ -14,6 +14,7 @@ import { type BlankMapSpec } from '../../presets/blankScenario';
 import { MapActionIcons, MapActionRow } from './MapActionRow';
 import { NewMapDialog } from './NewMapDialog';
 import { OpenDataBboxDialog } from './OpenDataBboxDialog';
+import { StepTitle } from './TabParts';
 
 export interface ScenarioIoSectionProps {
   readonly locale: Locale;
@@ -108,7 +109,7 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
 
   return (
     <section className="hs-section" data-find="mapHome">
-      <h2 className="hs-section-title">{t('nav.map.title')}</h2>
+      <StepTitle n={1} title={t('step.map.start')} />
       <div className="hs-map-actions">
         <MapActionRow findId="newMap" tutorialId="map-new" icon={MapActionIcons.newMap} label={t('nav.map.new')}
           hint={t('nav.map.newHint')} onClick={() => setNewMapOpen(true)} />

@@ -133,7 +133,7 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
             ))}
           </div>
           {shapeMode === 'catchment' ? (
-            <CatchmentPad t={t} locale={locale} aspect={aspect} relief={relief} state={catchment} />
+            <CatchmentPad t={t} locale={locale} aspect={aspect} relief={relief} state={catchment} onChangeArea={onBack} />
           ) : (
             <OutlinePad t={t} aspect={aspect} relief={relief} outline={outline} edge={edge}
               onChange={onChangeOutline} onEdgeChange={onChangeEdge} />

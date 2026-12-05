@@ -1,4 +1,5 @@
 import { enCatchment } from './enCatchment';
+import { enClarity } from './enClarity';
 import { enCore } from './enCore';
 import { enEditor } from './enEditor';
 import { enInspector } from './enInspector';
@@ -15,6 +16,7 @@ import { enWhy } from './enWhy';
 export const en = {
   ...enCore,
   ...enCatchment,
+  ...enClarity,
   ...enRiver,
   ...enEditor,
   ...enInspector,

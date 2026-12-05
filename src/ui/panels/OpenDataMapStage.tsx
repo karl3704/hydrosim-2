@@ -34,6 +34,8 @@ export interface OpenDataMapStageProps {
   readonly progress: OpenDataFetchProgress;
   readonly bboxErrorKey: OpenDataErrorKey | null;
   readonly fetchError: string | null;
+  /** Catchment mode words the step hint differently (the dialog header already says what it is for). */
+  readonly catchmentMode?: boolean;
   readonly onApplyPreset: (preset: OpenDataRegionPreset) => void;
   readonly onChangeMapMode: (mode: BboxMapMode) => void;
   readonly onChangeView: (center: readonly [number, number], zoom: number) => void;
@@ -58,7 +60,7 @@ function fmtNum(val: number, digits: number, locale: Locale): string {
 export function OpenDataMapStage(props: OpenDataMapStageProps) {
   const {
     locale, t, bbox, metrics, center, zoom, mapMode, source, targetSize, gridSizes,
-    scenarioName, fetching, progress, bboxErrorKey, fetchError,
+    scenarioName, fetching, progress, bboxErrorKey, fetchError, catchmentMode = false,
     onApplyPreset, onChangeMapMode, onChangeView, onFitSelection, onChangeBbox, shape, onChangeShape,
     onUpdateCoord, onChangeSource, onChangeGridSize, onChangeName, onClose, onFetch,
   } = props;
@@ -68,7 +70,7 @@ export function OpenDataMapStage(props: OpenDataMapStageProps) {
 
   return (
     <>
-      <DialogSection n={1} title={t('panel.step.findPlace')} hint={t('panel.step.findPlaceHint')}>
+      <DialogSection n={1} title={t('panel.step.findPlace')} hint={t(catchmentMode ? 'panel.catchment.dialogStep1' : 'panel.step.findPlaceHint')}>
         <div className="hs-opendata-presets" role="group" aria-label={t('panel.openData.presetsLabel')}>
           <span className="hs-group-label">{t('panel.openData.presetsLabel')}</span>
           <div className="hs-opendata-chip-row">

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { type V2TelemetrySnapshot } from '../../worker/protocol';
+import { DisabledReason, gatedButtonProps } from '../DisabledReason';
 import { MAX_UI_SNOW_INIT_MM, formatAreaM2, formatSnowMm } from '../formatters';
+import { StepTitle } from './TabParts';
 
 export interface V2SnowSectionProps {
   readonly locale: Locale;
@@ -22,10 +24,12 @@ export function V2SnowSection(props: V2SnowSectionProps) {
     setSnowDraftMm(snowInitMm);
   }, [snowInitMm]);
 
+  const noMap = disabled ? t('why.impactNeedsMap') : null;
+  const noSnow = snowDraftMm === 0 && (v2?.maxSnowSweMm ?? 0) === 0 ? t('why.noSnow') : null;
+
   return (
     <section className="hs-section" data-find="snow" aria-label={t('v2.snow.title')}>
-      <h2 className="hs-section-title">{t('v2.snow.title')}</h2>
-      <p className="hs-helper-text">{t('v2.snow.hint')}</p>
+      <StepTitle n={3} title={t('step.impact.snow')} hint={t('v2.snow.hint')} />
       <label className="hs-slider-field">
         <div className="hs-field-row">
           <span>{t('v2.snow.initLabel')}</span>
@@ -41,11 +45,12 @@ export function V2SnowSection(props: V2SnowSectionProps) {
           onChange={(ev) => setSnowDraftMm(Number(ev.target.value))}
         />
       </label>
+      <DisabledReason id="hs-snow-why" reason={noMap ?? noSnow} />
       <div className="hs-grid-2">
         <button
           type="button"
           className="hs-btn hs-btn-compact"
-          disabled={disabled}
+          {...gatedButtonProps('hs-snow-why', noMap)}
           onClick={() => onChangeSnowInitMm(snowDraftMm)}
         >
           {t('v2.snow.apply')}
@@ -54,8 +59,7 @@ export function V2SnowSection(props: V2SnowSectionProps) {
           type="button"
           data-tutorial-id="snow-clear"
           className="hs-btn hs-btn-compact hs-btn-ghost"
-          disabled={disabled || (snowDraftMm === 0 && (v2?.maxSnowSweMm ?? 0) === 0)}
-          title={!disabled && snowDraftMm === 0 && (v2?.maxSnowSweMm ?? 0) === 0 ? t('why.noSnow') : undefined}
+          {...gatedButtonProps('hs-snow-why', noMap ?? noSnow)}
           onClick={() => {
             setSnowDraftMm(0);
             onChangeSnowInitMm(0);

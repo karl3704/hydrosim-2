@@ -122,7 +122,7 @@ export const deEditor: Record<keyof typeof enEditor, string> = {
   'storm.segments.title': 'Regenphasen',
   'storm.segments.unit': 'Zeiteinheit',
   'storm.segments.empty': 'Keine Regenphasen (Trockenwetter).',
-  'storm.segments.add': '+ Phase hinzufügen',
+  'storm.segments.add': '+ Regenphase hinzufügen',
   'storm.col.durMin': 'Min',
   'storm.col.durHr': 'Std',
   'storm.col.rain': 'mm/h',

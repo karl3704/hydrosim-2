@@ -1,4 +1,5 @@
 import { deCatchment } from './deCatchment';
+import { deClarity } from './deClarity';
 import { deCore } from './deCore';
 import { deEditor } from './deEditor';
 import { deInspector } from './deInspector';
@@ -16,6 +17,7 @@ import type { TranslationMap } from './en';
 export const de: TranslationMap = {
   ...deCore,
   ...deCatchment,
+  ...deClarity,
   ...deRiver,
   ...deEditor,
   ...deInspector,

@@ -1,4 +1,4 @@
-import { DisabledReason, gatedButtonProps } from '../DisabledReason';
+import { gatedButtonProps } from '../DisabledReason';
 import { useMemo, useState } from 'react';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import {
@@ -9,6 +9,7 @@ import {
   type RawDemGrid,
   type RawDemSummary,
 } from '../../io/lidarImport';
+import { DialogActionBar, DialogSection } from './DialogParts';
 import { LidarPreviewCanvas } from './LidarPreviewCanvas';
 
 export interface StagedLidarDem {
@@ -120,7 +121,7 @@ export function LidarImportCard(props: LidarImportCardProps) {
         ) : null}
       </div>
 
-      <div className="hs-lidar-group">
+      <DialogSection n="a" title={t('step.file.detail')}>
         <span className="hs-group-label">{t('panel.lidar.gridSize')}</span>
         <div className="hs-grid-3" role="group" aria-label={t('panel.lidar.gridSize')}>
           {TARGET_SIZE_OPTIONS.map((sz) => (
@@ -135,8 +136,9 @@ export function LidarImportCard(props: LidarImportCardProps) {
             </button>
           ))}
         </div>
-      </div>
+      </DialogSection>
 
+      <DialogSection n="b" title={t('step.file.area')}>
       <details className="hs-details hs-details-nested">
         <summary className="hs-details-summary">
           <span>{t('panel.lidar.cropTitle')}</span>
@@ -220,6 +222,7 @@ export function LidarImportCard(props: LidarImportCardProps) {
           ) : null}
         </div>
       </details>
+      </DialogSection>
 
       {planResult.error ? (
         <div className="hs-banner hs-banner-err" role="alert">
@@ -227,8 +230,7 @@ export function LidarImportCard(props: LidarImportCardProps) {
         </div>
       ) : null}
 
-      <DisabledReason id="hs-lidar-import-why" reason={planResult.plan ? null : t('why.importGrid')} />
-      <div className="hs-grid-2">
+      <DialogActionBar sidebar reasonId="hs-lidar-import-why" reason={planResult.plan ? null : t('why.importGrid')}>
         <button
           type="button"
           className="hs-btn hs-btn-compact hs-btn-primary"
@@ -240,7 +242,7 @@ export function LidarImportCard(props: LidarImportCardProps) {
         <button type="button" className="hs-btn hs-btn-compact" onClick={onCancel}>
           {t('action.cancel')}
         </button>
-      </div>
+      </DialogActionBar>
     </div>
   );
 }

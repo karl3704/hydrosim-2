@@ -120,7 +120,7 @@ export const enEditor = {
   'storm.segments.title': 'Rain Periods',
   'storm.segments.unit': 'Time unit',
   'storm.segments.empty': 'No rain periods (dry weather).',
-  'storm.segments.add': '+ Add Period',
+  'storm.segments.add': '+ Add a rain period',
   'storm.col.durMin': 'Min',
   'storm.col.durHr': 'Hours',
   'storm.col.rain': 'mm/h',

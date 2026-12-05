@@ -11,6 +11,8 @@ export interface CatchmentPadProps {
   readonly aspect: number;
   readonly relief: ReliefSource | null;
   readonly state: OpenDataCatchmentState;
+  /** Goes back to the area step (a clipped catchment needs a larger download). */
+  readonly onChangeArea?: () => void;
 }
 
 const PAD_MAX_W = 560;
@@ -23,7 +25,7 @@ function padSize(aspect: number): readonly [number, number] {
 
 /** "Catchment of a stream": click the stream to get everything that drains to it, then refine. */
 export function CatchmentPad(props: CatchmentPadProps) {
-  const { t, locale, aspect, relief, state } = props;
+  const { t, locale, aspect, relief, state, onChangeArea } = props;
   const { flow, mask, outlet, partition, tool } = state;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingRef = useRef(false);
@@ -118,7 +120,10 @@ export function CatchmentPad(props: CatchmentPadProps) {
       {state.problem === 'too_small' ? (
         <div className="hs-banner hs-banner-warn" role="alert"><span>{t('panel.catchment.warn.tooSmall')}</span></div>
       ) : outlet && outlet.borderCells > 0 ? (
-        <div className="hs-banner hs-banner-warn"><span>{t('panel.catchment.warn.border')}</span></div>
+        <div className="hs-banner hs-banner-warn hs-banner-action" role="status">
+          <span>{t(state.official.on && state.official.region === 'usa' && state.official.status === 'ready' ? 'panel.catchment.warn.border.official' : 'panel.catchment.warn.border')}</span>
+          {onChangeArea ? <button type="button" className="hs-btn hs-btn-compact" onClick={onChangeArea}>{t('panel.catchment.biggerArea')}</button> : null}
+        </div>
       ) : null}
       <CatchmentOptions t={t} locale={locale} state={state} />
     </div>

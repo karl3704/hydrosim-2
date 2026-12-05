@@ -10,6 +10,7 @@ import './ui/styles/openData.css';
 import './ui/styles/newMap.css';
 import './ui/styles/river.css';
 import './ui/styles/navigation.css';
+import './ui/styles/clarity.css';
 
 const rootElement = document.getElementById('root');
 if (rootElement) {

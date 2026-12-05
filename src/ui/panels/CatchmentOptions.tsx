@@ -79,7 +79,9 @@ function OfficialBoundaryRow(props: { readonly t: Translator; readonly state: Op
         <span><strong>{t(`panel.catchment.official.label.${region}`)}</strong> — {t(`panel.catchment.official.about.${region}`)}</span>
       </label>
       {statusText ? <p className={`hs-helper-text ${status === 'failed' ? 'is-warn' : ''}`} role="status">{statusText}</p> : null}
-      {on && region === 'bw' && state.official.labels ? <p className="hs-helper-text">{t('panel.catchment.official.lines')}</p> : null}
+      {on && state.official.labels ? (
+        <p className="hs-legend-line"><span className="hs-legend-swatch" aria-hidden="true" />{t('panel.catchment.official.lines')}</p>
+      ) : null}
       {on && truncated ? <p className="hs-helper-text is-warn">{t('panel.catchment.official.truncated')}</p> : null}
     </div>
   );

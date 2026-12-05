@@ -1,0 +1,64 @@
+/* Session 26.1 clarity pass part 2 — numbered steps and an always-visible action bar in the sidebar tabs,
+   the same calm pattern the map dialogs already use (.hs-dlg-step / .hs-dlg-actions). */
+.hs-section-title.hs-step-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--hs-ink);
+}
+.hs-step-hint { margin: -4px 0 0 28px; }
+
+/* Sidebar action bar: last child of a tab panel, stays at the bottom of the scrolling sidebar */
+.hs-tab-actions {
+  position: sticky;
+  bottom: -16px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px -14px -16px;
+  padding: 10px 14px 14px;
+  background: var(--hs-surface);
+  border-top: 1px solid var(--hs-border);
+  box-shadow: 0 -8px 16px -12px rgba(28, 37, 44, 0.28);
+}
+.hs-tab-actions .hs-btn { width: 100%; justify-content: center; }
+
+/* The file-import card sits inside a tab, so its action bar sticks to the bottom of the sidebar (card padding is 10px) */
+.hs-dlg-actions.is-sidebar {
+  position: sticky;
+  bottom: -16px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  margin: 4px -10px -10px;
+  padding: 10px;
+  border-radius: 0 0 var(--hs-radius) var(--hs-radius);
+}
+.hs-dlg-actions.is-sidebar .hs-why-disabled { max-width: none; }
+.hs-dlg-actions.is-sidebar .hs-opendata-btn-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* Legend for the brown official boundary lines on the catchment preview */
+.hs-legend-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--hs-ink-secondary);
+}
+.hs-legend-swatch {
+  flex: none;
+  width: 22px;
+  height: 0;
+  border-top: 3px solid rgb(146, 84, 34);
+  border-radius: 2px;
+}
+
+/* Calm, dialog-wide "go back and choose a larger area" row under the border warning */
+.hs-banner-action { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

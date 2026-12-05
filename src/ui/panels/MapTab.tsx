@@ -7,6 +7,7 @@ import { type PresetId, type PresetMeta } from '../../presets/presetRegistry';
 import { getQualityPreset, type QualityPresetId } from '../../renderer/rendererContracts';
 import { QUALITY_PRESET_IDS, SEASON_IDS } from '../formatters';
 import { ScenarioIoSection } from './ScenarioIoSection';
+import { StepTitle } from './TabParts';
 
 export interface MapTabProps {
   readonly locale: Locale;
@@ -48,7 +49,7 @@ export function MapTab(props: MapTabProps) {
       />
 
       <section className="hs-section" data-find="examples">
-        <h2 className="hs-section-title">{t('nav.map.examples')}</h2>
+        <StepTitle n={2} title={t('step.map.example')} />
         {activePresetId === null && activeScenario ? (
           <div className="hs-banner hs-banner-info">
             <span><strong>{t('panel.presets.customLoaded')}:</strong> {activeScenario.name[locale]}</span>

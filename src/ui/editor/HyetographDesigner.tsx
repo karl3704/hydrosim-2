@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { type StormHyetograph } from '../../core/hydro/hyetograph';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { formatFixedLocale } from '../formatters';
+import { DisabledReason, gatedButtonProps } from '../DisabledReason';
+import { StepTitle, TabActionBar } from '../panels/TabParts';
 import { HyetographChart } from './HyetographChart';
 import {
   HYETOGRAPH_PRESET_IDS,
@@ -53,13 +55,16 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
   return (
     <div className="hs-editor-panel">
       <section className="hs-section" data-find="rain">
-        <h2 className="hs-section-title">{t('storm.presets.title')}</h2>
+        <StepTitle n={1} title={t('step.storm.pick')} hint={t('step.storm.pickHint')} />
+        <DisabledReason id="hs-storm-why" reason={disabled ? t('why.stormNeedsMap') : null} />
         <div className="hs-grid-2">
           {HYETOGRAPH_PRESET_IDS.map((presetId) => (
             <button
               key={presetId}
               type="button"
               disabled={disabled}
+              title={disabled ? t('why.stormNeedsMap') : undefined}
+              aria-describedby={disabled ? 'hs-storm-why' : undefined}
               className="hs-btn hs-btn-compact hs-btn-wrap"
               onClick={() => handleApplyPreset(presetId)}
             >
@@ -70,7 +75,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
       </section>
 
       <section className="hs-section">
-        <h2 className="hs-section-title">{t('storm.timeline.title')}</h2>
+        <StepTitle n={2} title={t('step.storm.check')} />
         <HyetographChart
           t={t}
           hyetograph={hyetograph}
@@ -102,7 +107,7 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
 
       <section className="hs-section">
         <div className="hs-field-row">
-          <h2 className="hs-section-title">{t('storm.segments.title')}</h2>
+          <StepTitle n={3} title={t('step.storm.tune')} />
           <div className="hs-segmented" role="group" aria-label={t('storm.segments.unit')}>
             <button
               type="button"
@@ -213,15 +218,19 @@ export function HyetographDesigner(props: HyetographDesignerProps) {
           </div>
         )}
 
+        <p className="hs-helper-text">{t('storm.tempHint')}</p>
+      </section>
+
+      <TabActionBar reasonId="hs-storm-bar-why" reason={disabled ? t('why.stormNeedsMap') : null}>
         <button
           type="button"
-          className="hs-btn hs-btn-compact"
-          disabled={disabled}
+          className="hs-btn hs-btn-primary"
+          {...gatedButtonProps('hs-storm-bar-why', disabled ? t('why.stormNeedsMap') : null)}
           onClick={handleAddSegment}
         >
           {t('storm.segments.add')}
         </button>
-      </section>
+      </TabActionBar>
     </div>
   );
 }

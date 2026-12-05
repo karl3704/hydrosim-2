@@ -3,6 +3,8 @@ import { type TranslationKey } from '../../i18n/en';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { type DamageBaselineRecord, type V2TelemetrySnapshot } from '../../worker/protocol';
 import { formatBcrBand, formatEurBand, formatEurCompact, formatSimTime } from '../formatters';
+import { DisabledReason, gatedButtonProps } from '../DisabledReason';
+import { StepTitle } from './TabParts';
 import { V2DamageSection } from './V2DamageSection';
 import { V2SnowSection } from './V2SnowSection';
 
@@ -66,11 +68,12 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
 
   return (
     <div className="hs-editor-panel">
+      <DisabledReason id="hs-impact-why" reason={disabled ? t('why.impactNeedsMap') : null} />
       <V2DamageSection locale={locale} t={t} v2={v2} onRemoveBuilding={onRemoveBuilding} onFocusBuilding={onFocusBuilding} />
 
       <section className="hs-section" data-find="budget" aria-label={t('v2.budget.title')}>
         <div className="hs-panel-head">
-          <h2 className="hs-section-title">{t('v2.budget.title')}</h2>
+          <StepTitle n={2} title={t('step.impact.budget')} />
           {ledger && ledger.budgetCapEur !== null ? (
             <span className={`hs-tag ${!ledger.overBudget ? 'hs-tag-ok' : 'hs-tag-err'}`}>
               {!ledger.overBudget ? t('v2.budget.within') : t('v2.budget.over')}
@@ -177,13 +180,14 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
               </div>
             </div>
             <div className="hs-grid-2">
-              <button type="button" data-tutorial-id="roi-save-baseline" className="hs-btn hs-btn-compact" disabled={disabled || !v2} title={disabled || !v2 ? t('why.noImpactData') : undefined} onClick={onCaptureBaseline}>
+              <button type="button" data-tutorial-id="roi-save-baseline" className="hs-btn hs-btn-compact" {...gatedButtonProps('hs-baseline-why', disabled || !v2 ? t('why.noImpactData') : null)} onClick={onCaptureBaseline}>
                 {t('v2.roi.captureBaseline')}
               </button>
-              <button type="button" className="hs-btn hs-btn-compact hs-btn-ghost" disabled={!baselineRecord} title={baselineRecord ? undefined : t('why.noBaseline')} onClick={onClearBaseline}>
+              <button type="button" className="hs-btn hs-btn-compact hs-btn-ghost" {...gatedButtonProps('hs-baseline-why', baselineRecord ? null : t('why.noBaseline'))} onClick={onClearBaseline}>
                 {t('v2.roi.clearBaseline')}
               </button>
             </div>
+            <DisabledReason id="hs-baseline-why" reason={disabled || !v2 ? t('why.noImpactData') : baselineRecord ? null : t('why.noBaseline')} />
             {baselineRecord ? (
               <div className="hs-v2-kv-stack">
                 <div className="hs-kv-row">

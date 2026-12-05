@@ -4,14 +4,15 @@ import { type TranslationKey } from '../../i18n/en';
 import { type Translator } from '../../i18n/i18n';
 import { ToolIcon } from '../icons';
 import { EditorPlacementParams } from './EditorPlacementParams';
+import { EditorTerrainParams } from './EditorTerrainParams';
 import {
-  MAX_BRUSH_RADIUS_CELLS,
-  MIN_BRUSH_RADIUS_CELLS,
   type EditorBrushConfig,
   type EditorToolId,
   type SoilPresetId,
 } from './editorTypes';
 import { SoilProfileEditor } from './SoilProfileEditor';
+import { StepTitle, TabActionBar } from '../panels/TabParts';
+import { DisabledReason } from '../DisabledReason';
 import { V2EditorParams } from './V2EditorParams';
 
 export interface EditorToolbarProps {
@@ -52,7 +53,6 @@ export function EditorToolbar(props: EditorToolbarProps) {
 
   const tool = config.activeTool;
   const showRadius = DISK_TOOLS.has(tool);
-  const radiusM = (config.radiusCells * dx).toFixed(0);
   const isAreaDefence =
     tool === 'place_defence' &&
     (config.defenceKind === 'retention_basin' || config.defenceKind === 'afforestation');
@@ -66,11 +66,14 @@ export function EditorToolbar(props: EditorToolbarProps) {
   return (
     <div className="hs-editor-panel">
       <section className="hs-section" data-find="tools">
-        <h2 className="hs-section-title">{t('editor.tools.title')}</h2>
+        <StepTitle n={1} title={t('step.edit.pick')} />
+        <DisabledReason id="hs-edit-why" reason={disabled ? t('why.editNeedsMap') : null} />
 
         <button
           type="button"
           disabled={disabled}
+          title={disabled ? t('why.editNeedsMap') : undefined}
+          aria-describedby={disabled ? 'hs-edit-why' : undefined}
           className={`hs-btn hs-tool-btn ${tool === 'navigate' ? 'hs-btn-active' : ''}`}
           aria-pressed={tool === 'navigate'}
           onClick={() => onSelectTool('navigate')}
@@ -89,6 +92,8 @@ export function EditorToolbar(props: EditorToolbarProps) {
                   type="button"
                   data-tutorial-id={toolId === 'paint_landuse' ? 'tool-landuse' : undefined}
                   disabled={disabled}
+                  title={disabled ? t('why.editNeedsMap') : undefined}
+                  aria-describedby={disabled ? 'hs-edit-why' : undefined}
                   className={`hs-btn hs-tool-btn ${tool === toolId ? 'hs-btn-active' : ''}`}
                   aria-pressed={tool === toolId}
                   onClick={() => onSelectTool(toolId)}
@@ -112,85 +117,9 @@ export function EditorToolbar(props: EditorToolbarProps) {
 
       {tool !== 'navigate' ? (
         <section className="hs-section">
-          <h2 className="hs-section-title">{t('editor.params.title')}</h2>
+          <StepTitle n={2} title={t('step.edit.setup')} />
 
-          {showRadius ? (
-            <label className="hs-slider-field">
-              <div className="hs-field-row">
-                <span>{t('editor.param.radius')}</span>
-                <span className="hs-field-value">
-                  {t('editor.param.radiusValue', { cells: config.radiusCells, meters: radiusM })}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={MIN_BRUSH_RADIUS_CELLS}
-                max={MAX_BRUSH_RADIUS_CELLS}
-                step={1}
-                value={config.radiusCells}
-                onChange={(ev) => onUpdateConfig({ radiusCells: Number(ev.target.value) })}
-              />
-            </label>
-          ) : null}
-
-          {tool === 'raise_lower' ? (
-            <>
-              <div className="hs-grid-2" role="group" aria-label={t('editor.param.direction')}>
-                <button
-                  type="button"
-                  className={`hs-btn hs-btn-compact ${config.raiseLowerMode === 'raise' ? 'hs-btn-active' : ''}`}
-                  aria-pressed={config.raiseLowerMode === 'raise'}
-                  onClick={() => onUpdateConfig({ raiseLowerMode: 'raise' })}
-                >
-                  {t('editor.param.raise')}
-                </button>
-                <button
-                  type="button"
-                  className={`hs-btn hs-btn-compact ${config.raiseLowerMode === 'lower' ? 'hs-btn-active' : ''}`}
-                  aria-pressed={config.raiseLowerMode === 'lower'}
-                  onClick={() => onUpdateConfig({ raiseLowerMode: 'lower' })}
-                >
-                  {t('editor.param.lower')}
-                </button>
-              </div>
-              <label className="hs-slider-field">
-                <div className="hs-field-row">
-                  <span>{t('editor.param.deltaM')}</span>
-                  <span className="hs-field-value">{config.deltaM.toFixed(1)} m</span>
-                </div>
-                <input
-                  type="range" min={0.1} max={5} step={0.1} value={config.deltaM}
-                  onChange={(ev) => onUpdateConfig({ deltaM: Number(ev.target.value) })}
-                />
-              </label>
-            </>
-          ) : null}
-
-          {tool === 'smooth' ? (
-            <label className="hs-slider-field">
-              <div className="hs-field-row">
-                <span>{t('editor.param.strength')}</span>
-                <span className="hs-field-value">{Math.round(config.smoothStrength * 100)}%</span>
-              </div>
-              <input
-                type="range" min={0.05} max={1} step={0.05} value={config.smoothStrength}
-                onChange={(ev) => onUpdateConfig({ smoothStrength: Number(ev.target.value) })}
-              />
-            </label>
-          ) : null}
-
-          {tool === 'carve_river' ? (
-            <label className="hs-slider-field">
-              <div className="hs-field-row">
-                <span>{t('editor.param.carveDepth')}</span>
-                <span className="hs-field-value">{config.carveDepthM.toFixed(1)} m</span>
-              </div>
-              <input
-                type="range" min={0.1} max={5} step={0.1} value={config.carveDepthM}
-                onChange={(ev) => onUpdateConfig({ carveDepthM: Number(ev.target.value) })}
-              />
-            </label>
-          ) : null}
+          <EditorTerrainParams t={t} config={config} dx={dx} showRadius={showRadius} onUpdateConfig={onUpdateConfig} />
 
           {tool === 'paint_soil' ? (
             <SoilProfileEditor
@@ -240,6 +169,19 @@ export function EditorToolbar(props: EditorToolbarProps) {
             defenceCount={defenceCount} onUpdateConfig={onUpdateConfig}
           />
         </section>
+      ) : null}
+
+      {tool !== 'navigate' ? (
+        <>
+          <section className="hs-section">
+            <StepTitle n={3} title={t('step.edit.apply')} hint={t('step.edit.applyHint')} />
+          </section>
+          <TabActionBar reasonId="hs-edit-bar-why" reason={null}>
+            <button type="button" className="hs-btn hs-btn-primary" onClick={() => onSelectTool('navigate')}>
+              {t('edit.backToCamera')}
+            </button>
+          </TabActionBar>
+        </>
       ) : null}
     </div>
   );

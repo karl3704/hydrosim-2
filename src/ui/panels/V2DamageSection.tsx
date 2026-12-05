@@ -2,6 +2,7 @@ import { type TranslationKey } from '../../i18n/en';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { type V2BuildingSnapshot, type V2TelemetrySnapshot } from '../../worker/protocol';
 import { formatAreaM2, formatEurBand, formatEurCompact } from '../formatters';
+import { StepTitle } from './TabParts';
 
 export interface V2DamageSectionProps {
   readonly locale: Locale;
@@ -37,7 +38,7 @@ export function V2DamageSection(props: V2DamageSectionProps) {
 
   return (
     <section className="hs-section" data-tutorial-id="damage-range" data-find="damage" aria-label={t('v2.damage.title')}>
-      <h2 className="hs-section-title">{t('v2.damage.title')}</h2>
+      <StepTitle n={1} title={t('step.impact.damage')} />
 
       {hasDamage ? (
         <div className="hs-band-card">

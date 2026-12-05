@@ -1,4 +1,4 @@
-import { DisabledReason, gatedButtonProps } from '../DisabledReason';
+import { gatedButtonProps } from '../DisabledReason';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { REGIONAL_SOIL_PROFILE_IDS, type RegionalSoilProfileId } from '../../io/openData/regionalSoilProfiles';
@@ -17,6 +17,7 @@ import { estimateDeviceBudget, readDeviceProfile, suggestCellSize } from '../../
 import { type DomainEdgeMode } from '../../core/state/domainTypes';
 import { polygonArea, type PolygonPoint } from '../../io/polygonMask';
 import { BudgetHints } from './BudgetHints';
+import { DialogActionBar, DialogSection } from './DialogParts';
 import { NewMapTerrainCards } from './NewMapTerrainCards';
 import { OutlinePad } from './OutlinePad';
 
@@ -108,14 +109,12 @@ export function NewMapDialog(props: NewMapDialogProps) {
 
         {hasUnsavedEdits ? <p className="hs-helper-text hs-newmap-unsaved" role="status">{t('panel.newMap.unsaved')}</p> : null}
 
-        <label className="hs-newmap-field">
-          <span className="hs-newmap-label">{t('panel.newMap.nameLabel')}</span>
-          <input className="hs-text-input" type="text" maxLength={80} value={name}
-            placeholder={locale === 'de' ? 'Meine Karte' : 'My map'} onChange={(e) => setName(e.target.value)} />
-        </label>
-
-        <div className="hs-newmap-field">
-          <span className="hs-newmap-label">{t('panel.newMap.sizeLabel')}</span>
+        <DialogSection n={1} title={t('step.newMap.size')} hint={t('step.newMap.sizeHint')}>
+          <label className="hs-newmap-field">
+            <span className="hs-newmap-label">{t('panel.newMap.nameLabel')}</span>
+            <input className="hs-text-input" type="text" maxLength={80} value={name}
+              placeholder={locale === 'de' ? 'Meine Karte' : 'My map'} onChange={(e) => setName(e.target.value)} />
+          </label>
           <div className="hs-newmap-size">
             <label className="hs-newmap-sub">
               <span>{t('panel.newMap.width')}</span>
@@ -144,43 +143,43 @@ export function NewMapDialog(props: NewMapDialogProps) {
               ) : null}
             </>
           ) : null}
-        </div>
+        </DialogSection>
 
-        <div className="hs-newmap-field" data-tutorial-id="newmap-outline">
-          <span className="hs-newmap-label">{t('panel.outline.label')}</span>
-          <OutlinePad t={t} aspect={plan ? plan.widthM / plan.lengthM : 1} relief={relief}
-            outline={outline} edge={edge} onChange={setOutline} onEdgeChange={setEdge} />
-        </div>
+        <DialogSection n={2} title={t('step.newMap.shape')}>
+          <div data-tutorial-id="newmap-outline">
+            <OutlinePad t={t} aspect={plan ? plan.widthM / plan.lengthM : 1} relief={relief}
+              outline={outline} edge={edge} onChange={setOutline} onEdgeChange={setEdge} />
+          </div>
+        </DialogSection>
 
-        <div className="hs-newmap-field">
-          <span className="hs-newmap-label">{t('panel.newMap.terrainLabel')}</span>
-          <NewMapTerrainCards t={t} value={terrain} seed={seed} onChange={setTerrain} onNextPattern={() => setSeed((s) => s + 1)} />
-        </div>
+        <DialogSection n={3} title={t('step.newMap.land')}>
+          <div className="hs-newmap-field">
+            <span className="hs-newmap-label">{t('panel.newMap.terrainLabel')}</span>
+            <NewMapTerrainCards t={t} value={terrain} seed={seed} onChange={setTerrain} onNextPattern={() => setSeed((s) => s + 1)} />
+          </div>
+          <div className="hs-newmap-pair">
+            <label className="hs-newmap-field">
+              <span className="hs-newmap-label">{t('panel.newMap.soilLabel')}</span>
+              <select className="hs-select" value={soil} onChange={(e) => setSoil(e.target.value as RegionalSoilProfileId)}>
+                {REGIONAL_SOIL_PROFILE_IDS.map((id) => <option key={id} value={id}>{t(`panel.openData.soilRegion.${id}`)}</option>)}
+              </select>
+            </label>
+            <label className="hs-newmap-field">
+              <span className="hs-newmap-label">{t('panel.newMap.coverLabel')}</span>
+              <select className="hs-select" value={cover} onChange={(e) => setCover(e.target.value as BlankLandCover)}>
+                {BLANK_LAND_COVERS.map((c) => <option key={c} value={c}>{t(`veg.${c}`)}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="hs-helper-text">{t(outline ? 'panel.newMap.noteOutline' : 'panel.newMap.note')}</p>
+        </DialogSection>
 
-        <div className="hs-newmap-pair">
-          <label className="hs-newmap-field">
-            <span className="hs-newmap-label">{t('panel.newMap.soilLabel')}</span>
-            <select className="hs-select" value={soil} onChange={(e) => setSoil(e.target.value as RegionalSoilProfileId)}>
-              {REGIONAL_SOIL_PROFILE_IDS.map((id) => <option key={id} value={id}>{t(`panel.openData.soilRegion.${id}`)}</option>)}
-            </select>
-          </label>
-          <label className="hs-newmap-field">
-            <span className="hs-newmap-label">{t('panel.newMap.coverLabel')}</span>
-            <select className="hs-select" value={cover} onChange={(e) => setCover(e.target.value as BlankLandCover)}>
-              {BLANK_LAND_COVERS.map((c) => <option key={c} value={c}>{t(`veg.${c}`)}</option>)}
-            </select>
-          </label>
-        </div>
-
-        <p className="hs-helper-text">{t(outline ? 'panel.newMap.noteOutline' : 'panel.newMap.note')}</p>
-
-        <DisabledReason id="hs-newmap-why" reason={plan ? null : t('why.newMapSize')} align="end" />
-        <footer className="hs-opendata-foot">
+        <DialogActionBar reasonId="hs-newmap-why" reason={plan ? null : t('why.newMapSize')}>
           <button type="button" className="hs-btn" onClick={onClose}>{t('panel.newMap.cancel')}</button>
           <button type="button" className="hs-btn hs-btn-primary" {...gatedButtonProps('hs-newmap-why', plan ? null : t('why.newMapSize'))} onClick={handleCreate}>
             {t(overBudget ? 'panel.newMap.createAnyway' : 'panel.newMap.create')}
           </button>
-        </footer>
+        </DialogActionBar>
       </div>
     </dialog>
   );

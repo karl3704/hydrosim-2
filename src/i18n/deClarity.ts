@@ -1,0 +1,32 @@
+import { type enClarity } from './enClarity';
+
+/** DE-Texte des Klarheits-Durchgangs Teil 2 (Session 26.1): nummerierte Schritte, Aktionsleisten, Gründe für graue Knöpfe. */
+export const deClarity: Record<keyof typeof enClarity, string> = {
+  'step.map.start': 'Karte beginnen',
+  'step.map.example': 'Oder mit einem Beispiel starten',
+  'step.newMap.size': 'Name und Größe',
+  'step.newMap.sizeHint': 'Wie groß soll die Karte werden und wie fein soll gerechnet werden?',
+  'step.newMap.shape': 'Form der Karte',
+  'step.newMap.land': 'Landschaft und Untergrund',
+  'step.file.detail': 'Detailgrad',
+  'step.file.area': 'Ausschnitt (optional)',
+  'step.edit.pick': 'Werkzeug wählen',
+  'step.edit.setup': 'Werkzeug einstellen',
+  'step.edit.apply': 'Auf der Karte anwenden',
+  'step.edit.applyHint': 'Klicke oder ziehe auf der Landschaft. Der Tipp oben auf der Karte sagt, wie.',
+  'step.storm.pick': 'Unwetter wählen',
+  'step.storm.pickHint': 'Starte mit einem typischen Unwetter – danach kannst du alles ändern.',
+  'step.storm.check': 'Regen im Zeitverlauf prüfen',
+  'step.storm.tune': 'Phasen anpassen',
+  'step.impact.damage': 'Schaden ansehen',
+  'step.impact.budget': 'Schutzkosten vergleichen',
+  'step.impact.snow': 'Schnee hinzufügen (optional)',
+  'edit.backToCamera': 'Fertig – zurück zum Kamera-Bewegen',
+  'storm.tempHint': 'Temperatur im Tal. Weiter oben ist es kälter – das entscheidet über Regen oder Schnee.',
+  'why.editNeedsMap': 'Lade oder erstelle zuerst eine Karte (Tab „Karte“) – dann kannst du sie bearbeiten.',
+  'why.stormNeedsMap': 'Lade oder erstelle zuerst eine Karte (Tab „Karte“) – dann kannst du ihren Regen einstellen.',
+  'why.impactNeedsMap': 'Lade oder erstelle zuerst eine Karte (Tab „Karte“) – dann erscheinen hier die Ergebnisse.',
+  'panel.catchment.dialogIntro': 'Simuliere alles, was zu einem Punkt an einem Bach entwässert – aus dem Gelände berechnet.',
+  'panel.catchment.biggerArea': 'Größeres Gebiet wählen',
+  'panel.catchment.warn.border.official': 'Die amtliche Grenze reicht über das heruntergeladene Gebiet hinaus, deshalb wird nur der Teil darin verwendet. Für das ganze Einzugsgebiet wähle ein größeres Gebiet.',
+};
