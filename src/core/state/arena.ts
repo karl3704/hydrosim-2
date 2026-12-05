@@ -74,6 +74,10 @@ export interface ArenaFieldAllocator {
   uint8(length: number): Uint8Array;
   /** Session 27: also place the rain/canopy/snow fields (`lai`, `vegType`, `canopyStorage`, `snowSwe` + carries) here. */
   readonly placesCanopyFields?: boolean;
+  /** Session 27.1: also place the soil layer fields, the moisture carries and the lateral-flow workspace here. */
+  readonly placesSoilFields?: boolean;
+  /** Zeroed Float64 view (needed when `placesSoilFields`). */
+  float64?(length: number): Float64Array;
 }
 
 export function validateGridConfig(config: GridConfig): void {
@@ -136,6 +140,8 @@ export function createSimStateArena(configInput: GridConfig, allocator?: ArenaFi
   const tileCount = (nx / TILE_SIZE) * (ny / TILE_SIZE);
   const f32 = (n: number): Float32Array => (allocator ? allocator.float32(n) : new Float32Array(n));
   const canopyAlloc = allocator?.placesCanopyFields === true ? allocator : null; // Session 27: rain kernel fields
+  const soilAlloc = allocator?.placesSoilFields === true ? allocator : null; // Session 27.1: soil kernel fields
+  const soilF32 = (): Float32Array => (soilAlloc ? soilAlloc.float32(layerCells) : new Float32Array(layerCells));
 
   const manningN = f32(cellCount);
   manningN.fill(DEFAULT_MANNING_N);
@@ -156,11 +162,11 @@ export function createSimStateArena(configInput: GridConfig, allocator?: ArenaFi
     manningN,
     barrierX,
     barrierY,
-    layerDz: new Float32Array(layerCells),
-    layerPorosity: new Float32Array(layerCells),
-    layerKs: new Float32Array(layerCells),
-    layerTheta: new Float32Array(layerCells),
-    layerMatId: new Uint8Array(layerCells),
+    layerDz: soilF32(),
+    layerPorosity: soilF32(),
+    layerKs: soilF32(),
+    layerTheta: soilF32(),
+    layerMatId: soilAlloc ? soilAlloc.uint8(layerCells) : new Uint8Array(layerCells),
     cumInfil: new Float32Array(cellCount),
     landuseId: new Uint8Array(cellCount),
     vegType: canopyAlloc ? canopyAlloc.uint8(cellCount) : new Uint8Array(cellCount),
@@ -220,31 +226,15 @@ export function estimateArenaByteLength(config: GridConfig): number {
   );
 }
 
+const ARENA_ARRAY_FIELDS = [
+  'z', 'h', 'qx', 'qy', 'manningN', 'barrierX', 'barrierY', 'layerDz', 'layerPorosity', 'layerKs', 'layerTheta',
+  'layerMatId', 'cumInfil', 'landuseId', 'vegType', 'vegAge', 'lai', 'canopyStorage', 'activeTiles', 'buildingId',
+  'snowSwe', 'scratchFluxH', 'scratchFluxQx', 'scratchFluxQy',
+] as const satisfies readonly (keyof SimStateArena)[];
+
+/** Bytes held by every typed array of the arena (wherever it is allocated). */
 export function getArenaByteLength(arena: SimStateArena): number {
-  return (
-    arena.z.byteLength +
-    arena.h.byteLength +
-    arena.qx.byteLength +
-    arena.qy.byteLength +
-    arena.manningN.byteLength +
-    arena.barrierX.byteLength +
-    arena.barrierY.byteLength +
-    arena.layerDz.byteLength +
-    arena.layerPorosity.byteLength +
-    arena.layerKs.byteLength +
-    arena.layerTheta.byteLength +
-    arena.layerMatId.byteLength +
-    arena.cumInfil.byteLength +
-    arena.landuseId.byteLength +
-    arena.vegType.byteLength +
-    arena.vegAge.byteLength +
-    arena.lai.byteLength +
-    arena.canopyStorage.byteLength +
-    arena.activeTiles.byteLength +
-    arena.buildingId.byteLength +
-    arena.snowSwe.byteLength +
-    arena.scratchFluxH.byteLength +
-    arena.scratchFluxQx.byteLength +
-    arena.scratchFluxQy.byteLength
-  );
+  let bytes = 0;
+  for (const f of ARENA_ARRAY_FIELDS) bytes += arena[f].byteLength;
+  return bytes;
 }

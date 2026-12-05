@@ -58,6 +58,7 @@ Each `(cell, layer)` stores its own editable `thickness dz [m]`, `materialId [u8
 3. **2D Lateral Throughflow & Baseflow:**
    - For saturated/perched layers (where `θ_k > θ_fc`), hydraulic head `H_k = z_bottom_k + h_sat_k`.
    - Face Darcy/Dupuit flux `q_lat = -Ks_h_face · h_sat_face · (H_R - H_L) / dx`, clamped to available drainable water → feeds incised river channels during storm recession (throughflow) and dry intervals (baseflow).
+   - *Implementation note (Session 27.1):* the explicit lateral substeps run in WebAssembly when the soil fields live in its memory — a line-by-line port that reproduces the TypeScript loops bit for bit (same face order, operation order and Float64 sums). Percolation stays TypeScript: its Brooks-Corey `S_e^(2b+3)` needs V8's correctly rounded `Math.pow`, and a gather/`pow`/finish split gained only 1–3 % on the coupled step (measured), so it was not kept.
 4. **Initial Water-Table Equilibrium (`waterTableInit`):**
    - Optional pre-sim initialization sets `z_wt` smoothly below topography, intersecting carved river beds so streams start in realistic baseflow equilibrium instead of vanishing into dry soil.
 

@@ -14,6 +14,10 @@ import {
 } from './wasmMemoryLayout';
 import { checkCbrtParity } from './wasmParityProbe';
 import { createWasmRainKernel, createWasmSnowScanner, type RainWasmExports } from './wasmRainAdapter';
+import { buildLateralEstimate, buildLateralSubstep } from './lateralKernelWasm';
+import { buildLateralSweep } from './lateralSweepWasm';
+import { buildMarkCell } from './soilWasmShared';
+import { createWasmSoilKernels, reserveSoilRegions, type SoilWasmExports } from './wasmSoilAdapter';
 
 export { estimateWasmSweBytes, type WasmMemoryTier };
 
@@ -24,7 +28,7 @@ export { estimateWasmSweBytes, type WasmMemoryTier };
  * detached. Layout and allocator: `wasmMemoryLayout.ts`.
  */
 
-interface SweWasmExports extends RainWasmExports {
+interface SweWasmExports extends RainWasmExports, SoilWasmExports {
   cbrt(x: number): number;
   cbrtFdlibm(x: number): number;
   cbrtCr(x: number): number;
@@ -63,6 +67,8 @@ export function buildSweWasmBytes(variant: WasmCbrtVariant = 'fdlibm'): Uint8Arr
       buildCbrt('cbrtFdlibm'), buildCbrtMidSign(), buildCbrtCorrectlyRounded('cbrtCr', 1, 2),
       buildCflScan(), buildClearScratch(), buildFluxAccumulate(), buildConservativeUpdate(), buildFriction(),
       buildWetTileScan(), buildRainInterception(), buildSnowPresence(),
+      // Session 27.1 lateral-flow kernels — 12: tile marker · 13: face sweep · 14: estimate · 15: substep
+      buildMarkCell(), buildLateralSweep(), buildLateralEstimate(), buildLateralSubstep(13, 12),
     ],
     { module: 'env', name: 'memory', minPages: 1 },
   );
@@ -178,7 +184,7 @@ export interface WasmSweRuntime {
   readonly allocator: ArenaFieldAllocator;
   readonly kernels: SweKernels & { owns(arena: SimStateArena): boolean };
   readonly memoryBytes: number;
-  /** Which arena fields the memory holds; `'swe+canopy'` also runs rain/interception + the snow pre-scan in WebAssembly. */
+  /** Which arena fields the memory holds; `'swe+canopy'` also runs rain/interception + the snow pre-scan in WebAssembly, `'swe+canopy+soil'` also lateral Darcy flow. */
   readonly tier: WasmMemoryTier;
   /** The active WebAssembly cbrt (exposed so tests can prove bit parity with Math.cbrt). */
   readonly cbrt: (x: number) => number;
@@ -192,6 +198,8 @@ export interface WasmSweRuntime {
 export interface WasmSweRuntimeOptions {
   /** Also host the rain/canopy fields and the rain kernel (default true). */
   readonly canopy?: boolean;
+  /** Also host the soil fields and the lateral-flow kernel (default true; needs `canopy`). */
+  readonly soil?: boolean;
 }
 
 function allocateMemory(config: GridConfig, tier: WasmMemoryTier): WebAssembly.Memory {
@@ -207,22 +215,24 @@ function allocateMemory(config: GridConfig, tier: WasmMemoryTier): WebAssembly.M
 export function createWasmSweRuntime(config: GridConfig, options: WasmSweRuntimeOptions = {}): WasmSweRuntime | null {
   const module = getModule();
   if (!module) return null;
-  let tier: WasmMemoryTier = options.canopy === false ? 'swe' : 'swe+canopy';
-  let memory: WebAssembly.Memory;
-  try {
-    memory = allocateMemory(config, tier);
-  } catch (err) {
-    if (tier === 'swe') throw err;
-    tier = 'swe';
-    memory = allocateMemory(config, tier);
+  const tiers: WasmMemoryTier[] = options.canopy === false ? ['swe']
+    : options.soil === false ? ['swe+canopy', 'swe'] : ['swe+canopy+soil', 'swe+canopy', 'swe'];
+  let tier: WasmMemoryTier = 'swe';
+  let memory: WebAssembly.Memory | null = null;
+  for (const t of tiers) {
+    try { memory = allocateMemory(config, t); tier = t; break; } catch (err) { if (t === 'swe') throw err; }
   }
+  if (!memory) return null;
   const instance = new WebAssembly.Instance(module, { env: { memory } });
   const buffer = memory.buffer;
   const ex = instance.exports as unknown as SweWasmExports;
   const allocator = new BumpAllocator(buffer, tier);
   const cells = config.nx * config.ny;
-  const hydro: HydroKernels | undefined = tier === 'swe+canopy'
-    ? { rainInterception: createWasmRainKernel(ex, buffer, allocator.take(cells), cells), snowPresence: createWasmSnowScanner(ex, buffer) }
+  const hydro: HydroKernels | undefined = tier !== 'swe'
+    ? {
+      rainInterception: createWasmRainKernel(ex, buffer, allocator.take(cells), cells), snowPresence: createWasmSnowScanner(ex, buffer),
+      ...(tier === 'swe+canopy+soil' ? createWasmSoilKernels(ex, buffer, reserveSoilRegions((b) => allocator.take(b))) : {}),
+    }
     : undefined;
   return {
     cbrt: (x: number): number => ex.cbrt(x),

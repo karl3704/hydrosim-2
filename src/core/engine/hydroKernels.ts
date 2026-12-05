@@ -1,3 +1,4 @@
+import { type LateralFlowKernel } from '../subsurface/soilKernels';
 import { type SnowPresenceScanner } from '../v2/snowPresence';
 import { type RainInterceptionKernel } from '../vegetation/rainKernel';
 
@@ -11,4 +12,6 @@ export interface HydroKernels {
   readonly rainInterception?: RainInterceptionKernel;
   /** `stepSnow` pre-scan, reference `snowPresenceJs`. */
   readonly snowPresence?: SnowPresenceScanner;
+  /** Session 27.1: lateral Darcy/Dupuit estimate + substep, reference `stepLateralFlow`'s TypeScript loops. */
+  readonly lateralFlow?: LateralFlowKernel;
 }

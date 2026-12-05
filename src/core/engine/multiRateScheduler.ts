@@ -226,13 +226,12 @@ export function runSlowFlush(
   enableLateral: boolean, enableEt: boolean, ledger: MassBalanceLedger,
   subsurfaceCarry: SubsurfaceCarryState, canopyCarry: CanopyCarryState, lateralWorkspace: LateralFlowWorkspace,
   lateralFlowParams?: Partial<LateralFlowParams>, etParams?: Partial<EvapotranspirationParams>,
-  snowParams?: Partial<SnowParams>,
+  snowParams?: Partial<SnowParams>, hydroKernels?: HydroKernels,
 ): number {
   let exfiltratedM3 = 0;
   if (enableLateral) {
-    const lat = stepLateralFlow(arena, dtSlowSec, {
-      params: lateralFlowParams, carry: subsurfaceCarry, workspace: lateralWorkspace, activateTilesOnExfiltration: true,
-    });
+    const lat = stepLateralFlow(arena, dtSlowSec, { params: lateralFlowParams, carry: subsurfaceCarry, workspace: lateralWorkspace,
+      activateTilesOnExfiltration: true, kernel: hydroKernels?.lateralFlow });
     exfiltratedM3 += lat.exfiltratedVolumeM3;
   }
   if (enableEt) {

@@ -2,6 +2,7 @@ import { reconcileArenaMassBalance, type MassBalanceLedger } from '../hydro/mass
 import { type SimStateArena } from '../state/arena';
 import { SOIL_MATERIALS } from '../state/soilProfiles';
 import { VEGETATION_SPECS } from '../state/vegetationSpecs';
+import { soilFieldF32 } from './soilFields';
 
 export interface InfiltrationParams {
   /** Minimum cumulative infiltration floor F_min [m] preventing division by zero at t = 0. */
@@ -56,12 +57,17 @@ const EMPTY_INFIL_RESULT: InfiltrationStepResult = {
   hortonianExcessCellCount: 0,
 };
 
-export function createSubsurfaceCarryState(arena: SimStateArena): SubsurfaceCarryState {
+/**
+ * Carry buffers for `arena`. Depth carries are read by the SWE kernels, so they live next to the arena's SWE
+ * fields; moisture carries next to the soil fields (Session 27.1). `heap: true` keeps every buffer on the heap
+ * (temporary carries, e.g. a water-table spin-up, must not use up the backend's fixed memory).
+ */
+export function createSubsurfaceCarryState(arena: SimStateArena, opts: { readonly heap?: boolean } = {}): SubsurfaceCarryState {
   const layerCells = arena.config.nLayers * arena.cellCount;
-  // Depth carries are read by the SWE kernels, so they live next to the arena's SWE fields.
-  const alloc = arena.sweAllocator;
+  const alloc = opts.heap === true ? undefined : arena.sweAllocator;
+  const f32Layers = (): Float32Array => (opts.heap === true ? new Float32Array(layerCells) : soilFieldF32(arena, layerCells));
   const hPrev = alloc ? alloc.float32(arena.cellCount) : new Float32Array(arena.cellCount);
-  const thetaPrev = new Float32Array(layerCells);
+  const thetaPrev = f32Layers();
   hPrev.set(arena.h);
   thetaPrev.set(arena.layerTheta);
   return {
@@ -69,7 +75,7 @@ export function createSubsurfaceCarryState(arena: SimStateArena): SubsurfaceCarr
     nLayers: arena.config.nLayers,
     hCarry: alloc ? alloc.float32(arena.cellCount) : new Float32Array(arena.cellCount),
     hPrev,
-    thetaCarry: new Float32Array(layerCells),
+    thetaCarry: f32Layers(),
     thetaPrev,
   };
 }

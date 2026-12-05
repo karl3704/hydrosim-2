@@ -228,10 +228,10 @@ export function initializeWaterTable(
 
   let spinUpMassRelativeError = 0;
   if (opts.spinUpSteps > 0) {
-    const spinCarry = carry ?? createSubsurfaceCarryState(arena);
+    const spinCarry = carry ?? createSubsurfaceCarryState(arena, { heap: true });
     resetSubsurfaceCarryState(spinCarry, arena);
     const ledger = createMassBalanceLedgerFromArena(arena);
-    const ws = createLateralFlowWorkspace(arena);
+    const ws = createLateralFlowWorkspace(arena, { heap: true });
     for (let s = 0; s < opts.spinUpSteps; s++) {
       stepLateralFlow(arena, opts.spinUpDtSec, { carry: spinCarry, workspace: ws });
       stepPercolation(arena, opts.spinUpDtSec, { carry: spinCarry });

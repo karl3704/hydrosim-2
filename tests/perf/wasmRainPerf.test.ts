@@ -11,7 +11,8 @@ import { buildPi5ValleyScenario } from '../../src/presets/scenarios/pi5Valley';
 
 /**
  * Session 27 — rain + canopy interception (and the snow pre-scan) in WebAssembly vs TypeScript.
- * Both variants run on the same WebAssembly SWE backend; only the memory tier differs ('swe+canopy' vs 'swe'),
+ * Both variants run on the same WebAssembly SWE backend; only the memory tier differs ('swe+canopy' vs 'swe';
+ * the Session 27.1 soil tier is switched off here so the gap is the rain loop alone),
  * so the gap is exactly the ported loops. Batches are interleaved, medians reported (see wasmBackendPerf).
  */
 
@@ -29,7 +30,7 @@ describe('Session 27 — WebAssembly rain + canopy interception speed', () => {
     const n = 512;
     const scenario = buildPi5ValleyScenario({ nx: n, ny: n, dx: 2 });
     const setup = (canopy: boolean) => {
-      const rt = createWasmSweRuntime(scenario.grid, { canopy })!;
+      const rt = createWasmSweRuntime(scenario.grid, { canopy, soil: false })!;
       const arena = hydrateScenarioToArena(scenario, { allocator: rt.allocator }).arena;
       return { rt, arena, sub: createSubsurfaceCarryState(arena), can: createCanopyCarryState(arena) };
     };
@@ -52,7 +53,7 @@ describe('Session 27 — WebAssembly rain + canopy interception speed', () => {
 
     // fresh runtimes so each engine's arena lives in its own backend memory
     const mk = (canopy: boolean) => {
-      const rt = createWasmSweRuntime(scenario.grid, { canopy })!;
+      const rt = createWasmSweRuntime(scenario.grid, { canopy, soil: false })!;
       return new SimEngine({
         arena: hydrateScenarioToArena(scenario, { allocator: rt.allocator }).arena,
         boundaries: scenario.boundaries, gauges: scenario.gauges, hyetograph: scenario.hyetograph, season: scenario.season,

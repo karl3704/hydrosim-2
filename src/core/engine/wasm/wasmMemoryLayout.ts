@@ -18,24 +18,37 @@ export const VEG_TABLE_PTR = 64;
 export const VEG_TABLE_MAX = 16;
 export const HEADER_BYTES = 256;
 
-/** Which arena fields the memory holds: SWE only, or SWE + rain/canopy/snow fields (Session 27). */
-export type WasmMemoryTier = 'swe' | 'swe+canopy';
+/**
+ * Which arena fields the memory holds: SWE only, + rain/canopy/snow fields (Session 27), + soil layers, moisture
+ * carries and the lateral-flow workspace (Session 27.1). Each tier contains the previous one.
+ */
+export type WasmMemoryTier = 'swe' | 'swe+canopy' | 'swe+canopy+soil';
+
+/** Bytes of the soil kernels' own regions: two 256-entry f64 material tables and the result slots. */
+export const SOIL_KERNEL_REGION_BYTES = 2 * 256 * 8 + 8 * 8 + 2 * ALIGN;
 
 /** Bytes an arena (+ one engine's carry pairs) needs for `config` at `tier`. */
 export function estimateWasmSweBytes(config: GridConfig, tier: WasmMemoryTier = 'swe'): number {
   const cells = config.nx * config.ny;
+  const layerCells = config.nLayers * cells;
   const tiles = (config.nx / TILE_SIZE) * (config.ny / TILE_SIZE);
   const f32Arrays = 10 * cells + (config.nx + 1) * config.ny + config.nx * (config.ny + 1);
   // lai, canopyStorage, canopyPrev, canopyCarry, snowSwe, snowPrev, snowCarry (f32) + vegType, mask copy (u8).
-  const canopy = tier === 'swe+canopy' ? 7 * cells * 4 + 2 * cells + 9 * ALIGN : 0;
-  return HEADER_BYTES + f32Arrays * 4 + tiles + 16 * ALIGN + canopy;
+  const canopy = tier !== 'swe' ? 7 * cells * 4 + 2 * cells + 9 * ALIGN : 0;
+  // dz, porosity, Ks, theta, thetaPrev, thetaCarry (f32) + material id (u8) per layer cell; workspace 6 f64 + 3 u8 per cell.
+  const soil = tier === 'swe+canopy+soil'
+    ? layerCells * (6 * 4 + 1) + cells * (6 * 8 + 3) + 16 * ALIGN + SOIL_KERNEL_REGION_BYTES
+    : 0;
+  return HEADER_BYTES + f32Arrays * 4 + tiles + 16 * ALIGN + canopy + soil;
 }
 
 export class BumpAllocator implements ArenaFieldAllocator {
   private next = HEADER_BYTES;
   readonly placesCanopyFields: boolean;
+  readonly placesSoilFields: boolean;
   constructor(private readonly buffer: ArrayBuffer, tier: WasmMemoryTier) {
-    this.placesCanopyFields = tier === 'swe+canopy';
+    this.placesCanopyFields = tier !== 'swe';
+    this.placesSoilFields = tier === 'swe+canopy+soil';
   }
   /** Byte offset of a fresh zeroed block (used for the runtime's own reserved regions). */
   take(bytes: number): number {
@@ -46,6 +59,7 @@ export class BumpAllocator implements ArenaFieldAllocator {
   }
   float32(length: number): Float32Array { return new Float32Array(this.buffer, this.take(length * 4), length); }
   uint8(length: number): Uint8Array { return new Uint8Array(this.buffer, this.take(length), length); }
+  float64(length: number): Float64Array { return new Float64Array(this.buffer, this.take(length * 8), length); }
 }
 
 /** TypeScript fallback for foreign arenas: same marking as rebuildActiveTiles' built-in scan. */

@@ -175,7 +175,7 @@ export class SimEngine {
       this.arena, this.slowAccumSec, meanTempC, this.season,
       (this.cfg.enableSubsurface ?? true) && (this.cfg.enableLateralFlow ?? true), this.cfg.enableEt ?? true,
       this.ledger, this.subsurfaceCarry, this.canopyCarry, this.lateralWorkspace,
-      this.cfg.lateralFlowParams, this.cfg.etParams, this.cfg.snowParams,
+      this.cfg.lateralFlowParams, this.cfg.etParams, this.cfg.snowParams, this.cfg.backend?.getHydroKernels?.(),
     );
     this.slowAccumSec = 0; this.slowTempWeightedSum = 0;
   }

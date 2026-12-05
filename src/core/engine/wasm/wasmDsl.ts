@@ -96,6 +96,12 @@ export const loadU8 = (base: Expr, idx: Expr): Expr =>
 export const storeF64At = (address: Expr, v: Expr): Stmt => (c) => {
   address.emit(c); v.emit(c); c.out.push(0x39, 0x03, 0x00);
 };
+/** Float64Array element write (8-byte elements). */
+export const storeF64 = (base: Expr, idx: Expr, v: Expr): Stmt => storeF64At(add(base, shl(idx, i32(3))), v);
+/** Uint8Array element write (low 8 bits of an i32). */
+export const storeU8 = (base: Expr, idx: Expr, v: Expr): Stmt => (c) => {
+  add(base, idx).emit(c); v.emit(c); c.out.push(0x3a, 0x00, 0x00);
+};
 /** Bulk-memory `memory.fill(dst, value, len)`. */
 export const memFill = (dst: Expr, value: Expr, len: Expr): Stmt => (c) => {
   dst.emit(c); value.emit(c); len.emit(c); c.out.push(0xfc, 0x0b, 0x00);
@@ -103,6 +109,12 @@ export const memFill = (dst: Expr, value: Expr, len: Expr): Stmt => (c) => {
 
 export const call = (fnIndex: number, t: ValType, args: readonly Expr[]): Expr =>
   op(t, (c) => { for (const a of args) a.emit(c); c.out.push(0x10); writeUleb(c.out, fnIndex); });
+/** Call of a function without results, as a statement. */
+export const callVoid = (fnIndex: number, args: readonly Expr[]): Stmt => (c) => {
+  for (const a of args) a.emit(c); c.out.push(0x10); writeUleb(c.out, fnIndex);
+};
+/** Evaluates `e` and discards its value. */
+export const drop = (e: Expr): Stmt => (c) => { e.emit(c); c.out.push(0x1a); };
 
 function pushLabel(c: EmitCtx, label: string): void { c.labels.push(label); }
 function popLabel(c: EmitCtx): void { c.labels.pop(); }

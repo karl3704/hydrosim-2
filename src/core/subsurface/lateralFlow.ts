@@ -3,6 +3,7 @@ import { type SimStateArena } from '../state/arena';
 import { markCellActive } from '../state/tileMask';
 import {
   createLateralFlowWorkspace,
+  estimateActiveDiffusivity,
   getLayerFieldCapacity,
   readExactCarry,
   resolveLateralParams,
@@ -12,6 +13,7 @@ import {
   type LateralFlowWorkspace,
 } from './darcyFlux';
 import { validateCarryState, type SubsurfaceCarryState } from './infiltration';
+import { type LateralFlowKernel, type LateralSubstepSums } from './soilKernels';
 
 export {
   DEFAULT_LATERAL_FLOW_PARAMS,
@@ -33,6 +35,8 @@ export interface StepLateralFlowOptions {
   readonly workspace?: LateralFlowWorkspace | null;
   /** Wake 16x16 SWE active tiles when Dunne exfiltration wets the surface (default true). */
   readonly activateTilesOnExfiltration?: boolean;
+  /** Session 27.1: bit-identical accelerated estimate + substep (carry path only; declines → TypeScript). */
+  readonly kernel?: LateralFlowKernel | null;
 }
 
 export interface LateralFlowStepResult {
@@ -46,46 +50,6 @@ export interface LateralFlowStepResult {
 const EMPTY_LATERAL_RESULT: LateralFlowStepResult = {
   lateralVolumeM3: 0, upwardCascadeVolumeM3: 0, exfiltratedVolumeM3: 0, exfiltratingCellCount: 0, substepsUsed: 0,
 };
-
-interface DiffusivityEstimate {
-  readonly anyActive: boolean;
-  readonly maxDiff: number;
-}
-
-function estimateActiveDiffusivity(
-  arena: SimStateArena, params: LateralFlowParams, carry: SubsurfaceCarryState | null,
-): DiffusivityEstimate {
-  const { nLayers } = arena.config;
-  const { cellCount, layerDz, layerPorosity, layerKs, layerTheta, layerMatId } = arena;
-  const tPrev = carry?.thetaPrev ?? null;
-  const tCarry = carry?.thetaCarry ?? null;
-  let maxDiff = 0;
-  let anyActive = false;
-  for (let k = 0; k < nLayers; k++) {
-    const offset = k * cellCount;
-    let layerMaxDiff = 0;
-    let layerMobile = false;
-    for (let i = 0; i < cellCount; i++) {
-      const idx = offset + i;
-      const dz = layerDz[idx] ?? 0;
-      const phi = layerPorosity[idx] ?? 0;
-      const theta = readExactCarry(layerTheta, tPrev, tCarry, idx);
-      if (theta > phi) anyActive = true;
-      if (dz <= 0 || phi <= 0) continue;
-      const thetaFc = getLayerFieldCapacity(layerMatId[idx] ?? 0, phi);
-      const sy = phi - thetaFc;
-      if (sy <= 1e-9) continue;
-      if (theta > thetaFc) { layerMobile = true; anyActive = true; }
-      const ks = layerKs[idx] ?? 0;
-      if (ks > 0) {
-        const diff = (params.horizontalAnisotropy * ks * dz) / sy;
-        if (diff > layerMaxDiff) layerMaxDiff = diff;
-      }
-    }
-    if (layerMobile && layerMaxDiff > maxDiff) maxDiff = layerMaxDiff;
-  }
-  return { anyActive, maxDiff };
-}
 
 function sweepLayerFaces(
   arena: SimStateArena, ws: LateralFlowWorkspace, offset: number, aniso: number, dtOverDx: number, apply: boolean,
@@ -279,9 +243,13 @@ export function stepLateralFlow(
   let remainingDt = dtSub;
   let totalSubsteps = 0;
   let lateralDepth = 0; let upwardDepth = 0; let exfilDepth = 0;
+  const fast = carry && options.kernel ? options.kernel(arena, ws, carry) : null;
+  const est = { anyActive: false, maxDiff: 0 };
+  const res: LateralSubstepSums = { lateralDepth: 0, upwardDepth: 0, exfilDepth: 0 };
 
   while (remainingDt > REMAINING_DT_EPS) {
-    const est = estimateActiveDiffusivity(arena, params, carry);
+    if (fast) fast.estimate(params, est);
+    else Object.assign(est, estimateActiveDiffusivity(arena, params, carry));
     if (!est.anyActive) break;
     const dtSafe = est.maxDiff > 0 ? (DIFFUSIVE_CFL_LIMIT * dx * dx) / est.maxDiff : remainingDt;
     const needed = Math.max(1, Math.ceil(remainingDt / dtSafe));
@@ -289,7 +257,8 @@ export function stepLateralFlow(
     const subDt = chunkSteps === needed ? remainingDt / chunkSteps : dtSafe;
     const dtOverDx = subDt / dx;
     for (let sub = 0; sub < chunkSteps; sub++) {
-      const res = runSingleLateralSubstep(arena, ws, params, carry, dtOverDx, activateTiles);
+      if (fast) fast.substep(params, dtOverDx, activateTiles, res);
+      else Object.assign(res, runSingleLateralSubstep(arena, ws, params, carry, dtOverDx, activateTiles));
       lateralDepth += res.lateralDepth; upwardDepth += res.upwardDepth; exfilDepth += res.exfilDepth;
     }
     totalSubsteps += chunkSteps;

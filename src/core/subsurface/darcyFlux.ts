@@ -1,5 +1,7 @@
 import { type SimStateArena } from '../state/arena';
 import { SOIL_MATERIALS } from '../state/soilProfiles';
+import { type SubsurfaceCarryState } from './infiltration';
+import { soilFieldF64, soilFieldU8 } from './soilFields';
 
 export interface LateralFlowParams {
   /** Horizontal-to-vertical conductivity ratio Ks_h / Ks_v (default 1.0, must be > 0). */
@@ -30,19 +32,26 @@ export interface LateralFlowWorkspace {
   readonly exfilCells: Uint8Array;
 }
 
-export function createLateralFlowWorkspace(arena: SimStateArena): LateralFlowWorkspace {
+/**
+ * Lateral-flow scratch buffers; next to the soil fields when the backend placed them in its memory (Session 27.1),
+ * `heap: true` for temporary workspaces (e.g. a water-table spin-up).
+ */
+export function createLateralFlowWorkspace(arena: SimStateArena, opts: { readonly heap?: boolean } = {}): LateralFlowWorkspace {
   const n = arena.cellCount;
+  const heap = opts.heap === true;
+  const f64 = (): Float64Array => (heap ? new Float64Array(n) : soilFieldF64(arena, n));
+  const u8 = (): Uint8Array => (heap ? new Uint8Array(n) : soilFieldU8(arena, n));
   return {
     cellCount: n,
-    zTop: new Float64Array(n),
-    head: new Float64Array(n),
-    hSat: new Float64Array(n),
-    wDrain: new Float64Array(n),
-    scaleOrOut: new Float64Array(n),
-    netDeltaW: new Float64Array(n),
-    satAbove: new Uint8Array(n),
-    cellDirty: new Uint8Array(n),
-    exfilCells: new Uint8Array(n),
+    zTop: f64(),
+    head: f64(),
+    hSat: f64(),
+    wDrain: f64(),
+    scaleOrOut: f64(),
+    netDeltaW: f64(),
+    satAbove: u8(),
+    cellDirty: u8(),
+    exfilCells: u8(),
   };
 }
 
@@ -127,8 +136,10 @@ export function writeExactCarry(
 }
 
 const MAT_LEN = SOIL_MATERIALS.length;
-const MAT_RES_THETA = Float64Array.from(SOIL_MATERIALS, (m) => m.residualTheta);
-const MAT_FC_F32 = Float32Array.from(SOIL_MATERIALS, (m) => Math.fround(m.fieldCapacity));
+/** Residual θ per material (shared with the WebAssembly soil table). */
+export const MAT_RES_THETA = Float64Array.from(SOIL_MATERIALS, (m) => m.residualTheta);
+/** f32-rounded field capacity per material (shared with the WebAssembly soil table). */
+export const MAT_FC_F32 = Float32Array.from(SOIL_MATERIALS, (m) => Math.fround(m.fieldCapacity));
 
 export function getLayerFieldCapacity(matId: number, phi: number): number {
   if (matId >= MAT_LEN) return phi;
@@ -137,4 +148,45 @@ export function getLayerFieldCapacity(matId: number, phi: number): number {
   const lo = res < phi ? res : phi;
   const hi = fc < phi ? fc : phi;
   return hi > lo ? hi : lo;
+}
+
+export interface DiffusivityEstimate {
+  anyActive: boolean;
+  maxDiff: number;
+}
+
+/** Largest lateral diffusivity `aniso · Ks · dz / S_y` over layers holding mobile water; `anyActive` if any could move. */
+export function estimateActiveDiffusivity(
+  arena: SimStateArena, params: LateralFlowParams, carry: SubsurfaceCarryState | null,
+): DiffusivityEstimate {
+  const { nLayers } = arena.config;
+  const { cellCount, layerDz, layerPorosity, layerKs, layerTheta, layerMatId } = arena;
+  const tPrev = carry?.thetaPrev ?? null;
+  const tCarry = carry?.thetaCarry ?? null;
+  let maxDiff = 0;
+  let anyActive = false;
+  for (let k = 0; k < nLayers; k++) {
+    const offset = k * cellCount;
+    let layerMaxDiff = 0;
+    let layerMobile = false;
+    for (let i = 0; i < cellCount; i++) {
+      const idx = offset + i;
+      const dz = layerDz[idx] ?? 0;
+      const phi = layerPorosity[idx] ?? 0;
+      const theta = readExactCarry(layerTheta, tPrev, tCarry, idx);
+      if (theta > phi) anyActive = true;
+      if (dz <= 0 || phi <= 0) continue;
+      const thetaFc = getLayerFieldCapacity(layerMatId[idx] ?? 0, phi);
+      const sy = phi - thetaFc;
+      if (sy <= 1e-9) continue;
+      if (theta > thetaFc) { layerMobile = true; anyActive = true; }
+      const ks = layerKs[idx] ?? 0;
+      if (ks > 0) {
+        const diff = (params.horizontalAnisotropy * ks * dz) / sy;
+        if (diff > layerMaxDiff) layerMaxDiff = diff;
+      }
+    }
+    if (layerMobile && layerMaxDiff > maxDiff) maxDiff = layerMaxDiff;
+  }
+  return { anyActive, maxDiff };
 }

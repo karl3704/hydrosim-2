@@ -58,7 +58,7 @@ describe('Session 27 — bit-exact WebAssembly rain + canopy interception', () =
   it('matches the TypeScript carry loop on randomized states, with and without a map shape', () => {
     const cfg = createGridConfig({ nx: N, ny: N, dx: 2 });
     const runtime = createWasmSweRuntime(cfg)!;
-    expect(runtime.tier).toBe('swe+canopy');
+    expect(runtime.tier).toBe('swe+canopy+soil'); // Session 27.1 default; the rain kernel is part of every canopy tier
     const kernel = runtime.kernels.hydro?.rainInterception as RainInterceptionKernel;
     expect(kernel).toBeTypeOf('function');
     const w = createSimStateArena(cfg, runtime.allocator);
