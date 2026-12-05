@@ -13,8 +13,8 @@ export interface CatchmentPadProps {
   readonly state: OpenDataCatchmentState;
 }
 
-const PAD_MAX_W = 440;
-const PAD_MAX_H = 250;
+const PAD_MAX_W = 560;
+const PAD_MAX_H = 320;
 
 function padSize(aspect: number): readonly [number, number] {
   const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
@@ -44,10 +44,11 @@ export function CatchmentPad(props: CatchmentPadProps) {
     if (!ctx) return null;
     const img = ctx.createImageData(flow.nx, flow.ny);
     const streamCells = streamCellThreshold(flow.nx, flow.ny, partition !== null, state.thresholdKm2, state.cellAreaKm2);
-    paintCatchmentOverlay(img, { flow, mask, partition, streamCells });
+    const officialLabels = state.official.labels?.labels;
+    paintCatchmentOverlay(img, { flow, mask, partition, streamCells, officialLabels: officialLabels?.length === flow.nx * flow.ny ? officialLabels : null });
     ctx.putImageData(img, 0, 0);
     return off;
-  }, [flow, mask, partition, state.thresholdKm2, state.cellAreaKm2]);
+  }, [flow, mask, partition, state.thresholdKm2, state.cellAreaKm2, state.official.labels]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -96,12 +97,13 @@ export function CatchmentPad(props: CatchmentPadProps) {
       <div className="hs-outline-modes" role="radiogroup" aria-label={t('panel.catchment.toolsLabel')}>
         {tools.map((m) => (
           <button key={m} type="button" role="radio" aria-checked={tool === m} disabled={!flow || (m !== 'outlet' && m !== 'pieces' && !mask)}
+            title={flow && !mask && m !== 'outlet' && m !== 'pieces' ? t('why.brushNeedsOutlet') : undefined}
             className={`hs-btn hs-btn-compact ${tool === m ? 'hs-btn-active' : ''}`} onClick={() => state.setTool(m)}>
             {t(`panel.catchment.tool.${m}`)}
           </button>
         ))}
       </div>
-      <canvas ref={canvasRef} className="hs-outline-canvas is-drawing"
+      <canvas ref={canvasRef} className="hs-outline-canvas is-drawing" data-tutorial-id="catchment-pad"
         style={{ width: `${w}px`, maxWidth: '100%', height: 'auto' }} aria-label={t('panel.catchment.canvasAria')}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} />
       <div className="hs-outline-row">

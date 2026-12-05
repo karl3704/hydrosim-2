@@ -227,6 +227,8 @@ export function matchesAdvanceRule(rule: TutorialAdvanceRule, event: TutorialEve
       return event.type === 'roi_ready';
     case 'snow_cleared':
       return event.type === 'snow_cleared';
+    case 'opendata':
+      return event.type === 'opendata' && event.stage === rule.stage;
   }
 }
 

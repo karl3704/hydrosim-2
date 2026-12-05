@@ -1,3 +1,4 @@
+import { DisabledReason, gatedButtonProps } from '../DisabledReason';
 import { useMemo, useState } from 'react';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import {
@@ -226,11 +227,12 @@ export function LidarImportCard(props: LidarImportCardProps) {
         </div>
       ) : null}
 
+      <DisabledReason id="hs-lidar-import-why" reason={planResult.plan ? null : t('why.importGrid')} />
       <div className="hs-grid-2">
         <button
           type="button"
           className="hs-btn hs-btn-compact hs-btn-primary"
-          disabled={!planResult.plan}
+          {...gatedButtonProps('hs-lidar-import-why', planResult.plan ? null : t('why.importGrid'))}
           onClick={handleConfirm}
         >
           {t('panel.lidar.importBtn')}

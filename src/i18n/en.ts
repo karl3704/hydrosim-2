@@ -10,6 +10,7 @@ import { enOpenData } from './enOpenData';
 import { enRiver } from './enRiver';
 import { enTutorial } from './enTutorial';
 import { enV2 } from './enV2';
+import { enWhy } from './enWhy';
 
 export const en = {
   ...enCore,
@@ -24,6 +25,7 @@ export const en = {
   ...enOpenData,
   ...enV2,
   ...enTutorial,
+  ...enWhy,
 } as const;
 
 export type TranslationKey = keyof typeof en;

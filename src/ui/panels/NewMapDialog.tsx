@@ -1,3 +1,4 @@
+import { DisabledReason, gatedButtonProps } from '../DisabledReason';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { REGIONAL_SOIL_PROFILE_IDS, type RegionalSoilProfileId } from '../../io/openData/regionalSoilProfiles';
@@ -173,9 +174,10 @@ export function NewMapDialog(props: NewMapDialogProps) {
 
         <p className="hs-helper-text">{t(outline ? 'panel.newMap.noteOutline' : 'panel.newMap.note')}</p>
 
+        <DisabledReason id="hs-newmap-why" reason={plan ? null : t('why.newMapSize')} align="end" />
         <footer className="hs-opendata-foot">
           <button type="button" className="hs-btn" onClick={onClose}>{t('panel.newMap.cancel')}</button>
-          <button type="button" className="hs-btn hs-btn-primary" disabled={!plan} onClick={handleCreate}>
+          <button type="button" className="hs-btn hs-btn-primary" {...gatedButtonProps('hs-newmap-why', plan ? null : t('why.newMapSize'))} onClick={handleCreate}>
             {t(overBudget ? 'panel.newMap.createAnyway' : 'panel.newMap.create')}
           </button>
         </footer>

@@ -177,10 +177,10 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
               </div>
             </div>
             <div className="hs-grid-2">
-              <button type="button" data-tutorial-id="roi-save-baseline" className="hs-btn hs-btn-compact" disabled={disabled || !v2} onClick={onCaptureBaseline}>
+              <button type="button" data-tutorial-id="roi-save-baseline" className="hs-btn hs-btn-compact" disabled={disabled || !v2} title={disabled || !v2 ? t('why.noImpactData') : undefined} onClick={onCaptureBaseline}>
                 {t('v2.roi.captureBaseline')}
               </button>
-              <button type="button" className="hs-btn hs-btn-compact hs-btn-ghost" disabled={!baselineRecord} onClick={onClearBaseline}>
+              <button type="button" className="hs-btn hs-btn-compact hs-btn-ghost" disabled={!baselineRecord} title={baselineRecord ? undefined : t('why.noBaseline')} onClick={onClearBaseline}>
                 {t('v2.roi.clearBaseline')}
               </button>
             </div>

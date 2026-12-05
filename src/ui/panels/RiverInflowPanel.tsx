@@ -79,7 +79,7 @@ function Select<T extends string>(p: { label: string; value: T; options: readonl
 export function RiverInflowPanel({ t, locale, state }: RiverInflowPanelProps) {
   const ds = state.plan?.downstream ?? null;
   return (
-    <section className="hs-river" aria-labelledby="hs-river-title">
+    <section className="hs-river" aria-labelledby="hs-river-title" data-tutorial-id="river-inflow">
       <div data-find="riverInflow">
         <span id="hs-river-title" className="hs-group-label">{t('panel.river.title')}</span>
         <p className="hs-helper-text">{t('panel.river.intro')}</p>

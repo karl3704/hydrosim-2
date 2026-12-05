@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useModalDialogHost } from './useModalDialogHost';
 import { type Translator } from '../../i18n/i18n';
 import { getActiveTutorialStep } from './tutorialState';
 import { getNextOpenTutorialModule, getStepsForModule, getTutorialModuleSpec } from './tutorialSteps';
@@ -27,6 +29,9 @@ export interface TutorialOverlayProps {
 export function TutorialOverlay(props: TutorialOverlayProps) {
   const { t, state, onNext, onSkip, onEndModule, onStartModule, onOpenMenu, onDismissComplete } = props;
   const step = getActiveTutorialStep(state);
+  const dialogHost = useModalDialogHost();
+  // Inside an open modal dialog the card must live in that dialog (top layer), or it is hidden and inert.
+  const mount = (node: ReactNode): ReactNode => (dialogHost ? createPortal(node, dialogHost) : node);
   const [anchorRect, setAnchorRect] = useState<TutorialRectBox | null>(null);
   const [viewport, setViewport] = useState<{ readonly w: number; readonly h: number }>(() =>
     typeof window !== 'undefined' ? { w: window.innerWidth, h: window.innerHeight } : { w: 1280, h: 800 },
@@ -83,7 +88,7 @@ export function TutorialOverlay(props: TutorialOverlayProps) {
   if (!step && state.lastCompletedModule) {
     const finished = getTutorialModuleSpec(state.lastCompletedModule);
     const nextMod = getNextOpenTutorialModule(state.lastCompletedModule, state.completedModules);
-    return (
+    return mount(
       <div className="hs-tutorial-layer" aria-live="polite">
         <section
           className="hs-float-card hs-tutorial-card hs-tutorial-complete-card"
@@ -124,7 +129,7 @@ export function TutorialOverlay(props: TutorialOverlayProps) {
             </button>
           </div>
         </section>
-      </div>
+      </div>,
     );
   }
 
@@ -139,10 +144,11 @@ export function TutorialOverlay(props: TutorialOverlayProps) {
   const loc = TUTORIAL_ANCHOR_LOCATIONS[step.anchor];
   const isSceneLike = step.anchor === 'scene' || step.anchor === 'camera';
   const dimOutside = !loc.noBackdropDim && !isSceneLike;
-  const cardPos = computeTutorialCardPosition(step.anchor, anchorRect, viewport.w, viewport.h);
+  const cardPos = computeTutorialCardPosition(step.anchor, anchorRect, viewport.w, viewport.h,
+    dialogHost ? dialogHost.getBoundingClientRect() : null);
   const pad = isSceneLike ? 0 : 6;
 
-  return (
+  return mount(
     <div className="hs-tutorial-layer" aria-live="polite">
       {anchorRect ? (
         <div
@@ -203,6 +209,6 @@ export function TutorialOverlay(props: TutorialOverlayProps) {
           </button>
         </div>
       </section>
-    </div>
+    </div>,
   );
 }

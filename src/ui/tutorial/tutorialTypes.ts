@@ -4,7 +4,7 @@ import { type PresetId } from '../../presets/presetRegistry';
 import { type HydrographLimbPhase } from '../charts/hydrographMetrics';
 import { type EditorToolId } from '../editor/editorTypes';
 
-export type TutorialModuleId = 'basics' | 'landscape' | 'defences' | 'snow' | 'ownmap';
+export type TutorialModuleId = 'basics' | 'landscape' | 'defences' | 'snow' | 'ownmap' | 'catchment';
 
 export const TUTORIAL_MODULE_IDS: readonly TutorialModuleId[] = [
   'basics',
@@ -12,6 +12,7 @@ export const TUTORIAL_MODULE_IDS: readonly TutorialModuleId[] = [
   'defences',
   'snow',
   'ownmap',
+  'catchment',
 ] as const;
 
 export type TutorialSidebarTabId = 'scenarios' | 'editor' | 'storm' | 'impact';
@@ -43,13 +44,19 @@ export const TUTORIAL_ANCHOR_IDS = [
   'tab-storm',
   'underground',
   'help',
+  'opendata-fetch',
+  'catchment-pad',
+  'catchment-options',
+  'river-inflow',
+  'opendata-load',
 ] as const;
 
 export type TutorialAnchorId = (typeof TUTORIAL_ANCHOR_IDS)[number];
 
 /** Declares where each data-tutorial-id anchor lives so tests and UI auto-reveal stay in sync. */
 export interface TutorialAnchorLocation {
-  readonly region: 'topbar' | 'viewport' | 'sidebar';
+  /** 'dialog' = inside the open online-map dialog (the tutorial card is then shown inside that dialog). */
+  readonly region: 'topbar' | 'viewport' | 'sidebar' | 'dialog';
   readonly requiredTab?: TutorialSidebarTabId;
   readonly requiresRoiDetails?: boolean;
   readonly requiresLanduseTool?: boolean;
@@ -83,7 +90,15 @@ export const TUTORIAL_ANCHOR_LOCATIONS: Readonly<Record<TutorialAnchorId, Tutori
   'tab-storm': { region: 'sidebar' },
   underground: { region: 'viewport' },
   help: { region: 'topbar' },
+  'opendata-fetch': { region: 'dialog' },
+  'catchment-pad': { region: 'dialog', noBackdropDim: true },
+  'catchment-options': { region: 'dialog' },
+  'river-inflow': { region: 'dialog' },
+  'opendata-load': { region: 'dialog' },
 };
+
+/** Steps of the online-map dialog, reported by the dialog itself (Session 26, module 6). */
+export type OpenDataTutorialStage = 'dialog_open' | 'terrain_ready' | 'outlet_picked' | 'imported';
 
 export type TutorialEvent =
   | { readonly type: 'camera_moved' }
@@ -100,7 +115,8 @@ export type TutorialEvent =
   | { readonly type: 'defence_deployed'; readonly defenceId: string }
   | { readonly type: 'baseline_saved' }
   | { readonly type: 'roi_ready' }
-  | { readonly type: 'snow_cleared' };
+  | { readonly type: 'snow_cleared' }
+  | { readonly type: 'opendata'; readonly stage: OpenDataTutorialStage };
 
 export type TutorialEventType = TutorialEvent['type'];
 
@@ -120,7 +136,8 @@ export type TutorialAdvanceRule =
   | { readonly type: 'defence_deployed' }
   | { readonly type: 'baseline_saved' }
   | { readonly type: 'roi_ready' }
-  | { readonly type: 'snow_cleared' };
+  | { readonly type: 'snow_cleared' }
+  | { readonly type: 'opendata'; readonly stage: OpenDataTutorialStage };
 
 export interface TutorialPrerequisite {
   readonly preset?: PresetId;

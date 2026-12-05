@@ -10,6 +10,8 @@ import { useMemo } from 'react';
 import { type DomainEdgeMode } from '../../core/state/domainTypes';
 import { polygonArea, type PolygonPoint } from '../../io/polygonMask';
 import { estimateDeviceBudget, readDeviceProfile, type DeviceProfile } from '../../presets/deviceBudget';
+import { gatedButtonProps } from '../DisabledReason';
+import { DialogActionBar, DialogSection } from './DialogParts';
 import { BudgetHints } from './BudgetHints';
 import { CatchmentPad } from './CatchmentPad';
 import { OutlinePad } from './OutlinePad';
@@ -98,7 +100,13 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
   const catchmentFraction = catchment.outlet && catchment.mask ? catchment.outlet.insideCells / catchment.mask.length : 1;
   const fraction = shapeMode === 'catchment' ? Math.max(0.02, catchmentFraction)
     : outline ? Math.min(1, Math.max(0.02, Math.abs(polygonArea(outline)))) : 1;
-  const catchmentBlocked = shapeMode === 'catchment' && (!catchment.mask || catchment.problem !== null);
+  const loadingLayer = osmLoading ? 'osm' : meteoLoading ? 'meteo' : soil.loading ? 'soil' : null;
+  // Why "Load" is greyed out, and what to do (first missing criterion wins).
+  const loadReason = !stagedPlan ? t('why.importGrid')
+    : shapeMode === 'catchment' && !catchment.mask ? t('why.pickOutlet')
+      : shapeMode === 'catchment' && catchment.problem === 'too_small' ? t('why.catchmentTooSmall')
+        : shapeMode === 'catchment' && catchment.official.on && catchment.official.status === 'loading' ? t('why.officialLoading')
+          : loadingLayer ? t('why.layerLoading', { what: t(`why.layer.${loadingLayer}`) }) : null;
   const budget = stagedPlan ? estimateDeviceBudget(
     { nx: stagedPlan.nx, ny: stagedPlan.ny, dx: stagedPlan.dx, mapCells: Math.round(stagedPlan.nx * stagedPlan.ny * fraction) }, device) : null;
   const suggested = suggestGridSize(fetched.metrics.widthM, fetched.metrics.heightM, gridSizes, device, fraction);
@@ -109,115 +117,97 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
   const crop = stagedPlan?.sourceCropPx ?? [0, 0, fetched.dem.width, fetched.dem.height];
   const aspect = ((crop[2] - crop[0]) * fetched.dem.cellSizeX) / Math.max(1e-9, (crop[3] - crop[1]) * fetched.dem.cellSizeY);
 
+  const riversWaitForOutlet = shapeMode === 'catchment' && !catchment.mask;
+  const extrasLoaded = [osm && osmInclude, meteo && meteoInclude, soil.base.source === 'soilgrids'].filter(Boolean).length;
+
   return (
     <div className="hs-opendata-staged">
-      <div data-tutorial-id="opendata-outline">
-        <span className="hs-group-label">{t('panel.shape.modeLabel')}</span>
-        <div className="hs-outline-modes hs-shape-modes" role="radiogroup" aria-label={t('panel.shape.modeLabel')} data-find="catchmentMode">
-          {(['shape', 'catchment'] as const).map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={shapeMode === m}
-              className={`hs-btn hs-btn-compact ${shapeMode === m ? 'hs-btn-active' : ''}`} onClick={() => onChangeShapeMode(m)}>
-              {t(`panel.shape.mode.${m}`)}
-            </button>
-          ))}
-        </div>
-        {shapeMode === 'catchment' ? (
-          <CatchmentPad t={t} locale={locale} aspect={aspect} relief={relief} state={catchment} />
-        ) : (
-          <OutlinePad t={t} aspect={aspect} relief={relief} outline={outline} edge={edge}
-            onChange={onChangeOutline} onEdgeChange={onChangeEdge} />
-        )}
-      </div>
-      <RiverInflowPanel t={t} locale={locale} state={rivers} />
-      <div className="hs-lidar-meta-row">
-        <span>
-          {t('panel.lidar.elevationRange', {
-            min: Math.round(fetched.summary.minElevationM),
-            max: Math.round(fetched.summary.maxElevationM),
-          })}
-        </span>
-        <span>
-          {t('panel.openData.tilesMeta', {
-            tiles: fetched.tileCount,
-            crs: fetched.summary.crs ?? 'WGS84',
-          })}
-        </span>
-        {stagedPlan ? (
-          <span className="hs-field-value">
-            {t('panel.lidar.outputMeta', {
-              nx: stagedPlan.nx,
-              ny: stagedPlan.ny,
-              dx: fmtNum(stagedPlan.dx, 1, locale),
-            })}
-          </span>
-        ) : null}
-      </div>
-      <div className="hs-opendata-controls">
-        <label className="hs-opendata-coord-field">
-          <span>{t('panel.openData.nameLabel')}</span>
-          <input
-            type="text"
-            maxLength={80}
-            className="hs-text-input"
-            value={scenarioName}
-            onChange={(e) => onChangeName(e.target.value)}
-          />
-        </label>
-        <div className="hs-lidar-group">
-          <span className="hs-group-label">{t('panel.lidar.gridSize')}</span>
-          <div className="hs-grid-3 hs-grid-sizes" role="group" aria-label={t('panel.lidar.gridSize')}>
-            {gridSizes.map((sz) => (
-              <button
-                key={sz}
-                type="button"
-                className={`hs-btn hs-btn-compact ${targetSize === sz ? 'hs-btn-active' : ''}`}
-                aria-pressed={targetSize === sz}
-                onClick={() => onChangeGridSize(sz)}
-              >
-                {sz}²{sz === suggested ? <span className="hs-grid-suggested">{t('panel.budget.suggested')}</span> : null}
+      <DialogSection n={1} title={t('panel.shape.modeLabel')}>
+        <div data-tutorial-id="opendata-outline">
+          <div className="hs-outline-modes hs-shape-modes" role="radiogroup" aria-label={t('panel.shape.modeLabel')} data-find="catchmentMode">
+            {(['shape', 'catchment'] as const).map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={shapeMode === m}
+                className={`hs-btn hs-btn-compact ${shapeMode === m ? 'hs-btn-active' : ''}`} onClick={() => onChangeShapeMode(m)}>
+                {t(`panel.shape.mode.${m}`)}
               </button>
             ))}
           </div>
+          {shapeMode === 'catchment' ? (
+            <CatchmentPad t={t} locale={locale} aspect={aspect} relief={relief} state={catchment} />
+          ) : (
+            <OutlinePad t={t} aspect={aspect} relief={relief} outline={outline} edge={edge}
+              onChange={onChangeOutline} onEdgeChange={onChangeEdge} />
+          )}
         </div>
-
-      </div>
-      {budget ? (
-        <BudgetHints t={t} locale={locale} estimate={budget} device={device}
-          suggestion={suggested !== targetSize ? { label: t('panel.budget.useGrid', { n: `${suggested}²` }), onApply: () => onChangeGridSize(suggested) } : null} />
-      ) : null}
-      <OpenDataEnrichmentPanel
-        locale={locale} t={t} areaKm2={fetched.metrics.areaKm2}
-        osm={osm} osmInclude={osmInclude} osmLoading={osmLoading} osmError={osmError}
-        meteoMode={meteoMode} meteoStartDate={meteoStartDate} meteoEndDate={meteoEndDate}
-        meteo={meteo} meteoInclude={meteoInclude} meteoLoading={meteoLoading} meteoError={meteoError}
-        onFetchOsm={onFetchOsm} onToggleOsmInclude={onToggleOsmInclude}
-        onChangeMeteoMode={onChangeMeteoMode} onChangeMeteoDates={onChangeMeteoDates}
-        onFetchMeteo={onFetchMeteo} onToggleMeteoInclude={onToggleMeteoInclude}
-      >
-        <OpenDataSoilPanel locale={locale} t={t} soil={soil} />
-      </OpenDataEnrichmentPanel>
-      {!stagedPlan ? (
-        <div className="hs-banner hs-banner-err" role="alert">
-          <span>{t('error.lidarGridTooCoarse')}</span>
+      </DialogSection>
+      <DialogSection n={2} title={t('panel.step.rivers')}>
+        {riversWaitForOutlet
+          ? <p className="hs-helper-text">{t('panel.river.afterOutlet')}</p>
+          : <RiverInflowPanel t={t} locale={locale} state={rivers} />}
+      </DialogSection>
+      <DialogSection n={3} title={t('panel.step.detail')}>
+        <div className="hs-opendata-controls">
+          <label className="hs-opendata-coord-field">
+            <span>{t('panel.openData.nameLabel')}</span>
+            <input type="text" maxLength={80} className="hs-text-input" value={scenarioName} onChange={(e) => onChangeName(e.target.value)} />
+          </label>
+          <div className="hs-lidar-group">
+            <span className="hs-group-label">{t('panel.lidar.gridSize')}</span>
+            <div className="hs-grid-3 hs-grid-sizes" role="group" aria-label={t('panel.lidar.gridSize')}>
+              {gridSizes.map((sz) => (
+                <button key={sz} type="button" className={`hs-btn hs-btn-compact ${targetSize === sz ? 'hs-btn-active' : ''}`}
+                  aria-pressed={targetSize === sz} onClick={() => onChangeGridSize(sz)}>
+                  {sz}²{sz === suggested ? <span className="hs-grid-suggested">{t('panel.budget.suggested')}</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-      ) : null}
-      <footer className="hs-opendata-foot">
-        <span className="hs-v2-note">{t('panel.openData.attribution')}</span>
-        <div className="hs-opendata-btn-pair">
-          <button type="button" className="hs-btn hs-btn-compact" onClick={onBack}>
-            {t('panel.openData.backBtn')}
-          </button>
-          <button
-            type="button"
-            className="hs-btn hs-btn-compact hs-btn-primary"
-            disabled={!stagedPlan || osmLoading || meteoLoading || soil.loading || catchmentBlocked}
-            title={catchmentBlocked && !catchment.mask ? t('panel.catchment.needOutlet') : undefined}
-            onClick={onConfirm}
+        <div className="hs-lidar-meta-row">
+          <span>{t('panel.lidar.elevationRange', { min: Math.round(fetched.summary.minElevationM), max: Math.round(fetched.summary.maxElevationM) })}</span>
+          {stagedPlan ? (
+            <span className="hs-field-value">
+              {t('panel.lidar.outputMeta', { nx: stagedPlan.nx, ny: stagedPlan.ny, dx: fmtNum(stagedPlan.dx, 1, locale) })}
+            </span>
+          ) : null}
+        </div>
+        {budget ? (
+          <BudgetHints t={t} locale={locale} estimate={budget} device={device}
+            suggestion={suggested !== targetSize ? { label: t('panel.budget.useGrid', { n: `${suggested}²` }), onApply: () => onChangeGridSize(suggested) } : null} />
+        ) : null}
+        {!stagedPlan ? (
+          <div className="hs-banner hs-banner-err" role="alert"><span>{t('error.lidarGridTooCoarse')}</span></div>
+        ) : null}
+      </DialogSection>
+      <DialogSection n={4} title={t('panel.openData.enrichTitle')}>
+        <details className="hs-dlg-more">
+          <summary>
+            {t('panel.step.extras.summary')}{' '}
+            <span>{extrasLoaded > 0 ? t('panel.step.extras.loaded', { n: extrasLoaded }) : t('panel.step.extras.none')}</span>
+          </summary>
+          <OpenDataEnrichmentPanel
+            locale={locale} t={t} areaKm2={fetched.metrics.areaKm2}
+            osm={osm} osmInclude={osmInclude} osmLoading={osmLoading} osmError={osmError}
+            meteoMode={meteoMode} meteoStartDate={meteoStartDate} meteoEndDate={meteoEndDate}
+            meteo={meteo} meteoInclude={meteoInclude} meteoLoading={meteoLoading} meteoError={meteoError}
+            onFetchOsm={onFetchOsm} onToggleOsmInclude={onToggleOsmInclude}
+            onChangeMeteoMode={onChangeMeteoMode} onChangeMeteoDates={onChangeMeteoDates}
+            onFetchMeteo={onFetchMeteo} onToggleMeteoInclude={onToggleMeteoInclude}
           >
-            {t('panel.openData.loadBtn')}
-          </button>
-        </div>
-      </footer>
+            <OpenDataSoilPanel locale={locale} t={t} soil={soil} />
+          </OpenDataEnrichmentPanel>
+        </details>
+      </DialogSection>
+      <p className="hs-v2-note">
+        {t('panel.openData.attribution')} · {t('panel.openData.tilesMeta', { tiles: fetched.tileCount, crs: fetched.summary.crs ?? 'WGS84' })}
+      </p>
+      <DialogActionBar reasonId="hs-opendata-load-why" reason={loadReason}>
+        <button type="button" className="hs-btn hs-btn-compact" onClick={onBack}>{t('panel.openData.backBtn')}</button>
+        <button type="button" className="hs-btn hs-btn-compact hs-btn-primary" data-tutorial-id="opendata-load"
+          {...gatedButtonProps('hs-opendata-load-why', loadReason)} onClick={onConfirm}>
+          {t('panel.openData.loadBtn')}
+        </button>
+      </DialogActionBar>
     </div>
   );
 }

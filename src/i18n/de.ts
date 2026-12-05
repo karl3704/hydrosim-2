@@ -10,6 +10,7 @@ import { deOpenData } from './deOpenData';
 import { deRiver } from './deRiver';
 import { deTutorial } from './deTutorial';
 import { deV2 } from './deV2';
+import { deWhy } from './deWhy';
 import type { TranslationMap } from './en';
 
 export const de: TranslationMap = {
@@ -25,4 +26,5 @@ export const de: TranslationMap = {
   ...deOpenData,
   ...deV2,
   ...deTutorial,
+  ...deWhy,
 };

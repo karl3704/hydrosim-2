@@ -18,8 +18,8 @@ export interface OutlinePadProps {
   readonly onEdgeChange: (edge: DomainEdgeMode) => void;
 }
 
-const PAD_MAX_W = 440;
-const PAD_MAX_H = 250;
+const PAD_MAX_W = 560;
+const PAD_MAX_H = 320;
 const CLOSE_RADIUS = 0.035;
 /** Shapes smaller than 2 % of the rectangle are almost always slips of the hand. */
 const MIN_AREA_FRACTION = 0.02;

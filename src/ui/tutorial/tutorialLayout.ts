@@ -8,7 +8,8 @@ export interface TutorialRectBox {
 }
 
 const CARD_WIDTH = 336;
-const CARD_HEIGHT_EST = 168;
+// Real cards measure ~170–210 px (two-sentence text + progress + buttons); 224 keeps them fully on screen.
+const CARD_HEIGHT_EST = 224;
 const MARGIN = 14;
 
 export function readTutorialAnchorRect(
@@ -32,6 +33,8 @@ export function computeTutorialCardPosition(
   rect: TutorialRectBox | null,
   vw: number,
   vh: number,
+  /** Bounding box of an open modal dialog: the card then sits beside it, never on top of its controls. */
+  dialog: TutorialRectBox | null = null,
 ): { readonly left: number; readonly top: number } {
   const cardW = Math.min(CARD_WIDTH, vw - MARGIN * 2);
   const maxLeft = Math.max(MARGIN, vw - cardW - MARGIN);
@@ -42,6 +45,14 @@ export function computeTutorialCardPosition(
   }
 
   const loc = TUTORIAL_ANCHOR_LOCATIONS[anchor];
+  if (dialog && dialog.width > 0) {
+    // Dialog steps carry longer texts (up to ~250 px card height): keep the whole card on screen.
+    const top = clamp(rect.top - 8, MARGIN, Math.max(MARGIN, vh - 250 - MARGIN));
+    // 1366 px wide screens leave ~363 px beside the 640 px dialog: an 8 px gap + 6 px edge fits the 336 px card.
+    const GAP = 8;
+    if (vw - (dialog.left + dialog.width) >= cardW + GAP + 6) return { left: dialog.left + dialog.width + GAP, top };
+    if (dialog.left >= cardW + GAP + 6) return { left: dialog.left - cardW - GAP, top };
+  }
   if (loc.region === 'sidebar') {
     const rightSpace = vw - (rect.left + rect.width);
     if (rightSpace >= cardW + MARGIN * 2) {

@@ -1,0 +1,31 @@
+import { type enWhy } from './enWhy';
+
+/** DE-Hinweise „warum ist dieser Knopf grau – und was ist zu tun" und die Schritt-Titel der Kartendialoge (Session 26, Nutzerregel). */
+export const deWhy: Record<keyof typeof enWhy, string> = {
+  'panel.step.findPlace': 'Ort finden',
+  'panel.step.findPlaceHint': 'Starte mit einem Beispiel oder verschiebe die Karte und ziehe dann einen Rahmen (oder eine Form) um das Gebiet. Alles darin wird heruntergeladen.',
+  'panel.step.detailSource': 'Detail und Höhendaten',
+  'panel.step.rivers': 'Flüsse, die hinein- und hinausfließen',
+  'panel.step.detail': 'Name und Detailstufe',
+  'panel.step.extras.summary': 'Gebäude und Flüsse, Wetter, Boden',
+  'panel.step.extras.none': '– nichts zusätzlich geladen; die Karte funktioniert auch ohne',
+  'panel.step.extras.loaded': '– {n} geladen',
+  'panel.river.afterOutlet': 'Wähle zuerst in Schritt 1 den Auslass – dann stehen hier die Flüsse, die in dein Einzugsgebiet fließen.',
+  'why.waitForMap': 'Einen Moment – die Karte wird noch geladen.',
+  'why.loadMapFirst': 'Lade oder erstelle zuerst eine Karte (Tab „Karte“), dann kannst du sie speichern.',
+  'why.importGrid': 'Dieses Gebiet ist zu klein für so viele Zellen – wähle oben eine kleinere Rastergröße.',
+  'why.newMapSize': 'Gib oben eine Breite und eine Länge in Metern ein (nur Zahlen).',
+  'why.fixArea': 'Zuerst das Gebiet anpassen: {problem}',
+  'why.pickOutlet': 'Klicke oben in der Vorschau auf einen blauen Bach – dieser Punkt wird das Ende deines Einzugsgebiets.',
+  'why.catchmentTooSmall': 'Das Einzugsgebiet ist zu klein zum Simulieren – klicke weiter bachabwärts oder wähle eine größere Rastergröße.',
+  'why.officialLoading': 'Einen Moment – die amtliche Grenze wird noch geladen.',
+  'why.layerLoading': 'Einen Moment – {what} werden noch geladen.',
+  'why.layer.osm': 'die OpenStreetMap-Daten',
+  'why.layer.meteo': 'die Wetterdaten',
+  'why.layer.soil': 'die Bodendaten',
+  'why.brushNeedsOutlet': 'Klicke zuerst auf einen Bach – dann kannst du Land hinzufügen oder entfernen.',
+  'why.noImpactData': 'Lade zuerst eine Karte – dann lässt sich der „Vorher“-Lauf speichern.',
+  'why.noBaseline': 'Noch nichts gespeichert – speichere zuerst einen „Vorher“-Lauf.',
+  'why.noSnow': 'Auf der Karte liegt kein Schnee, der entfernt werden könnte.',
+  'why.eraseMode': 'Schalte „Löschen“ aus, um die Höhe einzustellen.',
+};

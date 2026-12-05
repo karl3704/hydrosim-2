@@ -8,18 +8,21 @@ export interface MapActionRowProps {
   readonly disabled?: boolean;
   /** Optional tutorial anchor (see `TUTORIAL_ANCHOR_IDS`). */
   readonly tutorialId?: string;
+  /** Shown instead of the hint while disabled: what is missing and what to do. */
+  readonly disabledReason?: string;
   readonly onClick: () => void;
 }
 
 /** One calm menu row of the Map home: icon, bold plain-language title, one-line hint. */
 export function MapActionRow(props: MapActionRowProps) {
-  const { findId, icon, label, hint, disabled = false, onClick, tutorialId } = props;
+  const { findId, icon, label, hint, disabled = false, onClick, tutorialId, disabledReason } = props;
+  const why = disabled && disabledReason ? disabledReason : null;
   return (
-    <button type="button" className="hs-map-action" data-find={findId} data-tutorial-id={tutorialId} disabled={disabled} onClick={onClick}>
+    <button type="button" className="hs-map-action" data-find={findId} data-tutorial-id={tutorialId} disabled={disabled} title={why ?? undefined} onClick={onClick}>
       <span className="hs-map-action-icon" aria-hidden="true">{icon}</span>
       <span className="hs-map-action-text">
         <span className="hs-map-action-label">{label}</span>
-        <span className="hs-map-action-hint">{hint}</span>
+        <span className={`hs-map-action-hint ${why ? 'is-why' : ''}`}>{why ?? hint}</span>
       </span>
     </button>
   );

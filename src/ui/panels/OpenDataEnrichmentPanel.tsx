@@ -54,7 +54,6 @@ export function OpenDataEnrichmentPanel(props: OpenDataEnrichmentPanelProps) {
 
   return (
     <section className="hs-opendata-enrich" aria-label={t('panel.openData.enrichTitle')}>
-      <span className="hs-group-label">{t('panel.openData.enrichTitle')}</span>
 
       <div className="hs-opendata-enrich-row">
         <div className="hs-opendata-enrich-head">

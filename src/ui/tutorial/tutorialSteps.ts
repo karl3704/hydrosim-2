@@ -4,6 +4,7 @@ import {
   type TutorialStep,
 } from './tutorialTypes';
 import { OWN_MAP_MODULE, OWN_MAP_STEPS } from './tutorialStepsOwnMap';
+import { CATCHMENT_MODULE, CATCHMENT_STEPS } from './tutorialStepsCatchment';
 
 export const TUTORIAL_MODULES: readonly TutorialModuleSpec[] = [
   {
@@ -47,6 +48,7 @@ export const TUTORIAL_MODULES: readonly TutorialModuleSpec[] = [
     startPaused: true,
   },
   OWN_MAP_MODULE,
+  CATCHMENT_MODULE,
 ] as const;
 
 export const TUTORIAL_STEPS: readonly TutorialStep[] = [
@@ -275,6 +277,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
 
   // Module 5 — Your Own Map (~3 min, v3 tour: map shapes, real places, catchments, river inflow)
   ...OWN_MAP_STEPS,
+  ...CATCHMENT_STEPS,
 ] as const;
 
 export function getTutorialModuleSpec(moduleId: TutorialModuleId): TutorialModuleSpec {

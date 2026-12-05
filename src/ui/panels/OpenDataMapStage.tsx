@@ -7,6 +7,8 @@ import {
   type OpenDataFetchProgress,
   type OpenDataRegionPreset,
 } from '../../io/openData/demFetcher';
+import { gatedButtonProps } from '../DisabledReason';
+import { DialogActionBar, DialogSection } from './DialogParts';
 import { BboxMapCanvas, type BboxMapMode, type LonLat } from './BboxMapCanvas';
 
 export type OpenDataErrorKey =
@@ -61,104 +63,106 @@ export function OpenDataMapStage(props: OpenDataMapStageProps) {
     onUpdateCoord, onChangeSource, onChangeGridSize, onChangeName, onClose, onFetch,
   } = props;
 
+  const fetchReason = bboxErrorKey ? t('why.fixArea', { problem: t(bboxErrorKey) }) : null;
   const estDxM = Math.max(metrics.widthM, metrics.heightM) / Math.max(16, targetSize);
 
   return (
     <>
-      <div className="hs-opendata-presets" role="group" aria-label={t('panel.openData.presetsLabel')}>
-        <span className="hs-group-label">{t('panel.openData.presetsLabel')}</span>
-        <div className="hs-opendata-chip-row">
-          {OPEN_DATA_REGION_PRESETS.map((p) => (
-            <button key={p.id} type="button" className="hs-hydro-chip" title={p.subtitle[locale]} onClick={() => onApplyPreset(p)}>
-              {p.name[locale]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="hs-opendata-map-wrap">
-        <div className="hs-opendata-map-bar">
-          <div className="hs-opendata-btn-pair" role="group">
-            <button type="button" className={`hs-btn hs-btn-compact ${mapMode === 'pan' ? 'hs-btn-active' : ''}`} aria-pressed={mapMode === 'pan'} onClick={() => onChangeMapMode('pan')}>{t('panel.openData.modePan')}</button>
-            <button type="button" className={`hs-btn hs-btn-compact ${mapMode === 'draw' ? 'hs-btn-active' : ''}`} aria-pressed={mapMode === 'draw'} onClick={() => onChangeMapMode('draw')}>{t('panel.openData.modeDraw')}</button>
-            <button type="button" className={`hs-btn hs-btn-compact ${mapMode === 'shape' ? 'hs-btn-active' : ''}`} aria-pressed={mapMode === 'shape'} onClick={() => onChangeMapMode('shape')} data-tutorial-id="opendata-shape">{t('panel.openData.modeShape')}</button>
-          </div>
-          <div className="hs-opendata-btn-pair">
-            <button type="button" className="hs-btn hs-btn-compact" aria-label={t('panel.openData.zoomOut')} onClick={() => onChangeView(center, Math.max(6, zoom - 1))}>−</button>
-            <button type="button" className="hs-btn hs-btn-compact" aria-label={t('panel.openData.zoomIn')} onClick={() => onChangeView(center, Math.min(15, zoom + 1))}>+</button>
-            <button type="button" className="hs-btn hs-btn-compact" onClick={onFitSelection}>{t('panel.openData.fitSelection')}</button>
-          </div>
-        </div>
-        <BboxMapCanvas
-          bbox={bbox} center={center} zoom={zoom} mode={mapMode} ariaLabel={t('panel.openData.mapAria')}
-          onChangeView={onChangeView} onChangeBbox={onChangeBbox} shape={shape} onChangeShape={onChangeShape}
-        />
-        <div className="hs-lidar-meta-row">
-          <span>{mapMode === 'draw' ? t('panel.openData.mapHintDraw') : mapMode === 'shape' ? t('panel.openData.mapHintShape') : t('panel.openData.mapHintPan')}</span>
-          <span className="hs-field-value">
-            {t('panel.openData.areaMeta', {
-              wKm: fmtNum(metrics.widthM / 1000, 2, locale),
-              hKm: fmtNum(metrics.heightM / 1000, 2, locale),
-              areaKm2: fmtNum(metrics.areaKm2, 1, locale),
-            })}
-          </span>
-        </div>
-      </div>
-
-      <div className="hs-opendata-controls">
-        <div className="hs-lidar-group">
-          <span className="hs-group-label">{t('panel.openData.sourceLabel')}</span>
-          <div className="hs-grid-2" role="group" aria-label={t('panel.openData.sourceLabel')}>
-            <button type="button" className={`hs-btn hs-btn-compact ${source === 'terrarium' ? 'hs-btn-active' : ''}`} aria-pressed={source === 'terrarium'} onClick={() => onChangeSource('terrarium')}>{t('panel.openData.source.terrarium')}</button>
-            <button type="button" className={`hs-btn hs-btn-compact ${source === 'copernicus-glo30' ? 'hs-btn-active' : ''}`} aria-pressed={source === 'copernicus-glo30'} onClick={() => onChangeSource('copernicus-glo30')}>{t('panel.openData.source.copernicus')}</button>
-          </div>
-        </div>
-        <div className="hs-lidar-group">
-          <span className="hs-field-row">
-            <span className="hs-group-label">{t('panel.lidar.gridSize')}</span>
-            <span className="hs-field-value">{t('panel.openData.estCell', { dx: fmtNum(estDxM, 1, locale) })}</span>
-          </span>
-          <div className="hs-grid-3 hs-grid-sizes" role="group" aria-label={t('panel.lidar.gridSize')}>
-            {gridSizes.map((sz) => (
-              <button key={sz} type="button" className={`hs-btn hs-btn-compact ${targetSize === sz ? 'hs-btn-active' : ''}`} aria-pressed={targetSize === sz} onClick={() => onChangeGridSize(sz)}>{sz}²</button>
+      <DialogSection n={1} title={t('panel.step.findPlace')} hint={t('panel.step.findPlaceHint')}>
+        <div className="hs-opendata-presets" role="group" aria-label={t('panel.openData.presetsLabel')}>
+          <span className="hs-group-label">{t('panel.openData.presetsLabel')}</span>
+          <div className="hs-opendata-chip-row">
+            {OPEN_DATA_REGION_PRESETS.map((p) => (
+              <button key={p.id} type="button" className="hs-hydro-chip" title={p.subtitle[locale]} onClick={() => onApplyPreset(p)}>
+                {p.name[locale]}
+              </button>
             ))}
           </div>
         </div>
-      </div>
 
-      <details className="hs-details hs-details-nested">
-        <summary className="hs-details-summary">
-          <span>{t('panel.openData.coordsTitle')}</span>
-          <span className="hs-preset-meta">{bbox.south.toFixed(3)}°–{bbox.north.toFixed(3)}°, {bbox.west.toFixed(3)}°–{bbox.east.toFixed(3)}°</span>
-        </summary>
-        <div className="hs-details-body">
-          <div className="hs-opendata-coord-grid">
-            {(['west', 'south', 'east', 'north'] as const).map((k) => (
-              <label key={k} className="hs-opendata-coord-field">
-                <span>{t(`panel.openData.${k}`)}</span>
-                <input type="number" step="0.002" className="hs-input-num" value={Number(bbox[k].toFixed(4))} onChange={(e) => onUpdateCoord(k, e.target.value)} />
-              </label>
-            ))}
+        <div className="hs-opendata-map-wrap">
+          <div className="hs-opendata-map-bar">
+            <div className="hs-opendata-btn-pair" role="group">
+              <button type="button" className={`hs-btn hs-btn-compact ${mapMode === 'pan' ? 'hs-btn-active' : ''}`} aria-pressed={mapMode === 'pan'} onClick={() => onChangeMapMode('pan')}>{t('panel.openData.modePan')}</button>
+              <button type="button" className={`hs-btn hs-btn-compact ${mapMode === 'draw' ? 'hs-btn-active' : ''}`} aria-pressed={mapMode === 'draw'} onClick={() => onChangeMapMode('draw')}>{t('panel.openData.modeDraw')}</button>
+              <button type="button" className={`hs-btn hs-btn-compact ${mapMode === 'shape' ? 'hs-btn-active' : ''}`} aria-pressed={mapMode === 'shape'} onClick={() => onChangeMapMode('shape')} data-tutorial-id="opendata-shape">{t('panel.openData.modeShape')}</button>
+            </div>
+            <div className="hs-opendata-btn-pair">
+              <button type="button" className="hs-btn hs-btn-compact" aria-label={t('panel.openData.zoomOut')} onClick={() => onChangeView(center, Math.max(6, zoom - 1))}>−</button>
+              <button type="button" className="hs-btn hs-btn-compact" aria-label={t('panel.openData.zoomIn')} onClick={() => onChangeView(center, Math.min(15, zoom + 1))}>+</button>
+              <button type="button" className="hs-btn hs-btn-compact" onClick={onFitSelection}>{t('panel.openData.fitSelection')}</button>
+            </div>
           </div>
-          <label className="hs-opendata-coord-field">
-            <span>{t('panel.openData.nameLabel')}</span>
-            <input type="text" maxLength={80} className="hs-text-input" value={scenarioName} onChange={(e) => onChangeName(e.target.value)} />
-          </label>
+          <BboxMapCanvas
+            bbox={bbox} center={center} zoom={zoom} mode={mapMode} ariaLabel={t('panel.openData.mapAria')}
+            onChangeView={onChangeView} onChangeBbox={onChangeBbox} shape={shape} onChangeShape={onChangeShape}
+          />
+          <div className="hs-lidar-meta-row">
+            <span>{mapMode === 'draw' ? t('panel.openData.mapHintDraw') : mapMode === 'shape' ? t('panel.openData.mapHintShape') : t('panel.openData.mapHintPan')}</span>
+            <span className="hs-field-value">
+              {t('panel.openData.areaMeta', {
+                wKm: fmtNum(metrics.widthM / 1000, 2, locale),
+                hKm: fmtNum(metrics.heightM / 1000, 2, locale),
+                areaKm2: fmtNum(metrics.areaKm2, 1, locale),
+              })}
+            </span>
+          </div>
         </div>
-      </details>
+      </DialogSection>
+      <DialogSection n={2} title={t('panel.step.detailSource')}>
+        <div className="hs-opendata-controls">
+          <div className="hs-lidar-group">
+            <span className="hs-group-label">{t('panel.openData.sourceLabel')}</span>
+            <div className="hs-grid-2" role="group" aria-label={t('panel.openData.sourceLabel')}>
+              <button type="button" className={`hs-btn hs-btn-compact ${source === 'terrarium' ? 'hs-btn-active' : ''}`} aria-pressed={source === 'terrarium'} onClick={() => onChangeSource('terrarium')}>{t('panel.openData.source.terrarium')}</button>
+              <button type="button" className={`hs-btn hs-btn-compact ${source === 'copernicus-glo30' ? 'hs-btn-active' : ''}`} aria-pressed={source === 'copernicus-glo30'} onClick={() => onChangeSource('copernicus-glo30')}>{t('panel.openData.source.copernicus')}</button>
+            </div>
+          </div>
+          <div className="hs-lidar-group">
+            <span className="hs-field-row">
+              <span className="hs-group-label">{t('panel.lidar.gridSize')}</span>
+              <span className="hs-field-value">{t('panel.openData.estCell', { dx: fmtNum(estDxM, 1, locale) })}</span>
+            </span>
+            <div className="hs-grid-3 hs-grid-sizes" role="group" aria-label={t('panel.lidar.gridSize')}>
+              {gridSizes.map((sz) => (
+                <button key={sz} type="button" className={`hs-btn hs-btn-compact ${targetSize === sz ? 'hs-btn-active' : ''}`} aria-pressed={targetSize === sz} onClick={() => onChangeGridSize(sz)}>{sz}²</button>
+              ))}
+            </div>
+          </div>
+        </div>
 
-      {bboxErrorKey ? <div className="hs-banner hs-banner-err" role="alert"><span>{t(bboxErrorKey)}</span></div> : null}
+        <details className="hs-details hs-details-nested">
+          <summary className="hs-details-summary">
+            <span>{t('panel.openData.coordsTitle')}</span>
+            <span className="hs-preset-meta">{bbox.south.toFixed(3)}°–{bbox.north.toFixed(3)}°, {bbox.west.toFixed(3)}°–{bbox.east.toFixed(3)}°</span>
+          </summary>
+          <div className="hs-details-body">
+            <div className="hs-opendata-coord-grid">
+              {(['west', 'south', 'east', 'north'] as const).map((k) => (
+                <label key={k} className="hs-opendata-coord-field">
+                  <span>{t(`panel.openData.${k}`)}</span>
+                  <input type="number" step="0.002" className="hs-input-num" value={Number(bbox[k].toFixed(4))} onChange={(e) => onUpdateCoord(k, e.target.value)} />
+                </label>
+              ))}
+            </div>
+            <label className="hs-opendata-coord-field">
+              <span>{t('panel.openData.nameLabel')}</span>
+              <input type="text" maxLength={80} className="hs-text-input" value={scenarioName} onChange={(e) => onChangeName(e.target.value)} />
+            </label>
+          </div>
+        </details>
+      </DialogSection>
+
       {fetchError ? <div className="hs-banner hs-banner-err" role="alert"><span>{fetchError}</span></div> : null}
 
-      <footer className="hs-opendata-foot">
-        <span className="hs-v2-note">{t('panel.openData.attribution')}</span>
-        <div className="hs-opendata-btn-pair">
-          <button type="button" className="hs-btn hs-btn-compact" onClick={onClose}>{t('action.cancel')}</button>
-          <button type="button" className="hs-btn hs-btn-compact hs-btn-primary" disabled={Boolean(bboxErrorKey) || fetching} onClick={onFetch}>
-            {fetching ? t('panel.openData.fetching', { done: progress.completed, total: progress.total }) : t('panel.openData.fetchBtn')}
-          </button>
-        </div>
-      </footer>
+      <p className="hs-v2-note">{t('panel.openData.attribution')}</p>
+      <DialogActionBar reasonId="hs-opendata-fetch-why" reason={fetchReason}>
+        <button type="button" className="hs-btn hs-btn-compact" onClick={onClose}>{t('action.cancel')}</button>
+        <button type="button" className="hs-btn hs-btn-compact hs-btn-primary" data-tutorial-id="opendata-fetch"
+          {...gatedButtonProps('hs-opendata-fetch-why', fetchReason, fetching)} onClick={onFetch}>
+          {fetching ? t('panel.openData.fetching', { done: progress.completed, total: progress.total }) : t('panel.openData.fetchBtn')}
+        </button>
+      </DialogActionBar>
     </>
   );
 }

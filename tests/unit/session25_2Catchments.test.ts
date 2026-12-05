@@ -260,9 +260,11 @@ describe('Session 25.2 (d): UI texts, help entry and honest options', () => {
     const state = {
       flow: g, computing: false, mask: null, outlet: null, cellAreaKm2: 16e-6, tool: 'pieces', subOn: true,
       thresholdKm2: 0.001, partition: partitionSubCatchments(g, 60), problem: null, notTouching: false,
+      official: { region: null, on: false, status: 'idle', failure: null, partCount: 0, truncated: false }, setOfficialOn: () => {},
       setTool: () => {}, setSubOn: () => {}, setThresholdKm2: () => {}, pointAt: () => {}, clear: () => {}, wrap: (b) => b,
     } as OpenDataCatchmentState;
     for (const locale of ['en', 'de'] as const) {
+      // Outside the USA and Baden-Württemberg the switch stays greyed with an honest hint (Session 26).
       const html = renderToStaticMarkup(createElement(CatchmentOptions, { t: createTranslator(locale), locale, state }));
       expect(html).toContain('type="range"');
       expect(html).toMatch(/<input type="checkbox" disabled=""/);

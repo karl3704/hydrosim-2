@@ -119,7 +119,7 @@ export function ScenarioIoSection(props: ScenarioIoSectionProps) {
         <MapActionRow findId="openFile" tutorialId="map-file" icon={MapActionIcons.open} label={t('nav.map.open')}
           hint={t('nav.map.openHint')} onClick={() => fileInputRef.current?.click()} />
         <MapActionRow findId="saveFile" icon={MapActionIcons.save} label={t('nav.map.save')}
-          hint={t('nav.map.saveHint')} disabled={!activeScenario} onClick={onExportJson} />
+          hint={t('nav.map.saveHint')} disabled={!activeScenario} disabledReason={t('why.loadMapFirst')} onClick={onExportJson} />
       </div>
 
       <input

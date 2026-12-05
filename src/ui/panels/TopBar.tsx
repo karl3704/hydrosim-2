@@ -115,7 +115,7 @@ export function TopBar(props: TopBarProps) {
           disabled={controlsDisabled}
           onClick={onTogglePlayPause}
           aria-label={running ? t('sim.pause') : t('sim.play')}
-          title={running ? t('sim.pause') : t('sim.play')}
+          title={controlsDisabled ? t('why.waitForMap') : running ? t('sim.pause') : t('sim.play')}
         >
           {running ? <PauseIcon /> : <PlayIcon />}
           <span className="hs-topbar-play-label">{running ? t('sim.pause') : t('sim.play')}</span>
@@ -127,7 +127,7 @@ export function TopBar(props: TopBarProps) {
           disabled={controlsDisabled}
           onClick={onStepOnce}
           aria-label={t('sim.step')}
-          title={t('sim.step')}
+          title={controlsDisabled ? t('why.waitForMap') : t('sim.step')}
         >
           <StepIcon />
           <span className="hs-topbar-label">{t('sim.step')}</span>
@@ -140,7 +140,7 @@ export function TopBar(props: TopBarProps) {
           disabled={controlsDisabled}
           onClick={onReset}
           aria-label={t('sim.reset')}
-          title={t('sim.reset')}
+          title={controlsDisabled ? t('why.waitForMap') : t('sim.reset')}
         >
           <ResetIcon />
           <span className="hs-topbar-label">{t('sim.reset')}</span>
@@ -150,7 +150,7 @@ export function TopBar(props: TopBarProps) {
           data-tutorial-id="speed"
           className="hs-select hs-speed-select"
           aria-label={t('sim.speed')}
-          title={t('sim.speed')}
+          title={controlsDisabled ? t('why.waitForMap') : t('sim.speed')}
           value={String(speedMultiplier)}
           disabled={controlsDisabled}
           onChange={(ev) => onChangeSpeed(Number(ev.target.value))}

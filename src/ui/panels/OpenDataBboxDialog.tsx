@@ -28,6 +28,7 @@ import { useOpenDataShape } from './useOpenDataShape';
 import { useOpenDataSoil } from './useOpenDataSoil';
 import { useRiverInflow } from './useRiverInflow';
 import { DEFAULT_LIDAR_STORM } from '../../io/lidarScenario';
+import { emitOpenDataTutorialStage } from '../tutorial/tutorialUiEvents';
 
 export interface OpenDataBboxDialogProps {
   readonly open: boolean;
@@ -102,6 +103,9 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
       dialog.close();
     }
   }, [open]);
+  // Tutorial module 6 follows the dialog's stages (no-op when no tutorial runs).
+  useEffect(() => { if (open) emitOpenDataTutorialStage('dialog_open'); }, [open]);
+  useEffect(() => { if (fetched) emitOpenDataTutorialStage('terrain_ready'); }, [fetched]);
 
   const bboxCheck = useMemo(() => {
     try { return { metrics: validateGeoBbox(bbox), errorKey: null as OpenDataErrorKey | null }; }
@@ -115,6 +119,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
   }, [fetched, targetSize]);
   const catchment = useOpenDataCatchment(fetched, stagedPlan, targetSize, shapeMode === 'catchment');
   const inCatchment = shapeMode === 'catchment';
+  useEffect(() => { if (catchment.mask) emitOpenDataTutorialStage('outlet_picked'); }, [catchment.mask]);
   const rivers = useRiverInflow({
     fetched, plan: stagedPlan, flow: catchment.flow, mask: inCatchment ? catchment.mask : null,
     catchmentMainExit: inCatchment ? (catchment.outlet?.mainExit ?? null) : null,
@@ -185,6 +190,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
       provenanceSource: 'open-data', idPrefix: 'opendata', postProcessScenario,
     });
     handleClose();
+    emitOpenDataTutorialStage('imported');
   };
 
   return (

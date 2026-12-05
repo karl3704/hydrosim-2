@@ -28,7 +28,7 @@ export const enMapShape = {
   'panel.budget.warn.coarse_streams': 'Coarse cells: streams and ditches narrower than about {m} m disappear from the terrain.',
   'panel.budget.useCell': 'Use the suggestion for this device: {m} m cells',
   'panel.budget.useGrid': 'Use the suggestion for this device: {n} cells',
-  'panel.openData.modeShape': 'Draw shape',
+  'panel.openData.modeShape': 'Draw a shape',
   'panel.openData.mapHintShape': 'Click the corners of your area on the map; click the first corner again (or double-click) to close it. Dragging still moves the map.',
   'panel.budget.suggested': 'suggested',
 } as const;

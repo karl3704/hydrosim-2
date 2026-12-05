@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { resampleAndCropDem, type ResampleGridPlan } from '../../io/lidarImport';
 import { type OpenDataDemFetchResult } from '../../io/openData/demFetcher';
 import { buildFlowGrid, snapToDrawnStream, upstreamMask, type FlowGrid } from '../../io/openData/catchmentDelineation';
@@ -7,6 +7,7 @@ import { applyCatchmentToScenario, computeCatchmentOutlet, type CatchmentOutlet 
 import { brushMask, partitionSubCatchments, resampleMask, type SubCatchmentPartition } from '../../io/openData/subCatchments';
 import { MIN_DOMAIN_CELLS } from '../../io/scenarioDomain';
 import { type ScenarioFileV1 } from '../../io/scenarioTypes';
+import { useOfficialCatchment, type OfficialCatchmentView } from './useOfficialCatchment';
 
 export type CatchmentTool = 'outlet' | 'pieces' | 'grow' | 'shrink';
 type PostProcess = (scenario: ScenarioFileV1, plan: ResampleGridPlan) => ScenarioFileV1;
@@ -28,6 +29,9 @@ export interface OpenDataCatchmentState {
   readonly problem: 'too_small' | null;
   /** Set when a click tried to add a part that does not touch the area (it would become a closed island). */
   readonly notTouching: boolean;
+  /** Official boundaries (USA: USGS NLDI basin; Baden-Württemberg: LUBW basins) — Session 26. */
+  readonly official: OfficialCatchmentView;
+  setOfficialOn(on: boolean): void;
   setTool(tool: CatchmentTool): void;
   setSubOn(on: boolean): void;
   setThresholdKm2(km2: number): void;
@@ -52,6 +56,9 @@ export function useOpenDataCatchment(
   const [subOn, setSubOn] = useState(false);
   const [thresholdKm2, setThresholdKm2] = useState(0);
   const [notTouching, setNotTouching] = useState(false);
+  const [outletCell, setOutletCell] = useState<number | null>(null);
+  const pickRef = useRef(0);
+  const official = useOfficialCatchment(fetched, plan);
 
   useEffect(() => {
     // Also needed outside catchment mode: rivers entering / leaving the rectangle (Session 25.3).
@@ -66,7 +73,7 @@ export function useOpenDataCatchment(
     return () => window.clearTimeout(id);
   }, [fetched, plan, targetSize]);
 
-  useEffect(() => { setStored(null); setSubOn(false); setThresholdKm2(0); setTool('outlet'); }, [fetched]);
+  useEffect(() => { setStored(null); setSubOn(false); setThresholdKm2(0); setTool('outlet'); setOutletCell(null); }, [fetched]);
 
   const cellAreaKm2 = plan ? (plan.dx * plan.dx) / 1e6 : 0;
   const mask = useMemo(() => {
@@ -82,6 +89,20 @@ export function useOpenDataCatchment(
 
   const store = (next: Uint8Array): void => { if (flow) { setStored({ mask: next, nx: flow.nx, ny: flow.ny }); setNotTouching(false); } };
 
+  /** Computed catchment at `cell`; swapped for the official one when it arrives (only if no newer pick came). */
+  const pickOutlet = (cell: number, useOfficial: boolean): void => {
+    if (!flow) return;
+    const computed = upstreamMask(flow, cell);
+    const pick = ++pickRef.current;
+    setOutletCell(cell);
+    store(computed);
+    if (!useOfficial) return;
+    const { nx, ny } = flow;
+    void official.resolve(computed, cell, nx, ny).then((m) => {
+      if (m && pick === pickRef.current) setStored({ mask: m, nx, ny });
+    });
+  };
+
   const pointAt = (gx: number, gy: number, dragging: boolean): void => {
     if (!flow) return;
     const { nx, ny } = flow;
@@ -89,10 +110,10 @@ export function useOpenDataCatchment(
     const cy = Math.min(ny - 1, Math.max(0, Math.floor(gy)));
     if (tool === 'outlet') {
       if (dragging) return;
-      // ~6 % of the preview side (≈ 16 px on the 250 px pad) finds the nearest blue line when the click misses it.
+      // ~6 % of the preview side (≈ 20 px on the 320 px pad) finds the nearest blue line when the click misses it.
       const streamCells = streamCellThreshold(nx, ny, partition !== null, effectiveThreshold, cellAreaKm2);
-      store(upstreamMask(flow, snapToDrawnStream(flow, cx, cy, streamCells, Math.max(4, Math.round(nx / 16)),
-        Math.max(3, Math.round(nx / 64)))));
+      pickOutlet(snapToDrawnStream(flow, cx, cy, streamCells, Math.max(4, Math.round(nx / 16)),
+        Math.max(3, Math.round(nx / 64))), official.view.on);
     } else if (tool === 'pieces') {
       if (dragging || !partition) return;
       const label = partition.labels[cy * nx + cx]!;
@@ -117,10 +138,16 @@ export function useOpenDataCatchment(
 
   return {
     flow, computing, mask, outlet, cellAreaKm2, tool, subOn, thresholdKm2: effectiveThreshold, partition, problem, notTouching,
+    official: official.view,
+    setOfficialOn: (on) => {
+      official.setOn(on);
+      if (outletCell !== null) pickOutlet(outletCell, on);
+      else pickRef.current++;
+    },
     setTool, setThresholdKm2,
     setSubOn: (on) => { setSubOn(on); if (!on && tool === 'pieces') setTool('outlet'); if (on) setTool('pieces'); },
     pointAt,
-    clear: () => { setStored(null); setTool('outlet'); },
+    clear: () => { pickRef.current++; setStored(null); setOutletCell(null); setTool('outlet'); },
     wrap: (base) => (scenario, p) => {
       const processed = base(scenario, p);
       if (!enabled || !mask || !flow || problem) return processed;

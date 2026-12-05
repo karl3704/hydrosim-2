@@ -143,6 +143,7 @@ export function EditorPlacementParams(props: EditorPlacementParamsProps) {
           <input
             type="range" min={0.2} max={8} step={0.2} value={config.barrierHeightM}
             disabled={config.barrierErase}
+            title={config.barrierErase ? t('why.eraseMode') : undefined}
             onChange={(ev) => onUpdateConfig({ barrierHeightM: Number(ev.target.value) })}
           />
         </label>

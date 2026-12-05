@@ -139,6 +139,8 @@
 .hs-check-row.is-disabled { cursor: default; color: var(--hs-ink-soft, #5b5348); }
 .hs-check-row.is-disabled strong { font-weight: 600; opacity: 0.8; }
 .hs-catchment-official-hint { font-size: 0.82rem; }
+.hs-catchment-official { display: flex; flex-direction: column; gap: 3px; }
+.hs-catchment-official .hs-helper-text { margin: 0 0 0 22px; }
 .hs-catchment-slider { display: flex; flex-direction: column; gap: 3px; padding-left: 22px; font-size: 0.84rem; }
 .hs-catchment-slider input[type='range'] { width: 100%; max-width: 320px; }
 .hs-catchment .hs-banner { margin: 0; }

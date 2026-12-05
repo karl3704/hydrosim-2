@@ -238,3 +238,49 @@
   font-variant-numeric: tabular-nums;
   color: var(--hs-ink-muted);
 }
+
+/* Session 26 clarity pass — numbered steps and an always-visible action bar in the map dialogs */
+.hs-dlg-step { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.hs-dlg-step + .hs-dlg-step { border-top: 1px solid var(--hs-border); padding-top: 12px; }
+.hs-dlg-step-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--hs-ink);
+}
+.hs-dlg-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--hs-accent-border);
+  color: var(--hs-accent-strong);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hs-dlg-step-hint { margin: -2px 0 0 28px; }
+.hs-dlg-actions {
+  position: sticky;
+  bottom: -15px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  margin: 2px -16px -15px;
+  padding: 10px 16px 12px;
+  background: var(--hs-surface);
+  border-top: 1px solid var(--hs-border);
+  box-shadow: 0 -8px 16px -12px rgba(28, 37, 44, 0.28);
+}
+.hs-dlg-actions .hs-why-disabled { flex: 1 1 auto; max-width: 420px; }
+.hs-dlg-more { border: 1px solid var(--hs-border); border-radius: var(--hs-radius); background: var(--hs-surface-subtle); }
+.hs-dlg-more > summary { cursor: pointer; padding: 9px 11px; font-size: 13px; font-weight: 600; color: var(--hs-ink-secondary); }
+.hs-dlg-more > summary span { font-weight: 400; color: var(--hs-ink-muted); }
+.hs-dlg-more[open] > summary { border-bottom: 1px solid var(--hs-border); }
+.hs-dlg-more > .hs-opendata-enrich { border: 0; background: transparent; }

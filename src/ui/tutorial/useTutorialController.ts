@@ -12,6 +12,7 @@ import {
   saveTutorialState,
   startTutorialModule,
 } from './tutorialState';
+import { subscribeOpenDataTutorialStage } from './tutorialUiEvents';
 import { getTutorialModuleSpec } from './tutorialSteps';
 import {
   type TutorialEvalContext,
@@ -95,6 +96,11 @@ export function useTutorialController(options: UseTutorialControllerOptions) {
       setTutorialState((prev) => applyTutorialEvent(prev, event, evalCtxRef.current));
     });
   }, [controllerRef, hasScenario]);
+
+  // Stages of the online-map dialog (module 6) arrive over the UI bus, not from the SimController.
+  useEffect(() => subscribeOpenDataTutorialStage((stage) => {
+    setTutorialState((prev) => applyTutorialEvent(prev, { type: 'opendata', stage }, evalCtxRef.current));
+  }), []);
 
   const activeStep = getActiveTutorialStep(tutorialState);
 

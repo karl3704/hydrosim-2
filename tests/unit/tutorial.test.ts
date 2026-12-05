@@ -146,7 +146,7 @@ describe('Modular Interactive Tutorial — Anchors, i18n, Events & Persistence',
       }
     }
 
-    expect(TUTORIAL_MODULES).toHaveLength(5);
+    expect(TUTORIAL_MODULES).toHaveLength(6);
     expect(getStepsForModule('basics')).toHaveLength(7);
     expect(getStepsForModule('landscape')).toHaveLength(5);
     expect(getStepsForModule('defences')).toHaveLength(10);
@@ -154,15 +154,18 @@ describe('Modular Interactive Tutorial — Anchors, i18n, Events & Persistence',
     expect(getNextTutorialModule('basics')?.id).toBe('landscape');
     expect(getStepsForModule('ownmap')).toHaveLength(8);
     expect(getNextTutorialModule('snow')?.id).toBe('ownmap');
-    expect(getNextTutorialModule('ownmap')).toBeNull();
+    expect(getNextTutorialModule('ownmap')?.id).toBe('catchment');
+    expect(getStepsForModule('catchment')).toHaveLength(8);
+    expect(getNextTutorialModule('catchment')).toBeNull();
     // The completion card suggests the next unfinished module and only says "all done" when true.
-    expect(getNextOpenTutorialModule('ownmap', ['ownmap'])?.id).toBe('basics');
+    expect(getNextOpenTutorialModule('ownmap', ['ownmap'])?.id).toBe('catchment');
+    expect(getNextOpenTutorialModule('catchment', ['ownmap', 'catchment'])?.id).toBe('basics');
     expect(getNextOpenTutorialModule('basics', ['basics', 'landscape'])?.id).toBe('defences');
     expect(getNextOpenTutorialModule('snow', ['basics', 'landscape', 'defences', 'snow'])?.id).toBe('ownmap');
     expect(getNextOpenTutorialModule('ownmap', TUTORIAL_MODULES.map((m) => m.id))).toBeNull();
   });
 
-  it('has strict EN/DE key parity and concise <= 2 sentence step copy across all 5 modules', () => {
+  it('has strict EN/DE key parity and concise <= 2 sentence step copy across all 6 modules', () => {
     const enKeys = Object.keys(enTutorial).sort();
     const deKeys = Object.keys(deTutorial).sort();
     expect(deKeys).toEqual(enKeys);
