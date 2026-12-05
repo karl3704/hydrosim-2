@@ -1,8 +1,11 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createPresetScenario } from '../../src/presets/presetRegistry';
 import { serializeScenario } from '../../src/io/scenarioCodec';
 import { SceneManager } from '../../src/renderer/sceneManager';
-import { pickListedBuildings, MAX_LISTED_BUILDINGS } from '../../src/ui/panels/V2DamageSection';
+import { createTranslator } from '../../src/i18n/i18n';
+import { pickListedBuildings, MAX_LISTED_BUILDINGS, V2DamageSection } from '../../src/ui/panels/V2DamageSection';
 import { SimController } from '../../src/ui/simController';
 import { mergeV2Wire } from '../../src/ui/v2SnapshotMerge';
 import { type V2BuildingSnapshot, type V2TelemetrySnapshot, type WorkerEvent } from '../../src/worker/protocol';
@@ -75,5 +78,31 @@ describe('v2 building delta protocol (thousands of imported buildings)', () => {
     const shown = pickListedBuildings(list);
     expect(shown).toHaveLength(MAX_LISTED_BUILDINGS);
     expect(shown.slice(0, 2).map((x) => x.id)).toEqual([71, 51]);
+  });
+});
+
+describe('damage caveat for real towns (no sewer system in the model yet)', () => {
+  it('shows the no-drainage note only for OSM-imported buildings with damage', () => {
+    const b: V2BuildingSnapshot = {
+      id: 1, occupancy: 'residential', stories: 2, floorElevationM: 0, footprintCells: [[0, 0]],
+      structuralState: 'intact', cellarVolumeM3: 0, cellarCapacityM3: 0, maxFloodLoad: 0,
+    };
+    const band = { low: 1e6, median: 2e6, high: 3e6 };
+    const v2 = {
+      buildings: [b], defences: [],
+      damage: { totalDamageEur: band, buildingDamageEur: band, landuseDamageEur: { low: 0, median: 0, high: 0 },
+        damagedBuildingCount: 0, collapsedBuildingCount: 0, affectedBuildingCount: 1, floodedAreaM2: 100,
+        byOccupancy: {}, byLanduse: {}, maxDepthM: 0.3, maxSpeedMs: 0.2, uncertaintyHalfWidthRange: [0.25, 0.4] },
+    } as unknown as V2TelemetrySnapshot;
+    for (const locale of ['en', 'de'] as const) {
+      const t = createTranslator(locale);
+      const render = (importedTown: boolean) => renderToStaticMarkup(createElement(V2DamageSection, {
+        locale, t, v2, importedTown, onRemoveBuilding: () => undefined,
+      }));
+      const note = t('v2.damage.noDrainageNote');
+      expect(note.length).toBeGreaterThan(40);
+      expect(render(true)).toContain(note.slice(0, 30));
+      expect(render(false)).not.toContain(note.slice(0, 30));
+    }
   });
 });

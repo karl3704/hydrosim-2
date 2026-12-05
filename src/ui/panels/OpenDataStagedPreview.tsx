@@ -100,7 +100,9 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
   const catchmentFraction = catchment.outlet && catchment.mask ? catchment.outlet.insideCells / catchment.mask.length : 1;
   const fraction = shapeMode === 'catchment' ? Math.max(0.02, catchmentFraction)
     : outline ? Math.min(1, Math.max(0.02, Math.abs(polygonArea(outline)))) : 1;
-  const loadingLayer = osmLoading ? 'osm' : meteoLoading ? 'meteo' : soil.loading ? 'soil' : null;
+  // Buildings/rivers already in, only the optional levee query still running → loading is allowed.
+  const osmBlocking = osmLoading && !osm?.defencesPending;
+  const loadingLayer = osmBlocking ? 'osm' : meteoLoading ? 'meteo' : soil.loading ? 'soil' : null;
   // Why "Load" is greyed out, and what to do (first missing criterion wins).
   const loadReason = !stagedPlan ? t('why.importGrid')
     : shapeMode === 'catchment' && !catchment.mask ? t('why.pickOutlet')

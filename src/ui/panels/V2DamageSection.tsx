@@ -9,6 +9,8 @@ export interface V2DamageSectionProps {
   readonly locale: Locale;
   readonly t: Translator;
   readonly v2: V2TelemetrySnapshot | null;
+  /** Real town from OpenStreetMap: the model has no sewer system, so pluvial damage is overestimated. */
+  readonly importedTown?: boolean;
   readonly onRemoveBuilding: (buildingId: number) => void;
   readonly onFocusBuilding?: (buildingId: number) => void;
 }
@@ -60,6 +62,9 @@ export function V2DamageSection(props: V2DamageSectionProps) {
             <span className="hs-group-label">{t('v2.damage.rangeLabel')}</span>
           </div>
           <div className="hs-band-headline">{formatEurBand(totalBand, locale)}</div>
+          {props.importedTown && buildings.length > 0 ? (
+            <p className="hs-helper-text" role="note">{t('v2.damage.noDrainageNote')}</p>
+          ) : null}
           <div className="hs-band-track" aria-hidden="true">
             <div className="hs-band-span" style={{ left: `${lowPct}%`, width: `${Math.max(4, 100 - lowPct)}%` }} />
             <div className="hs-band-median-tick" style={{ left: `${medPct}%` }} />

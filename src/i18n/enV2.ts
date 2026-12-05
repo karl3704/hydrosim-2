@@ -50,6 +50,7 @@ export const enV2 = {
   'v2.buildings.title': 'Buildings',
   'v2.buildings.tally': '{intact} intact · {damaged} damaged · {collapsed} collapsed',
   'v2.buildings.empty': 'Place buildings in the Edit tab to model water blockage, cellars, and collapse.',
+  'v2.damage.noDrainageNote': 'This model has no sewer system yet: rain in built-up areas stays between the houses, so damage in real towns comes out far too high. Use the figure to compare scenarios, not as a real estimate.',
   'v2.buildings.more': '… and {n} more buildings (most affected shown first).',
   'v2.buildings.itemLabel': '#{id} · {occupancy} ({stories} fl.)',
   'v2.buildings.focusAria': 'Zoom camera to building #{id}',

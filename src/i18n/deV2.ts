@@ -52,6 +52,7 @@ export const deV2: Record<keyof typeof enV2, string> = {
   'v2.buildings.title': 'Gebäude',
   'v2.buildings.tally': '{intact} intakt · {damaged} beschädigt · {collapsed} eingestürzt',
   'v2.buildings.empty': 'Gebäude im Tab „Editor“ setzen, um Wasserumlenkung, Keller und Einsturz zu simulieren.',
+  'v2.damage.noDrainageNote': 'Das Modell hat noch keine Kanalisation: Regen in bebauten Gebieten bleibt zwischen den Häusern stehen, darum fällt der Schaden in echten Orten deutlich zu hoch aus. Die Zahl eignet sich zum Vergleich von Szenarien, nicht als echte Schätzung.',
   'v2.buildings.more': '… und {n} weitere Gebäude (die am stärksten betroffenen stehen oben).',
   'v2.buildings.itemLabel': '#{id} · {occupancy} ({stories} Gesch.)',
   'v2.buildings.focusAria': 'Kamera auf Gebäude #{id} zentrieren',

@@ -149,6 +149,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
           locale={locale} t={t} v2={v2} baselineRecord={baselineRecord}
           roiReturnPeriodMode={roiReturnPeriodMode} budgetCapEur={budgetCapEur}
           snowInitMm={snowInitMm} running={running} disabled={!activeScenario}
+          importedTown={activeScenario?.provenance?.layerSources?.landuse === 'osm'}
           roiDetailsOpen={roiDetailsOpen} onToggleRoiDetails={onToggleRoiDetails}
           onChangeBudgetCap={onChangeBudgetCap} onChangeSnowInitMm={onChangeSnowInitMm}
           onToggleMobileBarrier={onToggleMobileBarrier} onRemoveDefence={onRemoveDefence}

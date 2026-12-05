@@ -18,6 +18,8 @@ export interface V2ImpactPanelProps {
   readonly snowInitMm: number;
   readonly running: boolean;
   readonly disabled: boolean;
+  /** Buildings come from OpenStreetMap (whole real towns) → show the no-drainage caveat at the damage figure. */
+  readonly importedTown?: boolean;
   readonly roiDetailsOpen?: boolean;
   readonly onToggleRoiDetails?: (open: boolean) => void;
   readonly onChangeBudgetCap: (capEur: number | null) => void;
@@ -69,7 +71,7 @@ export function V2ImpactPanel(props: V2ImpactPanelProps) {
   return (
     <div className="hs-editor-panel">
       <DisabledReason id="hs-impact-why" reason={disabled ? t('why.impactNeedsMap') : null} />
-      <V2DamageSection locale={locale} t={t} v2={v2} onRemoveBuilding={onRemoveBuilding} onFocusBuilding={onFocusBuilding} />
+      <V2DamageSection locale={locale} t={t} v2={v2} importedTown={props.importedTown === true} onRemoveBuilding={onRemoveBuilding} onFocusBuilding={onFocusBuilding} />
 
       <section className="hs-section" data-find="budget" aria-label={t('v2.budget.title')}>
         <div className="hs-panel-head">
