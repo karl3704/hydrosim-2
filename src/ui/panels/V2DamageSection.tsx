@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { type TranslationKey } from '../../i18n/en';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import { type V2BuildingSnapshot, type V2TelemetrySnapshot } from '../../worker/protocol';
@@ -10,6 +11,18 @@ export interface V2DamageSectionProps {
   readonly v2: V2TelemetrySnapshot | null;
   readonly onRemoveBuilding: (buildingId: number) => void;
   readonly onFocusBuilding?: (buildingId: number) => void;
+}
+
+/** Long lists (thousands of imported buildings) show the most affected ones first, then a count. */
+export const MAX_LISTED_BUILDINGS = 40;
+const NO_BUILDINGS: readonly V2BuildingSnapshot[] = [];
+const STATE_RANK: Readonly<Record<V2BuildingSnapshot['structuralState'], number>> = { collapsed: 0, damaged: 1, intact: 2 };
+
+export function pickListedBuildings(buildings: readonly V2BuildingSnapshot[]): readonly V2BuildingSnapshot[] {
+  if (buildings.length <= MAX_LISTED_BUILDINGS) return buildings;
+  return [...buildings]
+    .sort((a, b) => STATE_RANK[a.structuralState] - STATE_RANK[b.structuralState] || b.maxFloodLoad - a.maxFloodLoad || a.id - b.id)
+    .slice(0, MAX_LISTED_BUILDINGS);
 }
 
 function buildingTagClass(state: V2BuildingSnapshot['structuralState']): string {
@@ -25,13 +38,14 @@ function buildingTagClass(state: V2BuildingSnapshot['structuralState']): string 
 export function V2DamageSection(props: V2DamageSectionProps) {
   const { locale, t, v2, onRemoveBuilding, onFocusBuilding } = props;
   const damage = v2?.damage ?? null;
-  const buildings = v2?.buildings ?? [];
+  const buildings = v2?.buildings ?? NO_BUILDINGS;
   const totalBand = damage?.totalDamageEur ?? { low: 0, median: 0, high: 0 };
   const hasDamage = totalBand.high > 0;
 
   const intactCount = buildings.filter((b) => b.structuralState === 'intact').length;
   const damagedCount = buildings.filter((b) => b.structuralState === 'damaged').length;
   const collapsedCount = buildings.filter((b) => b.structuralState === 'collapsed').length;
+  const listed = useMemo(() => pickListedBuildings(buildings), [buildings]);
 
   const lowPct = hasDamage ? Math.max(4, Math.min(92, (totalBand.low / totalBand.high) * 100)) : 0;
   const medPct = hasDamage ? Math.max(lowPct, Math.min(98, (totalBand.median / totalBand.high) * 100)) : 0;
@@ -96,7 +110,7 @@ export function V2DamageSection(props: V2DamageSectionProps) {
                 })}
               </div>
               <div className="hs-v2-list">
-                {buildings.map((b) => (
+                {listed.map((b) => (
                   <div key={b.id} className="hs-v2-row">
                     <div className="hs-v2-row-main">
                       <button
@@ -125,6 +139,9 @@ export function V2DamageSection(props: V2DamageSectionProps) {
                   </div>
                 ))}
               </div>
+              {buildings.length > listed.length ? (
+                <p className="hs-helper-text">{t('v2.buildings.more', { n: buildings.length - listed.length })}</p>
+              ) : null}
             </>
           )}
         </div>

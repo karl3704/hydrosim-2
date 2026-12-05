@@ -24,6 +24,7 @@ import {
 } from './simControllerState';
 import { resolveSpeedPace } from './speedPace';
 import { type TutorialEventEmitter } from './tutorial/tutorialEventBridge';
+import { mergeV2Wire } from './v2SnapshotMerge';
 
 export function getNowMs(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -125,16 +126,17 @@ export interface WorkerEventDispatchContext {
 /** Handles all WorkerEvent messages with strict loadEpoch fencing and Transferable buffer recycling. */
 export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: WorkerEvent): void {
   if (event.type === 'SCENARIO_LOADED') {
+    const v2 = event.v2 ? mergeV2Wire(null, event.v2) : undefined;
     ctx.decPendingLoadCount();
     if (ctx.getPendingLoadCount() > 0 || event.loadEpoch < ctx.getActiveLoadEpoch()) return;
     ctx.setActiveLoadEpoch(event.loadEpoch);
     ctx.editorCoordinator.clearPendingRollbacks();
-    ctx.syncV2Overlay(event.v2);
+    ctx.syncV2Overlay(v2);
     ctx.renderer.setSimulationRunning?.(false);
     const prev = ctx.getState();
     ctx.updateState({
       loading: false, running: false, terrainRevision: event.terrainRevision, computeEngine: event.computeEngine ?? null,
-      ...buildTelemetryPatch(prev, event.telemetry, true, event.v2),
+      ...buildTelemetryPatch(prev, event.telemetry, true, v2),
     });
     const next = ctx.getState();
     ctx.tutorialEvents.emit({ type: 'preset_loaded', presetId: next.activePresetId });
@@ -157,10 +159,11 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
   if (ctx.getPendingLoadCount() > 0 || event.loadEpoch !== ctx.getActiveLoadEpoch()) return;
 
   if (event.type === 'FRAME') {
+    const v2 = event.v2 ? mergeV2Wire(ctx.getState().v2, event.v2) : undefined;
     ctx.editorCoordinator.confirmPendingBrush();
     const buf = ctx.getBuffer();
     if (buf) syncBufferFromFrame(buf, event.frame);
-    ctx.syncV2Overlay(event.v2);
+    ctx.syncV2Overlay(v2);
     try {
       const previous = ctx.renderer.applyFrame(event.frame);
       if (previous !== null) ctx.worker.returnFrameBuffer(previous);
@@ -175,18 +178,19 @@ export function dispatchWorkerEvent(ctx: WorkerEventDispatchContext, event: Work
     ctx.updateState({
       loading: false, terrainRevision: event.frame.terrainRevision, frameCount: prev.frameCount + 1,
       hasShallowBedrock: ctx.renderer.hasShallowBedrock?.() ?? false,
-      ...speedPace, ...buildTelemetryPatch(prev, event.telemetry, false, event.v2),
+      ...speedPace, ...buildTelemetryPatch(prev, event.telemetry, false, v2),
       ...(event.inspection !== undefined ? { inspection: event.inspection } : {}),
     });
     ctx.tutorialEvents.emitFromTelemetry(ctx.getState());
   } else if (event.type === 'TELEMETRY') {
+    const v2 = event.v2 ? mergeV2Wire(ctx.getState().v2, event.v2) : undefined;
     ctx.editorCoordinator.confirmPendingBrush();
-    ctx.syncV2Overlay(event.v2);
+    ctx.syncV2Overlay(v2);
     const prev = ctx.getState();
     const speedPace = resolveSpeedPace(ctx.speedTracker, event.pace, event.telemetry.simTimeSec, getNowMs(), prev.running, prev.speedMultiplier);
     ctx.updateState({
       ...speedPace,
-      ...buildTelemetryPatch(prev, event.telemetry, false, event.v2),
+      ...buildTelemetryPatch(prev, event.telemetry, false, v2),
       ...(event.inspection !== undefined ? { inspection: event.inspection } : {}),
     });
     ctx.tutorialEvents.emitFromTelemetry(ctx.getState());

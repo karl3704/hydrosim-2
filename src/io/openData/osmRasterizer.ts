@@ -10,16 +10,16 @@ import {
 } from '../rasterEncoding';
 import { validateScenarioFileV1 } from '../scenarioCodec';
 import {
-  type BuildingRecordV1,
   type DefenceRecordV1,
   type ScenarioFileV1,
 } from '../scenarioTypes';
 import { type GeoBbox } from './geoBbox';
 import { type OsmFeatureCollection, type OsmWaterwayKind } from './osmParser';
+import { type BuildingRasterStats, rasterizeOsmBuildings } from './osmBuildingRaster';
 import {
   buildDefenceFacesFromPolyline,
   computeEffectiveBbox,
-  rasterizePolygonCells,
+  rasterizePolygonWithHoles,
   rasterizePolylineCells,
 } from './osmGeometry';
 
@@ -31,10 +31,9 @@ export interface OsmApplyOptions {
   readonly maxDefences?: number;
 }
 
-export interface OsmAppliedStats {
+export interface OsmAppliedStats extends BuildingRasterStats {
   readonly burnedChannelCells: number;
   readonly landuseCellsUpdated: number;
-  readonly buildingsAdded: number;
   readonly defencesAdded: number;
 }
 
@@ -92,7 +91,7 @@ export function applyOsmFeaturesToScenario(
   const luTouched = new Uint8Array(cellCount);
   let landuseCellsUpdated = 0;
   for (const poly of sortedLu) {
-    const cells = rasterizePolygonCells(poly.ring, bbox, nx, ny, false);
+    const cells = rasterizePolygonWithHoles(poly.ring, poly.holes, bbox, nx, ny);
     for (const [x, y] of cells) {
       const idx = y * nx + x;
       landuse[idx] = poly.vegType;
@@ -139,42 +138,11 @@ export function applyOsmFeaturesToScenario(
     }
   }
 
-  // 3. Building footprints -> non-overlapping v2Data.buildings (skipping burned river cells).
-  const maxBuildings = Math.max(0, Math.min(1000, Math.round(options.maxBuildings ?? 400)));
-  const claimedCells = new Set<number>();
-  const buildings: BuildingRecordV1[] = [...(scenario.v2Data?.buildings ?? [])];
-  let nextBuildingId = buildings.reduce((m, b) => Math.max(m, b.id), 0) + 1;
-  for (const b of buildings) {
-    for (const [x, y] of b.footprintCells) claimedCells.add(y * nx + x);
-  }
-  let buildingsAdded = 0;
-  for (const b of osm.buildings) {
-    if (buildingsAdded >= maxBuildings) break;
-    const rawCells = rasterizePolygonCells(b.ring, bbox, nx, ny, true);
-    const validCells: Array<readonly [number, number]> = [];
-    let zSum = 0;
-    for (const [x, y] of rawCells) {
-      const idx = y * nx + x;
-      if (claimedCells.has(idx) || burnDepth[idx]! > 0) continue;
-      validCells.push([x, y]);
-      zSum += elevation[idx]!;
-    }
-    if (validCells.length === 0) continue;
-    for (const [x, y] of validCells) {
-      const idx = y * nx + x;
-      claimedCells.add(idx);
-      landuse[idx] = VEG_TYPES.URBAN;
-      vegAge[idx] = 0;
-    }
-    buildings.push({
-      id: nextBuildingId++,
-      footprintCells: validCells,
-      floorElevationM: Math.round((zSum / validCells.length) * 100) / 100,
-      stories: b.stories,
-      occupancy: b.occupancy,
-    });
-    buildingsAdded++;
-  }
+  // 3. Building footprints -> non-overlapping v2Data.buildings (largest first, skipping burned river cells).
+  const { buildings, stats: buildingStats } = rasterizeOsmBuildings({
+    osmBuildings: osm.buildings, bbox, nx, ny, elevation, burnDepth, landuse, vegAge,
+    existing: scenario.v2Data?.buildings ?? [], maxBuildings: options.maxBuildings,
+  });
 
   // 4. Flood defences (levees & floodwalls) -> v2Data.defences with cell-face crests.
   const maxDefences = Math.max(0, Math.min(200, Math.round(options.maxDefences ?? 64)));
@@ -222,5 +190,5 @@ export function applyOsmFeaturesToScenario(
     v2Data: { ...(scenario.v2Data ?? {}), buildings, defences },
   };
   validateScenarioFileV1(enriched);
-  return { scenario: enriched, stats: { burnedChannelCells, landuseCellsUpdated, buildingsAdded, defencesAdded } };
+  return { scenario: enriched, stats: { burnedChannelCells, landuseCellsUpdated, ...buildingStats, defencesAdded } };
 }

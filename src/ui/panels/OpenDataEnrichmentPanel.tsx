@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { type Locale, type Translator } from '../../i18n/i18n';
 import {
-  MAX_OSM_BBOX_AREA_KM2,
+  estimateBuildingKeep,
   type OpenMeteoMode,
   type OpenMeteoResult,
   type OsmFeatureCollection,
@@ -11,7 +11,8 @@ import { useElapsedSeconds } from './useElapsedSeconds';
 export interface OpenDataEnrichmentPanelProps {
   readonly locale: Locale;
   readonly t: Translator;
-  readonly areaKm2: number;
+  /** Simulation cell size [m] of the staged grid (for the small-building preview), null when no grid fits. */
+  readonly cellSizeM: number | null;
   readonly osm: OsmFeatureCollection | null;
   readonly osmInclude: boolean;
   readonly osmLoading: boolean;
@@ -41,12 +42,12 @@ function fmtNum(val: number, digits: number, locale: Locale): string {
 /** Calm optional enrichment controls for OSM Overpass features, Open-Meteo rainfall/temperature (+ soil row via children). */
 export function OpenDataEnrichmentPanel(props: OpenDataEnrichmentPanelProps) {
   const {
-    locale, t, areaKm2, osm, osmInclude, osmLoading, osmError,
+    locale, t, cellSizeM, osm, osmInclude, osmLoading, osmError,
     meteoMode, meteoStartDate, meteoEndDate, meteo, meteoInclude, meteoLoading, meteoError,
     onFetchOsm, onToggleOsmInclude, onChangeMeteoMode, onChangeMeteoDates, onFetchMeteo, onToggleMeteoInclude, children,
   } = props;
 
-  const osmEligible = areaKm2 <= MAX_OSM_BBOX_AREA_KM2 + 1e-6;
+  const keep = osm && cellSizeM && osm.counts.buildings > 0 ? estimateBuildingKeep(osm.buildings, cellSizeM) : null;
   const osmElapsedSec = useElapsedSeconds(osmLoading);
   const osmTotal = osm
     ? osm.counts.waterways + osm.counts.buildings + osm.counts.landuse + osm.counts.defences
@@ -61,20 +62,18 @@ export function OpenDataEnrichmentPanel(props: OpenDataEnrichmentPanelProps) {
           <button
             type="button"
             className="hs-btn hs-btn-compact"
-            disabled={!osmEligible || osmLoading}
+            disabled={osmLoading}
             onClick={onFetchOsm}
           >
             {osmLoading ? t('panel.openData.osmFetching') : t('panel.openData.osmFetchBtn')}
           </button>
         </div>
         {osmLoading ? (
-          <p className="hs-helper-text" role="status">{t('panel.openData.osmWaiting', { seconds: osmElapsedSec })}</p>
-        ) : null}
-        {!osmEligible ? (
-          <p className="hs-helper-text">
-            {t('panel.openData.osmTooLarge', { areaKm2: fmtNum(areaKm2, 1, locale) })}
+          <p className="hs-helper-text" role="status">
+            {t(osm?.defencesPending ? 'panel.openData.osmDefencesPending' : 'panel.openData.osmWaiting', { seconds: osmElapsedSec })}
           </p>
-        ) : osm ? (
+        ) : null}
+        {osm ? (
           <>
             <p className="hs-helper-text">
               {osmTotal > 0
@@ -82,10 +81,19 @@ export function OpenDataEnrichmentPanel(props: OpenDataEnrichmentPanelProps) {
                     waterways: osm.counts.waterways,
                     buildings: osm.counts.buildings,
                     landuse: osm.counts.landuse,
-                    defences: osm.counts.defences,
+                    defences: osm.defencesPending ? '…' : osm.defencesUnavailable ? '–' : osm.counts.defences,
                   })
                 : t('panel.openData.osmEmpty')}
             </p>
+            {keep && keep.small > 0 ? (
+              <p className="hs-helper-text">
+                {t('panel.openData.osmSmallBuildings', {
+                  cell: fmtNum(cellSizeM ?? 0, 1, locale), kept: keep.kept, small: keep.small,
+                  minArea: Math.round(keep.minAreaM2),
+                })}
+              </p>
+            ) : null}
+            {osm.defencesUnavailable ? <p className="hs-helper-text">{t('panel.openData.osmNoDefences')}</p> : null}
             {osmTotal > 0 ? (
               <label className="hs-opendata-check">
                 <input

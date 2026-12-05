@@ -19,6 +19,8 @@ export interface OsmFetchOptions {
   readonly maxAreaKm2?: number;
   readonly signal?: AbortSignal;
   readonly sleepFn?: SleepFn;
+  /** `'defences'` asks only for levees/floodwalls (a light query used next to the vector tiles). */
+  readonly content?: 'all' | 'defences';
 }
 
 export const MAX_OSM_BBOX_AREA_KM2 = 4.0;
@@ -30,6 +32,32 @@ export const OSM_OVERPASS_MIRRORS: readonly string[] = Object.freeze([
 ]);
 
 const RETRYABLE_HTTP_STATUSES = new Set([429, 502, 503, 504]);
+
+/** Overpass QL for flood defences only (levees, embankments, retaining walls, floodwalls). */
+export function buildOverpassDefenceQuery(bbox: GeoBbox, timeoutSec = 25): string {
+  const bb = `${bbox.south.toFixed(6)},${bbox.west.toFixed(6)},${bbox.north.toFixed(6)},${bbox.east.toFixed(6)}`;
+  const t = Math.max(5, Math.min(60, Math.round(timeoutSec)));
+  return [
+    `[out:json][timeout:${t}];`,
+    '(',
+    `  way["man_made"~"^(dyke|embankment)$"](${bb});`,
+    `  way["barrier"="retaining_wall"](${bb});`,
+    `  way["flood_wall"](${bb});`,
+    ');',
+    'out body geom;',
+  ].join('\n');
+}
+
+/**
+ * Busy Overpass servers often answer HTTP 200 with an HTML error page or with a JSON `remark` saying the
+ * query hit a runtime error (then `elements` is incomplete). Both count as a failed attempt on this mirror.
+ */
+function overpassFailureReason(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return 'no JSON object';
+  const remark = (payload as { remark?: unknown }).remark;
+  if (typeof remark === 'string' && /error|timed out|timeout|out of memory/i.test(remark)) return remark.slice(0, 160);
+  return null;
+}
 
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) return Promise.resolve();
@@ -74,7 +102,9 @@ export async function fetchOsmFeatures(
   const maxRetries = Math.max(1, Math.min(5, Math.round(options.maxRetriesPerMirror ?? 2)));
   const baseDelayMs = Math.max(0, options.baseDelayMs ?? 600);
   const sleepFn = options.sleepFn ?? defaultSleep;
-  const body = `data=${encodeURIComponent(buildOverpassQuery(bbox, options.timeoutSec ?? 25))}`;
+  const query = options.content === 'defences'
+    ? buildOverpassDefenceQuery(bbox, options.timeoutSec ?? 25) : buildOverpassQuery(bbox, options.timeoutSec ?? 25);
+  const body = `data=${encodeURIComponent(query)}`;
 
   let attempts = 0;
   let lastError: OpenDataDemError | null = null;
@@ -93,18 +123,20 @@ export async function fetchOsmFeatures(
           signal: options.signal,
         });
         if (res.ok) {
-          let payload: unknown;
+          let payload: unknown = null;
           try {
             payload = await res.json();
           } catch {
-            throw new OpenDataDemError('open_data_decode_error', `Invalid JSON returned by Overpass mirror ${mirror}.`);
+            payload = null;
           }
-          return parseOverpassResponse(payload, bbox, mirror, attempts);
+          const failure = overpassFailureReason(payload);
+          if (failure === null) return parseOverpassResponse(payload, bbox, mirror, attempts);
+          lastError = new OpenDataDemError('open_data_decode_error', `Overpass mirror ${mirror} sent no usable data (${failure}).`);
+        } else {
+          lastError = new OpenDataDemError('open_data_network_error', `Overpass mirror ${mirror} returned HTTP ${res.status}.`, res.status);
+          if (!RETRYABLE_HTTP_STATUSES.has(res.status)) break;
         }
-        lastError = new OpenDataDemError('open_data_network_error', `Overpass mirror ${mirror} returned HTTP ${res.status}.`, res.status);
-        if (!RETRYABLE_HTTP_STATUSES.has(res.status)) break;
       } catch (err) {
-        if (err instanceof OpenDataDemError && err.code === 'open_data_decode_error') throw err;
         if (options.signal?.aborted) {
           throw new OpenDataDemError('open_data_network_error', 'OSM Overpass request was cancelled.');
         }

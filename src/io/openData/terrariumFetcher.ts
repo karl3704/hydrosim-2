@@ -60,7 +60,7 @@ export function buildTerrariumTileUrl(tile: TileCoord, baseUrl = AWS_TERRARIUM_B
   return `${cleanBase}/${tile.z}/${tile.x}/${tile.y}.png`;
 }
 
-async function mapConcurrent<T, R>(
+export async function mapConcurrent<T, R>(
   items: readonly T[],
   concurrency: number,
   worker: (item: T, idx: number) => Promise<R>,

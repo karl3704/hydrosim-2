@@ -6,7 +6,7 @@ import {
   createOpenDataPostProcessor,
   fetchOnlineDem,
   fetchOpenMeteoHyetograph,
-  fetchOsmFeatures,
+  fetchMapFeatures,
   OPEN_DATA_HISTORICAL_STORM_HINTS,
   OPEN_DATA_REGION_PRESETS,
   validateGeoBbox,
@@ -155,7 +155,7 @@ export function OpenDataBboxDialog(props: OpenDataBboxDialogProps) {
     if (!fetched || osmLoading) return;
     osmAbortRef.current?.abort();
     const ac = new AbortController(); osmAbortRef.current = ac; setOsmLoading(true); setOsmError(null);
-    void fetchOsmFeatures(fetched.bbox, { signal: ac.signal })
+    void fetchMapFeatures(fetched.bbox, { signal: ac.signal, onTiles: (early) => { if (!ac.signal.aborted) { setOsm(early); setOsmInclude(true); } } })
       .then((res) => { if (!ac.signal.aborted) { setOsm(res); setOsmInclude(true); } })
       .catch(() => { if (!ac.signal.aborted) setOsmError(t('error.openDataOsmFailed')); })
       .finally(() => { if (osmAbortRef.current === ac) osmAbortRef.current = null; setOsmLoading(false); });

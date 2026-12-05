@@ -150,7 +150,7 @@ export class SimWorkerRuntime {
     this.lastSentTerrainRevision = -1;
 
     const telemetry = this.engine.getTelemetry(0);
-    const v2Snap = v2.buildSnapshot(arena, this.engine, { forceDamage: true, nowMs: this.nowMs() });
+    const v2Snap = v2.buildSnapshot(arena, this.engine, { forceDamage: true, nowMs: this.nowMs(), fullBuildings: true });
     this.postEvent(
       { type: 'SCENARIO_LOADED', loadEpoch: this.loadEpoch, scenarioId: scenario.id, grid: arena.config, terrainRevision: this.terrainRevision, telemetry, v2: v2Snap,
         computeEngine: compute.info },

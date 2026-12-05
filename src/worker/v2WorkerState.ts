@@ -24,11 +24,12 @@ import { type DefenceRecordV1, type ScenarioFileV1 } from '../io/scenarioTypes';
 import {
   type DamageBaselineRecord,
   type EditorBrushCommand,
-  type V2BuildingSnapshot,
+  type V2DamageSummary,
   type V2DefenceSnapshot,
   type V2RoiTelemetrySnapshot,
-  type V2TelemetrySnapshot,
+  type V2TelemetryWire,
 } from './protocol';
+import { BuildingWireTracker } from './v2BuildingWire';
 
 const SNOW_ACTIVE_EPS_M = 1e-4;
 const DAMAGE_RECOMPUTE_INTERVAL_MS = 250; // 4 Hz throttle during continuous stepping (P2-13)
@@ -88,6 +89,8 @@ export class V2WorkerState {
   private roiBaseline: DamageBaselineRecord | null = null;
   private roiReturnPeriodMode: RoiReturnPeriodMode = 100;
   private cachedDamage: FloodDamageAssessment | null = null;
+  private cachedDamageSummary: V2DamageSummary | null = null;
+  private readonly buildingWire = new BuildingWireTracker();
   private lastDamageEvalMs = -Infinity;
 
   constructor(arena: SimStateArena, scenario: ScenarioFileV1) {
@@ -107,7 +110,7 @@ export class V2WorkerState {
   }
 
   getBuildingSpecs(): readonly BuildingSpec[] { return this.buildingSpecs; }
-  invalidateDamageCache(): void { this.cachedDamage = null; this.lastDamageEvalMs = -Infinity; }
+  invalidateDamageCache(): void { this.cachedDamage = null; this.cachedDamageSummary = null; this.lastDamageEvalMs = -Infinity; }
 
   recordStep(arena: SimStateArena, engine: SimEngine, dtUsedSec: number): void {
     if (dtUsedSec <= 0) return;
@@ -124,6 +127,7 @@ export class V2WorkerState {
     };
     engine.addBuilding(nextSpec);
     this.buildingSpecs = [...this.buildingSpecs, nextSpec];
+    this.buildingWire.markFull();
     this.invalidateDamageCache();
     return true;
   }
@@ -132,6 +136,7 @@ export class V2WorkerState {
     const removed = engine.removeBuilding(buildingId);
     if (!removed) return false;
     this.buildingSpecs = this.buildingSpecs.filter((b) => b.id !== buildingId);
+    this.buildingWire.markFull();
     this.invalidateDamageCache();
     return true;
   }
@@ -195,25 +200,14 @@ export class V2WorkerState {
   }
 
   buildSnapshot(
-    arena: SimStateArena, engine: SimEngine, options: { readonly forceDamage?: boolean; readonly nowMs?: number } = {},
-  ): V2TelemetrySnapshot {
+    arena: SimStateArena, engine: SimEngine,
+    options: { readonly forceDamage?: boolean; readonly nowMs?: number; readonly fullBuildings?: boolean } = {},
+  ): V2TelemetryWire {
     const { nx, dx } = arena.config;
     const cellArea = dx * dx;
     const liveBuildings = engine.getBuildings();
 
-    const buildings: V2BuildingSnapshot[] = liveBuildings.map((b) => {
-      const footprintCells: Array<readonly [number, number]> = new Array(b.footprintIndices.length);
-      for (let i = 0; i < b.footprintIndices.length; i++) {
-        const idx = b.footprintIndices[i]!;
-        const x = idx % nx;
-        footprintCells[i] = [x, (idx - x) / nx] as const;
-      }
-      return {
-        id: b.id, occupancy: b.occupancy, stories: b.stories, floorElevationM: b.floorElevationM,
-        footprintCells, structuralState: b.structuralState, cellarVolumeM3: b.cellarVolumeM3,
-        cellarCapacityM3: b.cellarCapacityM3, maxFloodLoad: b.maxFloodLoad,
-      };
-    });
+    const buildings = this.buildingWire.encode(liveBuildings, nx, options.fullBuildings === true);
 
     const defences: V2DefenceSnapshot[] = this.defenceSystem.defences.map((d) => {
       const cells: Array<readonly [number, number]> = new Array(d.cellIndices.length);
@@ -236,10 +230,12 @@ export class V2WorkerState {
     const nowMs = options.nowMs ?? Date.now();
     if (options.forceDamage || !this.cachedDamage || nowMs - this.lastDamageEvalMs >= DAMAGE_RECOMPUTE_INTERVAL_MS) {
       this.cachedDamage = assessFloodDamage(arena, liveBuildings, this.damageTracker);
+      const { buildings: _perBuilding, ...summary } = this.cachedDamage;
+      this.cachedDamageSummary = summary;
       this.lastDamageEvalMs = nowMs;
     }
-    const damage = this.cachedDamage;
-    const roiComparison = this.buildRoiComparison(engine.getSimTimeSec(), damage);
+    const damage = this.cachedDamageSummary!;
+    const roiComparison = this.buildRoiComparison(engine.getSimTimeSec(), this.cachedDamage);
 
     let totalSnowSweM3 = 0; let snowCoveredCells = 0; let maxSnowSweM = 0;
     const { snowSwe, cellCount } = arena;

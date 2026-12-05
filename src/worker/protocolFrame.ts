@@ -26,6 +26,9 @@ export interface SimPaceSnapshot {
   readonly computeLimited: boolean;
 }
 
+/** Damage totals for the UI; the per-building estimates stay in the Worker (thousands of OSM buildings). */
+export type V2DamageSummary = Omit<FloodDamageAssessment, 'buildings'>;
+
 /** Live v2 building status mirrored from Worker -> Main Thread for 3D rendering & damage UI. */
 export interface V2BuildingSnapshot {
   readonly id: number;
@@ -83,12 +86,29 @@ export interface V2TelemetrySnapshot {
   readonly buildings: readonly V2BuildingSnapshot[];
   readonly defences: readonly V2DefenceSnapshot[];
   readonly defenceLedger: DefenceBudgetLedger;
-  readonly damage: FloodDamageAssessment;
+  readonly damage: V2DamageSummary;
   readonly roiComparison: V2RoiTelemetrySnapshot | null;
   readonly totalSnowSweM3: number;
   readonly snowCoveredAreaM2: number;
   readonly meanSnowSweMm: number;
   readonly maxSnowSweMm: number;
+}
+
+/** Live building fields that change during a run (static footprint/storeys/use are sent once). */
+export type V2BuildingUpdate = Pick<
+  V2BuildingSnapshot, 'id' | 'structuralState' | 'cellarVolumeM3' | 'cellarCapacityM3' | 'maxFloodLoad'
+>;
+
+/**
+ * Wire form of the v2 snapshot (Session 28): with thousands of imported buildings, cloning every footprint
+ * each frame cost ~16 ms. The Worker sends the `full` list after a load or any add/remove, otherwise only
+ * the buildings whose live state changed; the Main Thread merges them back into a `V2TelemetrySnapshot`.
+ */
+export interface V2TelemetryWire extends Omit<V2TelemetrySnapshot, 'buildings'> {
+  readonly buildings: {
+    readonly full?: readonly V2BuildingSnapshot[];
+    readonly updates?: readonly V2BuildingUpdate[];
+  };
 }
 
 /** Compact render-only transfer payload bouncing between Worker and Main Thread via Transferable ping-pong. */

@@ -85,6 +85,20 @@ export function rasterizePolygonCells(
   return cells;
 }
 
+/** Rasterizes a polygon with holes: cell centres inside the outer ring and outside every hole. */
+export function rasterizePolygonWithHoles(
+  ring: readonly LonLatPoint[],
+  holes: ReadonlyArray<readonly LonLatPoint[]> | undefined,
+  bbox: GeoBbox,
+  nx: number,
+  ny: number,
+): Array<readonly [number, number]> {
+  const cells = rasterizePolygonCells(ring, bbox, nx, ny, false);
+  if (!holes || holes.length === 0 || cells.length === 0) return cells;
+  const holePolys = holes.map((h) => h.map((pt) => projectLonLatToGrid(pt, bbox, nx, ny)));
+  return cells.filter(([x, y]) => !holePolys.some((hp) => pointInPolygon(x + 0.5, y + 0.5, hp)));
+}
+
 /** Rasterizes a WGS84 polyline into deduplicated grid cells along all segments. */
 export function rasterizePolylineCells(
   points: readonly LonLatPoint[],

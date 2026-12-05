@@ -186,7 +186,7 @@ export function OpenDataStagedPreview(props: OpenDataStagedPreviewProps) {
             <span>{extrasLoaded > 0 ? t('panel.step.extras.loaded', { n: extrasLoaded }) : t('panel.step.extras.none')}</span>
           </summary>
           <OpenDataEnrichmentPanel
-            locale={locale} t={t} areaKm2={fetched.metrics.areaKm2}
+            locale={locale} t={t} cellSizeM={stagedPlan ? stagedPlan.dx : null}
             osm={osm} osmInclude={osmInclude} osmLoading={osmLoading} osmError={osmError}
             meteoMode={meteoMode} meteoStartDate={meteoStartDate} meteoEndDate={meteoEndDate}
             meteo={meteo} meteoInclude={meteoInclude} meteoLoading={meteoLoading} meteoError={meteoError}

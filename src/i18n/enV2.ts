@@ -50,6 +50,7 @@ export const enV2 = {
   'v2.buildings.title': 'Buildings',
   'v2.buildings.tally': '{intact} intact · {damaged} damaged · {collapsed} collapsed',
   'v2.buildings.empty': 'Place buildings in the Edit tab to model water blockage, cellars, and collapse.',
+  'v2.buildings.more': '… and {n} more buildings (most affected shown first).',
   'v2.buildings.itemLabel': '#{id} · {occupancy} ({stories} fl.)',
   'v2.buildings.focusAria': 'Zoom camera to building #{id}',
   'v2.buildings.remove': 'Remove',

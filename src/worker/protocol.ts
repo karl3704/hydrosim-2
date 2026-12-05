@@ -14,7 +14,7 @@ import {
   type DamageBaselineRecord,
   type RenderFrameTransfer,
   type SimPaceSnapshot,
-  type V2TelemetrySnapshot,
+  type V2TelemetryWire,
 } from './protocolFrame';
 import {
   type ColumnProfileSnapshot,
@@ -30,6 +30,9 @@ export type {
   V2DefenceSnapshot,
   V2RoiTelemetrySnapshot,
   V2TelemetrySnapshot,
+  V2TelemetryWire,
+  V2BuildingUpdate,
+  V2DamageSummary,
 } from './protocolFrame';
 export type {
   ColumnLayerSummary,
@@ -150,7 +153,7 @@ export type WorkerEvent =
       readonly grid: GridConfig;
       readonly terrainRevision: number;
       readonly telemetry: TelemetrySnapshot;
-      readonly v2?: V2TelemetrySnapshot;
+      readonly v2?: V2TelemetryWire;
       readonly computeEngine?: ComputeEngineInfo;
     }
   | {
@@ -158,7 +161,7 @@ export type WorkerEvent =
       readonly loadEpoch: number;
       readonly frame: RenderFrameTransfer;
       readonly telemetry: TelemetrySnapshot;
-      readonly v2?: V2TelemetrySnapshot;
+      readonly v2?: V2TelemetryWire;
       readonly inspection?: ColumnProfileSnapshot | null;
       readonly pace?: SimPaceSnapshot;
     }
@@ -166,7 +169,7 @@ export type WorkerEvent =
       readonly type: 'TELEMETRY';
       readonly loadEpoch: number;
       readonly telemetry: TelemetrySnapshot;
-      readonly v2?: V2TelemetrySnapshot;
+      readonly v2?: V2TelemetryWire;
       readonly inspection?: ColumnProfileSnapshot | null;
       readonly pace?: SimPaceSnapshot;
     }

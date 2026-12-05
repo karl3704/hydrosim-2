@@ -31,6 +31,8 @@ export * from './geoBbox';
 export * from './meteoFetcher';
 export * from './osmFetcher';
 export * from './osmRasterizer';
+export * from './openMapFeatures';
+export { estimateBuildingKeep } from './osmBuildingRaster';
 export * from './pngDecode';
 export * from './soilGridsFetcher';
 export * from './terrariumFetcher';

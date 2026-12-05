@@ -18,6 +18,8 @@ export interface OsmBuildingFeature {
   readonly id: number;
   readonly occupancy: BuildingOccupancy;
   readonly stories: number;
+  /** Mapped or derived building height [m] when the source has one. */
+  readonly heightM?: number;
   readonly ring: readonly LonLatPoint[];
 }
 
@@ -27,6 +29,8 @@ export interface OsmLanduseFeature {
   readonly vegAgeYears: number;
   readonly priority: number;
   readonly ring: readonly LonLatPoint[];
+  /** Inner rings (clearings, courtyards) that keep their own land cover. */
+  readonly holes?: ReadonlyArray<readonly LonLatPoint[]>;
 }
 
 export interface OsmDefenceFeature {
@@ -52,6 +56,12 @@ export interface OsmFeatureCollection {
   readonly counts: OsmFeatureCounts;
   readonly mirrorUsed: string;
   readonly attempts: number;
+  /** Where buildings/waterways/land use came from (default: Overpass). */
+  readonly source?: 'vector-tiles' | 'overpass';
+  /** True when levees/floodwalls could not be loaded (the rest of the data is complete). */
+  readonly defencesUnavailable?: boolean;
+  /** True on the early tile result while the levee query is still running. */
+  readonly defencesPending?: boolean;
 }
 
 const VALID_WATERWAYS = new Set<string>(['river', 'stream', 'canal', 'drain', 'ditch']);
@@ -117,7 +127,7 @@ function classifyBuilding(tags: Readonly<Record<string, string>>): { occupancy: 
   return { occupancy, stories };
 }
 
-function classifyLanduse(
+export function classifyLanduse(
   tags: Readonly<Record<string, string>>,
 ): { vegType: VegTypeId; vegAgeYears: number; priority: number } | null {
   const lu = (tags.landuse ?? '').toLowerCase();
@@ -204,7 +214,8 @@ export function parseOverpassResponse(
     }
     if (tags.building && tags.building.toLowerCase() !== 'no' && pts.length >= 3) {
       const { occupancy, stories } = classifyBuilding(tags);
-      buildings.push({ id: el.id, occupancy, stories, ring: pts });
+      const heightM = parsePositiveMeters(tags.height, 2, 400);
+      buildings.push({ id: el.id, occupancy, stories, ring: pts, ...(heightM !== undefined ? { heightM } : {}) });
     }
     const lu = classifyLanduse(tags);
     if (lu && pts.length >= 3) landuse.push({ id: el.id, ...lu, ring: pts });
