@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { type ComputeBackend } from '../../src/core/engine/computeBackend';
 import { type HydroKernels } from '../../src/core/engine/hydroKernels';
 import { SimEngine } from '../../src/core/engine/simEngine';
@@ -63,6 +63,11 @@ function seedSoil(a: SimStateArena, c: SubsurfaceCarryState, seed: number): void
 interface Side { arena: SimStateArena; carry: SubsurfaceCarryState; ws: LateralFlowWorkspace }
 
 describe('Session 27.1 — bit-exact WebAssembly lateral flow', () => {
+  // These tests are long and synchronous. Between tests Vitest only yields microtasks, so without a real
+  // macrotask the worker could not answer its RPC heartbeat for the whole file (> 60 s on CI → "Timeout
+  // calling onTaskUpdate" although every test passed). One zero-delay timer per test lets the worker breathe.
+  afterEach(() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
+
   it('matches the TypeScript loops on randomized soil states and parameter sets', () => {
     const cfg = createGridConfig({ nx: N, ny: N, dx: 3 });
     const runtime = createWasmSweRuntime(cfg)!;
