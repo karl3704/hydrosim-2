@@ -11,6 +11,8 @@ export interface V2DamageSectionProps {
   readonly v2: V2TelemetrySnapshot | null;
   /** Real town from OpenStreetMap: the model has no sewer system, so pluvial damage is overestimated. */
   readonly importedTown?: boolean;
+  /** Session 28.1: town sewer capacity [mm/h]; 0 = no sewer → the caveat points to the drainage slider. */
+  readonly drainageMmPerHr?: number;
   readonly onRemoveBuilding: (buildingId: number) => void;
   readonly onFocusBuilding?: (buildingId: number) => void;
 }
@@ -63,7 +65,7 @@ export function V2DamageSection(props: V2DamageSectionProps) {
           </div>
           <div className="hs-band-headline">{formatEurBand(totalBand, locale)}</div>
           {props.importedTown && buildings.length > 0 ? (
-            <p className="hs-helper-text" role="note">{t('v2.damage.noDrainageNote')}</p>
+            <p className="hs-helper-text" role="note">{t((props.drainageMmPerHr ?? 0) > 0 ? 'v2.damage.townEstimateNote' : 'v2.damage.noDrainageNote')}</p>
           ) : null}
           <div className="hs-band-track" aria-hidden="true">
             <div className="hs-band-span" style={{ left: `${lowPct}%`, width: `${Math.max(4, 100 - lowPct)}%` }} />

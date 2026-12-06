@@ -3,6 +3,7 @@ import { TILE_INACTIVE } from '../state/tileMask';
 import { type VegTypeCode, type VegTypeId } from '../state/vegetationSpecs';
 import { H_EPS, desingularizeVelocity } from '../swe/hllFlux';
 import { type BuildingOccupancy, type BuildingState, type BuildingSystem } from './buildingRegistry';
+import { computeDepthAboveFloorM } from './buildingHazard';
 import {
   ALL_BUILDING_OCCUPANCIES,
   ALL_LANDUSE_CODES,
@@ -149,7 +150,7 @@ export function recordDamageHazardStep(
           const idx = b.footprintIndices[i]!;
           const d = h[idx] ?? 0;
           if (d <= WET_DAMAGE_THRESHOLD_M) continue;
-          const above = (z[idx] ?? 0) + d - b.floorElevationM;
+          const above = computeDepthAboveFloorM(z[idx] ?? 0, d, b.floorElevationM);
           if (above > stepDepthAboveFloor) stepDepthAboveFloor = above;
         }
       } else {
@@ -157,7 +158,7 @@ export function recordDamageHazardStep(
           const outIdx = b.perimeterFaces[i]!.outsideCellIndex;
           const d = h[outIdx] ?? 0;
           if (d <= WET_DAMAGE_THRESHOLD_M) continue;
-          const above = (z[outIdx] ?? 0) + d - b.floorElevationM;
+          const above = computeDepthAboveFloorM(z[outIdx] ?? 0, d, b.floorElevationM);
           if (above > stepDepthAboveFloor) stepDepthAboveFloor = above;
         }
       }
@@ -192,7 +193,7 @@ export function resolveBuildingPeakHazard(
     } else {
       const d = arena.h[idx] ?? 0;
       if (d > WET_DAMAGE_THRESHOLD_M) {
-        const above = Math.max(0, (arena.z[idx] ?? 0) + d - b.floorElevationM);
+        const above = computeDepthAboveFloorM(arena.z[idx] ?? 0, d, b.floorElevationM);
         if (above > depthM) depthM = above;
         const s = Math.hypot(desingularizeVelocity(d, arena.qx[idx] ?? 0), desingularizeVelocity(d, arena.qy[idx] ?? 0));
         if (s > speedMs) speedMs = s;

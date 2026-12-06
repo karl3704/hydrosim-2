@@ -9,7 +9,7 @@ import { cellIndex, createGridConfig, createSimStateArena, type SimStateArena } 
 import { VEG_TYPES } from '../../src/core/state/vegetationSpecs';
 import { CpuTsBackend } from '../../src/core/swe/stepSwe';
 import { assessFloodDamage } from '../../src/core/v2/damage';
-import { CELLAR_DAMAGE_THRESHOLD_M, computeDamagingCellarFraction } from '../../src/core/v2/damageCurves';
+import { CELLAR_DAMAGE_THRESHOLD_M, computeDamagingCellarFraction, computeDepthAboveFloorM } from '../../src/core/v2/buildingHazard';
 import { type BuildingSpec } from '../../src/core/v2/buildings';
 
 const yieldToLoop = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -115,6 +115,12 @@ describe('Session 28.1: urban drainage (sewer / inlet sink)', () => {
     expect(withSewer.cellarM3).toBeLessThan(1e-6);
     const damage = assessFloodDamage(withSewer.arena, withSewer.engine.getBuildings());
     expect(damage.affectedBuildingCount).toBe(0);
+  });
+
+  it('a rain film on the uphill side of a house on a slope is not metres above its floor', () => {
+    expect(computeDepthAboveFloorM(102, 0.001, 100)).toBe(0.001); // uphill cell 2 m above the floor: 1 mm stays 1 mm
+    expect(computeDepthAboveFloorM(99.5, 0.8, 100)).toBeCloseTo(0.3, 12); // downhill: water must rise to the floor
+    expect(computeDepthAboveFloorM(99.5, 0.4, 100)).toBe(0);
   });
 
   it('cellar water counts as damage only from 10 cm standing water', () => {

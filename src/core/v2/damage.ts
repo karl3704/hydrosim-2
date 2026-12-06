@@ -2,12 +2,13 @@ import { NO_BUILDING, type SimStateArena } from '../state/arena';
 import { type VegTypeCode } from '../state/vegetationSpecs';
 import { desingularizeVelocity } from '../swe/hllFlux';
 import { type BuildingOccupancy } from './buildingRegistry';
+import { computeDamagingCellarFraction } from './buildingHazard';
 import {
   CELLAR_DAMAGE_BONUS, COLLAPSE_DEMOLITION_MULTIPLIER, COLLAPSE_MIN_DAMAGE_RATIO,
   DAMAGED_MIN_DAMAGE_RATIO, DAMAGED_MULTIPLIER, EU_JRC_BUILDING_CURVES,
   FLOOD_HAZARD_THRESHOLD_M, MAX_UNCERTAINTY_HALF_WIDTH, ZERO_BAND,
   addUncertaintyBands, assertNonNegativeFinite, buildUncertaintyBand,
-  computeDamagingCellarFraction, computeDurationDamageModifier, computeVelocityDamageModifier, computeVelocityUncertaintyBoost,
+  computeDurationDamageModifier, computeVelocityDamageModifier, computeVelocityUncertaintyBoost,
   evaluateLanduseDamage, interpolateDamageCurve,
   type BuildingDamageEstimate, type BuildingDamageInput, type UncertaintyBand,
 } from './damageCurves';

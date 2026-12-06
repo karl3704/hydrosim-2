@@ -21,6 +21,7 @@ import {
   type BuildingSystem,
 } from './buildingRegistry';
 import { validateBuildingSpecs } from './buildingValidation';
+import { computeDepthAboveFloorM } from './buildingHazard';
 
 export {
   BUILDING_OCCUPANCY_DEFAULTS,
@@ -234,7 +235,7 @@ export function stepBuildings(
         const idx = b.footprintIndices[i]!;
         const d = h[idx] ?? 0;
         if (d <= 0) continue;
-        const depthAboveFloor = Math.max(0, (z[idx] ?? 0) + d - b.floorElevationM);
+        const depthAboveFloor = computeDepthAboveFloorM(z[idx] ?? 0, d, b.floorElevationM);
         if (depthAboveFloor > b.maxAdjacentDepthM) b.maxAdjacentDepthM = depthAboveFloor;
         const { speedMs } = computeBuildingFloodLoad(d, qx[idx] ?? 0, qy[idx] ?? 0, b.velocitySquaredCoeff);
         if (speedMs > b.maxAdjacentSpeedMs) b.maxAdjacentSpeedMs = speedMs;
@@ -249,7 +250,7 @@ export function stepBuildings(
       const outIdx = f.outsideCellIndex;
       const d = h[outIdx] ?? 0;
       if (d <= 0) continue;
-      const depthAboveFloor = Math.max(0, (z[outIdx] ?? 0) + d - b.floorElevationM);
+      const depthAboveFloor = computeDepthAboveFloorM(z[outIdx] ?? 0, d, b.floorElevationM);
       if (depthAboveFloor > b.maxAdjacentDepthM) b.maxAdjacentDepthM = depthAboveFloor;
       const { speedMs, load } = computeBuildingFloodLoad(d, qx[outIdx] ?? 0, qy[outIdx] ?? 0, b.velocitySquaredCoeff);
       if (speedMs > b.maxAdjacentSpeedMs) b.maxAdjacentSpeedMs = speedMs;

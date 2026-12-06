@@ -82,7 +82,7 @@ describe('v2 building delta protocol (thousands of imported buildings)', () => {
 });
 
 describe('damage caveat for real towns (no sewer system in the model yet)', () => {
-  it('shows the no-drainage note only for OSM-imported buildings with damage', () => {
+  it('shows the town caveat only for OSM-imported buildings with damage (no-sewer vs. rough-estimate text)', () => {
     const b: V2BuildingSnapshot = {
       id: 1, occupancy: 'residential', stories: 2, floorElevationM: 0, footprintCells: [[0, 0]],
       structuralState: 'intact', cellarVolumeM3: 0, cellarCapacityM3: 0, maxFloodLoad: 0,
@@ -100,9 +100,16 @@ describe('damage caveat for real towns (no sewer system in the model yet)', () =
         locale, t, v2, importedTown, onRemoveBuilding: () => undefined,
       }));
       const note = t('v2.damage.noDrainageNote');
+      const estimate = t('v2.damage.townEstimateNote');
       expect(note.length).toBeGreaterThan(40);
       expect(render(true)).toContain(note.slice(0, 30));
       expect(render(false)).not.toContain(note.slice(0, 30));
+      // Session 28.1: with the sewer on, the calmer rough-estimate caveat replaces the no-sewer note.
+      const withSewer = renderToStaticMarkup(createElement(V2DamageSection, {
+        locale, t, v2, importedTown: true, drainageMmPerHr: 25, onRemoveBuilding: () => undefined,
+      }));
+      expect(withSewer).toContain(estimate.slice(0, 30));
+      expect(withSewer).not.toContain(note.slice(0, 30));
     }
   });
 });
