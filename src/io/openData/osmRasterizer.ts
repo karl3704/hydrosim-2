@@ -142,7 +142,7 @@ export function applyOsmFeaturesToScenario(
   // 3. Building footprints -> non-overlapping v2Data.buildings (largest first, skipping burned river cells).
   const { buildings, stats: buildingStats } = rasterizeOsmBuildings({
     osmBuildings: osm.buildings, bbox, nx, ny, elevation, burnDepth, landuse, vegAge,
-    existing: scenario.v2Data?.buildings ?? [], maxBuildings: options.maxBuildings,
+    existing: scenario.v2Data?.buildings ?? [], maxBuildings: options.maxBuildings, cellSizeM: dx,
   });
 
   // 4. Flood defences (levees & floodwalls) -> v2Data.defences with cell-face crests.

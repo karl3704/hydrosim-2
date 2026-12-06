@@ -60,6 +60,14 @@ export interface BuildingRecordV1 {
   readonly floorElevationM: number;
   readonly stories: number;
   readonly occupancy: 'residential' | 'commercial' | 'industrial' | 'infrastructure';
+  /**
+   * Session 28.2 (optional, visual only): simplified real footprint outline as an open ring of
+   * `[x, y]` grid metres (x = column · dx from the west edge, y = row · dx from the north edge).
+   * Physics always uses `footprintCells`; absent = the renderer draws the cell footprint.
+   */
+  readonly outlineM?: readonly (readonly [number, number])[];
+  /** Session 28.2 (optional, visual only): real building height [m] above the ground (e.g. OSM). */
+  readonly heightM?: number;
 }
 
 export interface DefenceFaceRecordV1 {

@@ -2,6 +2,7 @@ import { type GridConfig } from '../core/state/arena';
 import { MAX_DRAINAGE_CAPACITY_MM_PER_HR } from '../core/hydro/urbanDrainage';
 import { getSoilMaterial, type SoilLayerTemplate } from '../core/state/soilProfiles';
 import { validateBoundaryEstimate } from './boundaryEstimate';
+import { validateBuildingVisuals } from './scenarioBuildingVisuals';
 
 export const SCENARIO_LIMITS = {
   maxStringLen: 200,
@@ -245,6 +246,7 @@ export function validateV2Data(raw: unknown, grid: GridConfig): void {
     if (typeof b.occupancy !== 'string' || !VALID_BUILDING_OCCUPANCIES.has(b.occupancy)) {
       throw new RangeError(`v2Data.buildings[${i}].occupancy "${String(b.occupancy)}" is invalid.`);
     }
+    validateBuildingVisuals(b, i, grid);
   }
 
   if (!Array.isArray(raw.defences)) throw new TypeError('v2Data.defences must be an array.');

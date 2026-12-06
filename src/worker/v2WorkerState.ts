@@ -102,6 +102,7 @@ export class V2WorkerState {
         id: b.id, footprintCells: b.footprintCells.map(([x, y]) => [x, y] as const),
         floorElevationM: b.floorElevationM, stories: b.stories, occupancy: b.occupancy,
       }));
+      this.buildingWire.setVisuals(scenario.v2Data.buildings);
     }
     for (const d of scenario.v2Data?.defences ?? []) {
       const spec = recordToDefenceSpec(d);

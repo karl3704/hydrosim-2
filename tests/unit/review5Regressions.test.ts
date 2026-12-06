@@ -7,7 +7,6 @@ import { hydrateScenarioToArena } from '../../src/io/scenarioHydrate';
 import { createPresetScenario } from '../../src/presets/presetRegistry';
 import { buildPi5ValleyScenario } from '../../src/presets/scenarios/pi5Valley';
 import {
-  createBuildingIntactGeometry,
   createFloodwallSegmentGeometry,
   createLeveeSegmentGeometry,
   createMobileBarrierSegmentGeometry,
@@ -176,7 +175,6 @@ describe('Review #5 (Session 20.6) P0/P1/P2 Regressions', () => {
     expect(createDefaultEditorConfig().buildingFootprintSize).toBe(3);
 
     for (const geo of [
-      createBuildingIntactGeometry(),
       createLeveeSegmentGeometry(),
       createFloodwallSegmentGeometry(),
       createMobileBarrierSegmentGeometry(),

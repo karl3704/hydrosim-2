@@ -1,17 +1,11 @@
 import * as THREE from 'three';
 import {
-  createBuildingCollapsedGeometry,
-  createBuildingDamagedGeometry,
-  createBuildingIntactGeometry,
   createMobileBarrierSegmentGeometry,
   createRetentionBasinMarkerGeometry,
   mergeNormalizedGeometries,
 } from './buildingAssets';
 
 export {
-  createBuildingCollapsedGeometry,
-  createBuildingDamagedGeometry,
-  createBuildingIntactGeometry,
   createMobileBarrierSegmentGeometry,
   createRetentionBasinMarkerGeometry,
   mergeNormalizedGeometries,
@@ -38,9 +32,6 @@ export interface ProceduralAssetLibrary {
   readonly retentionBasinMarker: THREE.BufferGeometry;
   readonly gaugePost: THREE.BufferGeometry;
   readonly gaugeBeam: THREE.BufferGeometry;
-  readonly buildingIntact: THREE.BufferGeometry;
-  readonly buildingDamaged: THREE.BufferGeometry;
-  readonly buildingCollapsed: THREE.BufferGeometry;
 }
 
 /** Tapered low-poly tree trunk spanning y in [0, 0.56]. */
@@ -203,9 +194,6 @@ export function createProceduralAssetLibrary(): ProceduralAssetLibrary {
     retentionBasinMarker: createRetentionBasinMarkerGeometry(),
     gaugePost: createGaugePostGeometry(),
     gaugeBeam: createGaugeBeamGeometry(),
-    buildingIntact: createBuildingIntactGeometry(),
-    buildingDamaged: createBuildingDamagedGeometry(),
-    buildingCollapsed: createBuildingCollapsedGeometry(),
   };
 }
 
@@ -221,7 +209,4 @@ export function disposeProceduralAssetLibrary(lib: ProceduralAssetLibrary): void
   lib.retentionBasinMarker.dispose();
   lib.gaugePost.dispose();
   lib.gaugeBeam.dispose();
-  lib.buildingIntact.dispose();
-  lib.buildingDamaged.dispose();
-  lib.buildingCollapsed.dispose();
 }

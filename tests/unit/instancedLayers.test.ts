@@ -30,7 +30,7 @@ describe('Procedural 3D assets (proceduralAssets.ts)', () => {
   it('builds valid normalized BufferGeometries with finite unit normals and ground-seated bases', () => {
     const lib = createProceduralAssetLibrary();
     const all = Object.entries(lib) as [string, THREE.BufferGeometry][];
-    expect(all.length).toBe(14);
+    expect(all.length).toBe(11); // building shapes moved to buildingShapeGeometry.ts (Session 28.2)
 
     for (const [name, geo] of all) {
       const pos = geo.getAttribute('position');
@@ -60,11 +60,6 @@ describe('Procedural 3D assets (proceduralAssets.ts)', () => {
     expect(lib.mobileBarrierSegment.boundingBox!.max.y).toBeCloseTo(1, 4);
     expect(lib.retentionBasinMarker.boundingBox!.min.y).toBeCloseTo(0, 4);
     expect(lib.retentionBasinMarker.boundingBox!.max.y).toBeCloseTo(1, 4);
-    expect(lib.buildingIntact.boundingBox!.min.y).toBeCloseTo(0, 4);
-    expect(lib.buildingIntact.boundingBox!.max.y).toBeCloseTo(1, 4);
-    expect(lib.buildingDamaged.boundingBox!.min.y).toBeCloseTo(0, 4);
-    expect(lib.buildingCollapsed.boundingBox!.min.y).toBeCloseTo(0, 4);
-    expect(lib.buildingCollapsed.boundingBox!.max.y).toBeLessThan(0.5);
     expect(lib.gaugePost.boundingBox!.min.y).toBeCloseTo(0, 4);
     expect(lib.gaugePost.boundingBox!.max.y).toBeCloseTo(1, 4);
     // Horizontal transect beam is centered at origin along Z in [-0.5, 0.5]

@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { createGridConfig, createSimStateArena } from '../../src/core/state/arena';
 import {
   computeBarrierPlacements,
-  computeBuildingPlacements,
   computeRetentionBasinPlacements,
 } from '../../src/renderer/instancedLayers';
+import { buildBuildingGeometry } from '../../src/renderer/buildingShapeGeometry';
 import { SceneManager } from '../../src/renderer/sceneManager';
 import { computeChunkPartitions } from '../../src/renderer/terrainChunks';
 import { createTerrainGridMetrics } from '../../src/renderer/terrainMath';
@@ -123,16 +123,21 @@ describe('Procedural 3D buildings (intact/damaged/collapsed) & v2 defences place
     const metrics = createTerrainGridMetrics(16, 16, 2);
     const elevation = new Float32Array(16 * 16).fill(10);
 
-    const buildings = computeBuildingPlacements(elevation, metrics, [
+    const buildings = ([
       { id: 1, footprintCells: [[4, 4], [5, 4], [4, 5], [5, 5]], floorElevationM: 10, stories: 3, occupancy: 'residential', structuralState: 'intact' },
       { id: 2, footprintCells: [[8, 4], [9, 4]], floorElevationM: 10, stories: 3, occupancy: 'commercial', structuralState: 'damaged' },
       { id: 3, footprintCells: [[12, 4], [13, 4]], floorElevationM: 10, stories: 3, occupancy: 'industrial', structuralState: 'collapsed' },
-    ]);
+    ] as const).map((b) => buildBuildingGeometry(b, elevation, metrics)!);
+    const yRange = (g: { positions: Float32Array }): [number, number] => {
+      let lo = Infinity; let hi = -Infinity;
+      for (let i = 1; i < g.positions.length; i += 3) { lo = Math.min(lo, g.positions[i]!); hi = Math.max(hi, g.positions[i]!); }
+      return [lo, hi];
+    };
     expect(buildings).toHaveLength(3);
-    expect(buildings[0]!.heightM).toBeGreaterThan(buildings[2]!.heightM * 2);
-    expect(buildings[0]!.baseY).toBeLessThan(10); // foundation embedded
-    expect(buildings[0]!.colorHex).not.toBe(buildings[1]!.colorHex);
-    expect(buildings[1]!.colorHex).not.toBe(buildings[2]!.colorHex);
+    expect(yRange(buildings[0]!)[1] - 10).toBeGreaterThan((yRange(buildings[2]!)[1] - 10) * 2);
+    expect(yRange(buildings[0]!)[0]).toBeLessThan(10); // foundation embedded
+    expect(buildings[0]!.colors[0]).not.toBe(buildings[1]!.colors[0]);
+    expect(buildings[1]!.colors[0]).not.toBe(buildings[2]!.colors[0]);
 
     const barriers = computeBarrierPlacements(elevation, metrics, [
       { axis: 'x', x: 6, y: 8, crestM: 12.5, kind: 'mobile_barrier' },

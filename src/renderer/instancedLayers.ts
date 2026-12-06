@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { type Season } from '../core/state/vegetationSpecs';
+import { BuildingFootprintLayer } from './buildingFootprintLayer';
 import {
   applyInstancedMapLayerStyle, createInstancedLayerMaterials, createMatrixScratch,
   writeBarrierInstanceMatrices, writeGaugeInstanceMatrices, writeTreeInstanceMatrices,
@@ -14,8 +15,7 @@ import { createProceduralAssetLibrary, disposeProceduralAssetLibrary, type Proce
 import { getQualityPreset, type QualityPresetConfig, type RendererLayerPlugin, type RenderFrameTransfer } from './rendererContracts';
 import { createTerrainGridMetrics, maskVegOutsideMap, type TerrainGridMetrics } from './terrainMath';
 import {
-  computeBuildingPlacements, computeRetentionBasinPlacements,
-  writeBuildingInstanceMatrices, writeRetentionBasinInstanceMatrices,
+  computeRetentionBasinPlacements, writeRetentionBasinInstanceMatrices,
   type BuildingVisualSpec, type RetentionBasinVisualSpec,
 } from './v2Placements';
 
@@ -25,8 +25,7 @@ export {
   type GaugeBeamTransform, type GaugeMarkerSpec, type GaugePostTransform, type TreeInstanceTransform,
 } from './instancedPlacement';
 export {
-  computeBuildingColorHex, computeBuildingPlacements, computeRetentionBasinPlacements,
-  type BuildingInstanceTransform, type BuildingVisualSpec,
+  computeBuildingColorHex, computeRetentionBasinPlacements, type BuildingVisualSpec,
   type RetentionBasinInstanceTransform, type RetentionBasinVisualSpec,
 } from './v2Placements';
 
@@ -57,7 +56,7 @@ export interface InstancedLayerStats {
  * Procedural 3D instanced asset layer registered as a RendererLayerPlugin on SceneManager:
  * - Procedural trees (type/age/season) strictly budgeted by quality.maxInstancedTrees
  * - Flood defences (levees, floodwalls, deployable mobile barriers, retention basin curbs)
- * - v2 procedural buildings in intact / damaged / collapsed rubble states + gauge markers
+ * - v2 buildings as extruded real outlines (merged mesh per intact / damaged / collapsed state) + gauge markers
  */
 export class InstancedLayers implements RendererLayerPlugin {
   readonly id = INSTANCED_LAYERS_PLUGIN_ID;
@@ -68,6 +67,7 @@ export class InstancedLayers implements RendererLayerPlugin {
   private readonly meshes: Partial<Record<LayerMeshKey, THREE.InstancedMesh>> = {};
   private readonly capacities: Partial<Record<LayerMeshKey, number>> = {};
   private readonly scratch = createMatrixScratch();
+  private readonly buildingLayer = new BuildingFootprintLayer(this.group);
 
   private metrics: TerrainGridMetrics | null = null;
   private quality: QualityPresetConfig = getQualityPreset('pi5');
@@ -97,6 +97,7 @@ export class InstancedLayers implements RendererLayerPlugin {
     this.group.name = 'HydroSimInstancedLayersGroup';
     this.assets = createProceduralAssetLibrary();
     this.materials = createInstancedLayerMaterials();
+    this.buildingLayer.setShadows(this.quality.shadowsEnabled);
   }
 
   setVisible(visible: boolean): void { this.group.visible = visible; }
@@ -156,7 +157,7 @@ export class InstancedLayers implements RendererLayerPlugin {
       this.elevation.set(frame.elevation);
       if (frame.landuse && frame.landuse.length === cellCount) this.landuse.set(frame.landuse);
       this.lastTerrainRevision = frame.terrainRevision;
-      this.rebuildTrees(); this.rebuildBarriers(); this.rebuildGauges();
+      this.buildingLayer.invalidate(); this.rebuildTrees(); this.rebuildBarriers(); this.rebuildGauges();
       this.rebuildBuildings(); this.rebuildRetentionBasins();
     }
   }
@@ -170,6 +171,7 @@ export class InstancedLayers implements RendererLayerPlugin {
       mesh.castShadow = preset.shadowsEnabled;
       mesh.receiveShadow = preset.shadowsEnabled;
     }
+    this.buildingLayer.setShadows(preset.shadowsEnabled);
     if (this.metrics && budgetChanged) this.rebuildTrees();
     else this.stats = { ...this.stats, treeBudget: preset.maxInstancedTrees };
   }
@@ -227,15 +229,8 @@ export class InstancedLayers implements RendererLayerPlugin {
 
   private rebuildBuildings(): void {
     if (!this.metrics) return;
-    const placed = computeBuildingPlacements(this.elevation, this.metrics, this.buildings);
-    let intactN = 0; let damagedN = 0; let collapsedN = 0;
-    for (const b of placed) { if (b.structuralState === 'intact') intactN++; else if (b.structuralState === 'damaged') damagedN++; else collapsedN++; }
-    writeBuildingInstanceMatrices(placed, {
-      intact: this.ensureMesh('buildingsIntact', this.assets.buildingIntact, intactN),
-      damaged: this.ensureMesh('buildingsDamaged', this.assets.buildingDamaged, damagedN),
-      collapsed: this.ensureMesh('buildingsCollapsed', this.assets.buildingCollapsed, collapsedN),
-    }, this.scratch, this.highlightedBuildingId);
-    this.stats = { ...this.stats, buildingIntactCount: intactN, buildingDamagedCount: damagedN, buildingCollapsedCount: collapsedN };
+    const n = this.buildingLayer.update(this.elevation, this.metrics, this.buildings, this.highlightedBuildingId);
+    this.stats = { ...this.stats, buildingIntactCount: n.intact, buildingDamagedCount: n.damaged, buildingCollapsedCount: n.collapsed };
   }
 
   private rebuildRetentionBasins(): void {
@@ -259,6 +254,7 @@ export class InstancedLayers implements RendererLayerPlugin {
       const m = this.meshes[key];
       if (m) { this.group.remove(m); m.dispose(); delete this.meshes[key]; delete this.capacities[key]; }
     }
+    this.buildingLayer.dispose();
     for (const mat of Object.values(this.materials)) mat.dispose();
     disposeProceduralAssetLibrary(this.assets);
     this.metrics = null; this.lastTerrainRevision = -1;

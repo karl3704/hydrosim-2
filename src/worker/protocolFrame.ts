@@ -40,6 +40,9 @@ export interface V2BuildingSnapshot {
   readonly cellarVolumeM3: number;
   readonly cellarCapacityM3: number;
   readonly maxFloodLoad: number;
+  /** Session 28.2: real outline [grid metres] + height [m] for 3D only; sent with the full list, never in updates. */
+  readonly outlineM?: readonly (readonly [number, number])[];
+  readonly heightM?: number;
 }
 
 /** Live v2 defence summary mirrored from Worker -> Main Thread for 3D visuals & budget UI. */

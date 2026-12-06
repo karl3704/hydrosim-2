@@ -2,6 +2,7 @@ import { type GridConfig } from '../core/state/arena';
 import { type Season } from '../core/state/vegetationSpecs';
 import { decodeFloat32Base64, decodeFloat32Rle, decodeUint8Rle } from '../io/rasterEncoding';
 import { type ScenarioFileV1 } from '../io/scenarioTypes';
+import { toBuildingVisualSpec } from './buildingVisualSpec';
 import { type InstancedOverlayConfig } from '../renderer/instancedLayers';
 import {
   classifyBarrierSegments,
@@ -108,14 +109,7 @@ export function extractInstancedOverlayFromScenario(
     cellsB: g.cellsB,
   }));
 
-  const buildings = (scenario.v2Data?.buildings ?? []).map((b) => ({
-    id: b.id,
-    footprintCells: b.footprintCells,
-    floorElevationM: b.floorElevationM,
-    stories: b.stories,
-    occupancy: b.occupancy,
-    structuralState: 'intact' as const,
-  }));
+  const buildings = (scenario.v2Data?.buildings ?? []).map((b) => toBuildingVisualSpec(b, 'intact'));
 
   return {
     season: seasonOverride ?? scenario.season,

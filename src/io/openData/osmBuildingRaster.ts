@@ -1,5 +1,6 @@
 import { VEG_TYPES } from '../../core/state/vegetationSpecs';
 import { type BuildingRecordV1 } from '../scenarioTypes';
+import { outlineFromLonLatRing, roundBuildingHeightM } from './buildingOutline';
 import { type GeoBbox } from './geoBbox';
 import { projectLonLatToGrid, rasterizePolygonCells } from './osmGeometry';
 import { type OsmBuildingFeature } from './osmParser';
@@ -38,6 +39,8 @@ export interface BuildingRasterInput {
   readonly vegAge: Float32Array;
   readonly existing: readonly BuildingRecordV1[];
   readonly maxBuildings?: number;
+  /** Cell size [m]; when given, each building also stores its simplified real outline + height (Session 28.2). */
+  readonly cellSizeM?: number;
 }
 
 /** Footprint area in grid-cell units (1 = one full cell). */
@@ -114,12 +117,16 @@ export function rasterizeOsmBuildings(input: BuildingRasterInput): { buildings: 
       landuse[idx] = VEG_TYPES.URBAN;
       vegAge[idx] = 0;
     }
+    const outlineM = input.cellSizeM ? outlineFromLonLatRing(b.ring, bbox, nx, ny, input.cellSizeM) : null;
+    const heightM = input.cellSizeM ? roundBuildingHeightM(b.heightM) : undefined;
     buildings.push({
       id: nextId++,
       footprintCells: valid,
       floorElevationM: Math.round((zSum / valid.length) * 100) / 100,
       stories: b.stories,
       occupancy: b.occupancy,
+      ...(outlineM ? { outlineM } : {}),
+      ...(heightM !== undefined ? { heightM } : {}),
     });
     added++;
   }

@@ -12,7 +12,6 @@ const UNIT_Z = new THREE.Vector3(0, 0, 1);
 export type LayerMeshKey =
   | 'treeTrunks' | 'deciduousCanopies' | 'coniferousCanopies' | 'shrubCanopies'
   | 'levees' | 'floodwalls' | 'mobileBarriers' | 'spillwaySills' | 'retentionBasins'
-  | 'buildingsIntact' | 'buildingsDamaged' | 'buildingsCollapsed'
   | 'gaugePosts' | 'gaugeBeams';
 
 export function createInstancedLayerMaterials(): Record<LayerMeshKey, THREE.MeshLambertMaterial> {
@@ -26,9 +25,6 @@ export function createInstancedLayerMaterials(): Record<LayerMeshKey, THREE.Mesh
     mobileBarriers: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     spillwaySills: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     retentionBasins: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
-    buildingsIntact: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
-    buildingsDamaged: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
-    buildingsCollapsed: new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     gaugePosts: new THREE.MeshLambertMaterial({ color: 0xd94826 }),
     gaugeBeams: new THREE.MeshLambertMaterial({ color: 0xf4c430 }),
   };

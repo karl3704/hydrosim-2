@@ -15,6 +15,7 @@ import {
   type GaugeMarkerSpec,
 } from '../../renderer/instancedPlacement';
 import { type BuildingVisualSpec, type RetentionBasinVisualSpec } from '../../renderer/v2Placements';
+import { toBuildingVisualSpec } from '../buildingVisualSpec';
 import { iterateBrushDiskCells } from '../../worker/brushApplier';
 import { type EditorBrushCommand, type RenderFrameTransfer, type V2TelemetrySnapshot } from '../../worker/protocol';
 import { cloneDefenceRecord, defenceSpecToRecord, isLegacyEditorBarrierId } from './defenceRecordHelpers';
@@ -299,7 +300,7 @@ export function buildInstancedOverlayFromBuffer(
   }
 
   const buildings: BuildingVisualSpec[] = v2
-    ? v2.buildings.map((b) => ({ id: b.id, footprintCells: b.footprintCells, floorElevationM: b.floorElevationM, stories: b.stories, occupancy: b.occupancy, structuralState: b.structuralState }))
-    : buf.buildings.map((b) => ({ id: b.id, footprintCells: b.footprintCells, floorElevationM: b.floorElevationM, stories: b.stories, occupancy: b.occupancy, structuralState: 'intact' }));
+    ? v2.buildings.map((b) => toBuildingVisualSpec(b, b.structuralState))
+    : buf.buildings.map((b) => toBuildingVisualSpec(b, 'intact'));
   return { season, vegType: buf.vegType, vegAge: buf.vegAge, barriers: Array.from(mergedBarriers.values()), gauges, buildings, retentionBasins };
 }
